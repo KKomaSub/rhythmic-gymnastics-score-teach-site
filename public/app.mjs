@@ -1,0 +1,409 @@
+import {rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs'
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
+const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
+const paths={
+ plus:'M12 5v14M5 12h14',x:'M6 6l12 12M6 18L18 6',out:'M14 4h6v6M20 4L10 14M10 5H5v14h14v-5',
+ book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+ upload:'M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5',play:'M6 4L20 12 6 20Z',pause:'M6 4h4v16H6zM14 4h4v16h-4z',
+ volume:'M3 9v6h4l5 4V5L7 9zM16 8q4 4 0 8M19 5q7 7 0 14',mute:'M3 9v6h4l5 4V5L7 9zM16 10l5 5m0-5-5 5',
+ focus:'M3 8V4h5M16 4h5v4M3 16v4h5M16 20h5v-4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+ full:'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5',next:'M9 5l7 7-7 7',back:'M15 5l-7 7 7 7',
+ filter:'M3 7h4m4 0h10M7 5h4v4H7zM3 17h10m4 0h4m-8-2h4v4h-4z',time:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2'
+}
+function icon(el,k){el.querySelector('svg')?.remove();el.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>')}
+all('[data-icon]').forEach(el=>icon(el,el.dataset.icon))
+all('.dh button').forEach(el=>el.onclick=()=>el.closest('dialog').close())
+function link(name,href){let a=make('a','',name);a.href=href;a.target='_blank';a.rel='noopener';return a}
+const player=$('#player'),movie=$('#movie'),gallery=$('#gallery'),list=$('#events'),input=$('#input'),body=$('#body')
+let state,current,tab=0,time=0,running=false,visible=true,speed=1,yt,ytReady,job,mediaUrl,startStamp,apiInfo,ruleSet=rules,edition='FIG 2025–2028',source=pdf
+const positions=['0 0','100% 0','0 100%','100% 100%']
+function sample(){
+ return {kind:'demo',duration:16,title:'리본 연기 분석',events:[
+  {t:2,x:.635,y:.703,code:'knee',pic:0,why:'스플릿 립에서 뒷다리 무릎이 굽었습니다.'},
+  {t:6,x:.633,y:.29,code:'balance',pic:1,why:'다리를 옆으로 180° 들어 1초간 유지합니다.'},
+  {t:10,x:.786,y:.789,code:'ribbon',pic:2,why:'리본 물결의 높이가 일정하지 않습니다.'},
+  {t:14,x:.617,y:.49,code:'turn',pic:3,why:'파세 자세를 유지하며 한 바퀴 회전합니다.'}
+ ]}
+}
+function rule(e){return state.table?.[e.code]||rules[e.code]}
+function status(msg='',action,fn){
+ const box=$('#status');box.hidden=!msg;box.textContent=msg
+ if(action){let b=make('button','',action);b.onclick=fn;box.append(b)}
+}
+function progress(s,v){$('#progress').hidden=false;$('#progress span').textContent=s+(v!=null?' '+Math.floor(v*100)+'%':'');if(v==null)$('progress').removeAttribute('value');else $('progress').value=v}
+function stop(){job?.abort();job=null;$('#progress').hidden=true}
+$('#stop').onclick=()=>{stop();pause();status('분석을 중지했습니다.','다시 열기',openInput)}
+function setRunning(b){running=b;icon($('#play'),b?'pause':'play');$('#play').ariaLabel=b?'일시 정지':'재생';startStamp=performance.now()}
+function pause(){movie.pause();yt?.pauseVideo?.();setRunning(false)}
+function jump(t){
+ t=Math.min(state.duration,Math.max(0,t))
+ if(state.kind==='file'&&Number.isFinite(movie.duration))movie.currentTime=t
+ if(state.kind==='yt')yt?.seekTo?.(t,true)
+ paint(t)
+}
+function select(e,scroll=true){
+ if(!e)return
+ pause();current=e;jump(e.t)
+ if(state.kind==='yt')$('#external').href=watch(state.id)+'&t='+Math.floor(e.t)+'s'
+ if(scroll&&player.getBoundingClientRect().bottom<60)player.scrollIntoView({behavior:'smooth',block:'start'})
+}
+function paint(t){
+ time=t;$('#now').textContent=clock(t);$('#scrub').value=t;$('#fill').style.width=100*t/state.duration+'%'
+ const demo=state.kind==='demo',isYT=state.kind==='yt'
+ if(demo)$('#demo').style.setProperty('--pos',positions[Math.min(3,Math.floor(t/4))])
+ const available=filtered()
+ const e=available.find(a=>a===current&&Math.abs(t-a.t)<(demo?1.99:.12))||available.reduce((n,a)=>Math.abs(a.t-t)<(n?Math.abs(n.t-t):demo?2.01:.56)?a:n,null)
+ if(e)current=e
+ for(let item of [...list.children,...gallery.children])item.classList.toggle('current',!!current&&item.event===current)
+ $('#focus').hidden=!e||isYT||!visible;$('#map').hidden=$('#mapLabel').hidden=!isYT||!e||!visible
+ if(!e||!visible)return
+ const [group,name,n]=rule(e),tag=$('#tag')
+ let x=e.x,y=e.y
+ if(state.kind==='file'){
+  const r=movie.videoWidth/movie.videoHeight/(16/9)
+  if(r<1)x=.5+(x-.5)*r
+  else y=.5+(y-.5)/r
+ }
+ const mark=isYT?$('#map span'):$('#ring')
+ mark.style.left=x*100+'%';mark.style.top=y*100+'%'
+ $('#mapLabel').textContent=name
+ $('#focus').style.setProperty('--color',n<0?'#f52c52':'#008f77')
+ tag.textContent=name+'  '+score(n)
+ tag.style.left=Math.min(81,Math.max(19,x*100+(x>.66?-16:16)))+'%'
+ tag.style.top=Math.min(70,Math.max(10,y*100+(y>.34?-16:16)))+'%'
+}
+function filtered(){
+ return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:2)===tab))&&(!$('#category').value||$('#category').value===rule(e)[0]))
+}
+function render(){
+ const events=filtered();list.replaceChildren();gallery.replaceChildren();$('#marks').replaceChildren()
+ $('#count').textContent=events.length
+ $('#end').textContent=clock(state.duration);$('#scrub').max=state.duration
+ $('#filter span').textContent=$('#category').value||'종류'
+ all('#tabs button').forEach((b,i)=>{b.classList.toggle('on',tab===i);b.setAttribute('aria-pressed',tab===i)})
+ let minus=0,plus=0
+ for(let e of events){
+  const [group,name,n,why]=rule(e),pos=n>0
+  if(pos)plus+=n;else minus+=n
+  const b=make('button','event'+(pos?' positive':'')),meta=make('span','meta'),tm=make('time','',clock(e.t))
+  icon(tm,'time');meta.append(tm,group)
+  b.append(meta,make('b','',name),make('strong',pos?'plus':'minus',score(n)),make('small','',e.why||why))
+  b.title=why;b.onclick=()=>select(e);b.event=e;list.append(b)
+  const m=make('b',pos?'positive':'');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
+  const thumb=make('button','thumb');thumb.event=e;thumb.title=name;thumb.onclick=b.onclick
+  if(state.kind==='demo'){thumb.classList.add('still');thumb.style.setProperty('--pos',positions[e.pic??Math.min(3,Math.floor(e.t/4))])}
+  else if(e.image){let img=make('img');img.src=e.image;img.alt='';thumb.append(img)}
+  else{thumb.append(make('small','',name))}
+  thumb.append(make('em',pos?'pos':''),make('span','',clock(e.t)));gallery.append(thumb)
+ }
+ if(state.kind!=='demo'&&events.length){
+  const review=make('button','review','선택 장면 수정')
+  review.onclick=()=>{if(current&&events.includes(current))manual(current);else manual(events[0])}
+  list.append(review)
+ }
+ if(!events.length)list.append(make('p','empty',state.events.length?'이 종류의 장면이 없습니다.':'기록된 장면이 없습니다.'))
+ $('#totals .minus').textContent=score(minus);$('#totals .plus').textContent=score(plus)
+ $('#prev').disabled=$('#next').disabled=!events.length
+ paint(time)
+}
+function changeFilter(){current=filtered()[0];render();select(current,false)}
+all('#tabs button').forEach((el,i)=>el.onclick=()=>{tab=i;changeFilter()})
+$('#category').onchange=changeFilter
+function move(d){
+ const a=filtered(),n=(a.indexOf(current)+d+a.length)%a.length
+ if(!a[n])return
+ select(a[n],false)
+ gallery.scrollTo({left:gallery.children[n].offsetLeft-gallery.firstChild.offsetLeft,behavior:'smooth'})
+ list.scrollTo({top:list.children[n].offsetTop-list.firstChild.offsetTop,behavior:'smooth'})
+}
+$('#next').onclick=()=>move(1);$('#prev').onclick=()=>move(-1)
+$('#show').onclick=()=>{visible=!visible;$('#show').setAttribute('aria-pressed',visible);paint(time)}
+$('#show').ariaLabel='하이라이트 표시'
+$('#scrub').oninput=e=>jump(+e.target.value)
+$('#play').onclick=async()=>{
+ if(running)return pause()
+ if(time>=state.duration-.03)jump(0)
+ if(state.kind==='file'){try{await movie.play()}catch{status('이 기기에서 재생할 수 없는 형식입니다.')}return}
+ if(state.kind==='yt'){if(yt?.playVideo)yt.playVideo();else status('YouTube 연결을 기다리거나 아래 원본 링크를 이용하세요.');return}
+ setRunning(true)
+}
+movie.onclick=$('#demo').onclick=()=>$('#play').click()
+movie.onplay=()=>setRunning(true);movie.onpause=()=>{if(state.kind==='file')setRunning(false)}
+movie.ontimeupdate=()=>{if(state.kind==='file')paint(movie.currentTime)}
+$('#sound').onclick=()=>{movie.muted=!movie.muted;icon($('#sound'),movie.muted?'mute':'volume')}
+$('#speed').onclick=()=>{
+ speed=({1:.75,'.75':.5,'0.75':.5,'0.5':.25,'0.25':1.5,'1.5':1})[speed]||1
+ movie.playbackRate=speed;yt?.setPlaybackRate?.(speed);$('#speed').textContent=speed+'×'
+}
+$('#full').onclick=async()=>{
+ if(document.fullscreenElement)return document.exitFullscreen()
+ if(player.classList.contains('expanded'))return player.classList.remove('expanded')
+ try{await player.requestFullscreen()}catch{player.classList.add('expanded')}
+}
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape')player.classList.remove('expanded')
+ if($('dialog[open]')||e.target!==document.body)return
+ if(e.key===' '){e.preventDefault();$('#play').click()}
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft')jump(time+(e.key==='ArrowRight'?1:-1))
+})
+setInterval(()=>{
+ if(!running)return
+ const now=performance.now()
+ if(state.kind==='demo'){paint(Math.min(16,time+(now-startStamp)*speed/1000));if(time===16)pause()}
+ else if(state.kind==='yt'&&yt?.getCurrentTime)paint(yt.getCurrentTime())
+ startStamp=now
+},80)
+function reset(s){
+ stop();pause();yt?.destroy?.();yt=null
+ if(mediaUrl)URL.revokeObjectURL(mediaUrl)
+ mediaUrl=null;movie.removeAttribute('src');movie.load()
+ state=s;tab=0;time=0;current=s.events[0];speed=1;visible=true;$('#show').setAttribute('aria-pressed',true)
+ $('#category').value='';$('#speed').textContent='1×';status()
+ $('#title').textContent=s.title.replace(/[·•]/g,' ');$('#badge').textContent=({demo:'예시',yt:'YouTube',file:'파일'})[s.kind]
+ $('#sample').hidden=$('#demo').hidden=s.kind!=='demo';$('#movie').hidden=$('#sound').hidden=s.kind!=='file'
+ $('#embed').hidden=$('#ytTools').hidden=s.kind!=='yt';player.classList.toggle('youtube',s.kind==='yt')
+ $('#version').lastChild.textContent=s.edition||'FIG 2025–2028'
+ $('#note').textContent=s.kind==='demo'?'교육용 예시 이미지 4장':(s.mode||'')+'  /  예상값이며 수구 기술과 인정 조건을 확인하세요.'
+ render();paint(current?.t||0)
+}
+const watch=id=>'https://www.youtube.com/watch?v='+id
+async function embed(s){
+ $('#external').href=watch(s.id)
+ const root=make('div');$('#embed').replaceChildren(root)
+ if(!window.YT?.Player){
+  ytReady??=new Promise((ok,no)=>{
+   window.onYouTubeIframeAPIReady=ok
+   const script=make('script');script.src='https://www.youtube.com/iframe_api';script.onerror=no;document.head.append(script)
+  })
+  await ytReady
+ }
+ if(state!==s)return
+ const fail=()=>{if(state===s)status('YouTube 재생이 제한됩니다. 장면 선택 후 아래 링크로 이동하세요.')}
+ await new Promise((ok,no)=>{
+  yt=new YT.Player(root,{videoId:s.id,width:'100%',height:'100%',playerVars:{playsinline:1,origin:location.origin},events:{
+   onReady:()=>{if(state!==s)return;const d=yt.getDuration();if(d>0){s.duration=d;s.events=s.events.filter(e=>e.t<=d)}
+    s.title=yt.getVideoData()?.title||s.title;$('#title').textContent=s.title.replace(/[·•]/g,' ');render();if(s.events.length)select(s.events[0],false);ok()},
+   onStateChange:e=>{if(state!==s)return
+    setRunning(e.data===1)
+    if(e.data===2||e.data===0)paint(yt.getCurrentTime())
+    if(e.data===3)setTimeout(()=>{if(state===s&&yt?.getPlayerState?.()===3&&!job)status('재생이 지연되면 아래 원본 링크를 이용하세요.')},12000)
+   },onError:()=>{fail();no(Error('YouTube 재생 제한'))}
+  }})
+ })
+}
+function read(){try{return JSON.parse(localStorage.getItem('releve1')||'[]')}catch{return []}}
+function save(){
+ if(state.kind==='demo')return
+ const entry={...state,events:state.events.map(({image,...e})=>e)}
+ try{localStorage.setItem('releve1',JSON.stringify([entry,...read().filter(a=>a.uid!==entry.uid)].slice(0,15)))}catch{status('기기 저장 공간이 부족합니다.')}
+}
+async function thumbs(s){
+ if(!s.events.length||s.kind!=='file'||state!==s)return
+ const v=make('video');v.muted=true
+ try{
+  const loading=ready(v,'loadeddata');v.src=mediaUrl;await loading
+  const c=canvas(240,135),ctx=c.getContext('2d'),scale=Math.min(240/v.videoWidth,135/v.videoHeight)
+  for(let e of s.events.slice(0,60)){
+   if(s!==state)return
+   await seek(v,e.t)
+   ctx.drawImage(v,(240-v.videoWidth*scale)/2,(135-v.videoHeight*scale)/2,v.videoWidth*scale,v.videoHeight*scale)
+   e.image=c.toDataURL('image/jpeg',.8)
+   const b=Array.from(gallery.children).find(b=>b.event===e)
+   if(b){const im=make('img');im.src=e.image;im.alt='';b.prepend(im);b.querySelector('small')?.remove()}
+  }
+ }catch{}finally{v.removeAttribute('src');v.load()}
+}
+function finish(s,result){
+ if(state!==s)return
+ s.events=validEvents(result.events,s.duration).filter(e=>Object.hasOwn(s.table,e.code))
+ if(['볼','리본','줄','곤봉','후프'].includes(result.apparatus)&&s.kind==='file')$('#title').textContent=s.title=result.apparatus+' 연기 분석'
+ tab=0;$('#category').value='';current=s.events[0];render();select(current,false);save();thumbs(s)
+ if(!s.events.length)status(result.visible===0?'선수의 전신을 인식하기 어렵습니다.':'확실한 장면을 찾지 못했습니다. 감점이 없다는 뜻은 아닙니다.','장면 기록',manual)
+ else status()
+}
+function analyze(s,fn){
+ stop();job=new AbortController();const {signal}=job
+ progress('영상 준비 중');status()
+ fn(signal).then(result=>{if(!signal.aborted)finish(s,result)}).catch(err=>{
+  if(!signal.aborted)status(err.message.includes('fetch')||err.message.includes('import')?'모델 또는 서비스에 연결할 수 없습니다. 네트워크를 확인하세요.':err.message,'다시 열기',openInput)
+ }).finally(()=>{if(job?.signal===signal)stop()})
+}
+async function fileLoad(s,file){
+ mediaUrl=URL.createObjectURL(file)
+ const loaded=ready(movie,'loadeddata');movie.src=mediaUrl;await loaded
+ if(s!==state)return
+ if(!Number.isFinite(movie.duration)||!movie.duration)throw Error('재생 시간을 확인할 수 없습니다.')
+ s.duration=movie.duration;render();if(current)select(current,false)
+}
+function share(s){
+ status('공유 창에서 현재 탭을 선택하세요.','탭 공유 시작',async()=>{
+  if(!navigator.mediaDevices?.getDisplayMedia)return status('PC Chrome에서 탭 공유를 사용하세요.')
+  try{
+   player.scrollIntoView({block:'center'})
+   const stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},preferCurrentTab:true,audio:false})
+   if(state!==s||stream.getVideoTracks()[0].getSettings().displaySurface!=='browser'){stream.getTracks().forEach(t=>t.stop());return share(s)}
+   analyze(s,signal=>local({stream,signal,progress,player:yt,rect:()=>$('#media').getBoundingClientRect()}))
+  }catch{share(s)}
+ })
+}
+
+let online=false
+function openInput(){pause();$('#error').textContent='';input.showModal()}
+$('#upload').onclick=openInput;$('#home').onclick=()=>window.scrollTo({top:0,behavior:'smooth'})
+function mode(){return $(online?'#method':'#fileMode').value}
+function options(){
+ $('#files').hidden=online;$('#links').hidden=!online
+ $('#url').disabled=!online;$('#keyBox').hidden=mode()!=='gem';$('#tip').hidden=mode()!=='tab'
+ $('#sendType').textContent=online?'공개 링크':'선택한 영상의 장면 이미지'
+ $('#submit').textContent=['watch','tab'].includes(mode())?'영상 열기':'분석 시작'
+ $('#error').textContent=''
+ all('.choices button').forEach((el,i)=>el.classList.toggle('on',!!i===online))
+}
+all('.choices button').forEach((el,i)=>el.onclick=()=>{online=!!i;options()})
+$('#url').oninput=()=>$('#apparatus').value='자동'
+$('#method').onchange=$('#fileMode').onchange=options
+$('#file').onchange=()=>$('#filename').textContent=$('#file').files[0]?.name||'동영상 선택'
+input.onclose=()=>$('#key').value=''
+;['_pa2SnBznGQ','MFHGKY4LxFQ','fjtlg24Fsd0','tD4j4IeAZU8'].forEach((id,i)=>{
+ const name=['곤봉','리본','후프','볼'][i],b=make('button','',name);b.type='button';b.onclick=()=>{$('#url').value=watch(id);$('#apparatus').value=name};$('.examples').append(b)
+})
+$('#start').onsubmit=async event=>{
+ event.preventDefault()
+ const apparatus=$('#apparatus').value,file=$('#file').files[0],id=online?youtube($('#url').value.trim()):null,key=$('#key').value.trim(),method=mode()
+ if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
+ if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
+ const s={kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ input.close();reset(s)
+ if(id){
+  embed(s).then(()=>{if(s===state&&method==='tab')share(s)}).catch(()=>{if(s===state)status('YouTube 재생을 확인하세요. 아래 원본 링크로도 이동할 수 있습니다.')})
+ }else{
+  try{await fileLoad(s,file)}catch(e){if(s===state)status(e.message,'다시 열기',openInput);return}
+ }
+ if(state!==s)return
+ if(method==='gem')analyze(s,signal=>gemini({key,id,apparatus,signal,progress,url:mediaUrl}).then(result=>{
+  if(id&&s.duration===1)s.duration=Math.max(90,...result.events.map(e=>e.t+2))
+  return result
+ }))
+ else if(method==='pose')analyze(s,signal=>local({url:mediaUrl,signal,progress}))
+ else if(method==='watch')status('원하는 시각에서 장면을 기록하세요.','장면 기록',manual)
+}
+function info(name){pause();body.replaceChildren();$('#info h2').textContent=name;if(!$('#info').open)$('#info').showModal()}
+function history(){
+ info('분석 기록')
+ const entries=read()
+ if(!entries.length)body.append(make('p','','이 기기에 저장한 기록이 없습니다.'))
+ for(const s of entries){
+  let row=make('div','historyrow'),b=make('button','',s.title),del=make('button','','삭제')
+  b.append(make('small','',new Date(s.uid).toLocaleDateString('ko-KR')+' / '+s.events.length+'개 장면'))
+  b.onclick=async()=>{
+   if(s.id){$('#info').close();reset(s);embed(s).catch(()=>status('YouTube 재생을 확인하세요.'));return}
+   const f=$('#reopen');f.value='';f.onchange=async()=>{
+    const file=f.files[0];if(!file)return
+    if(file.name!==s.fileName||file.size!==s.size){b.querySelector('small').textContent='원본 파일을 선택하세요. '+s.fileName;return}
+    $('#info').close();reset(s);try{await fileLoad(s,file);thumbs(s)}catch(e){status(e.message)}
+   };f.click()
+  }
+  del.onclick=()=>{localStorage.setItem('releve1',JSON.stringify(read().filter(a=>a.uid!==s.uid)));history()}
+  row.append(b,del);body.append(row)
+ }
+ let back=make('button','primary wide','예시 장면 보기');back.onclick=()=>{$('#info').close();reset(sample())};body.append(back)
+}
+$('#history').onclick=history
+const check=fetch('/api/rules').then(r=>r.json()).then(r=>{
+ apiInfo=r
+ if(r.changed){
+  $('#rules').textContent='새 규정 확인'
+  try{
+   const saved=JSON.parse(localStorage.getItem('releve-revision'))
+   if(saved?.url===r.url){ruleSet=saved.table;edition='FIG 선택 규정';source=r.url}
+  }catch{}
+ }
+}).catch(()=>{})
+async function ruleInfo(){
+ info('채점 규정')
+ $('#info').scrollTop=0
+ body.append(make('h2','',state.edition||'FIG 2025–2028'),make('p','','개인전 기준입니다. 가산점은 인정 가능한 난도 값입니다.'))
+ body.append(link('FIG 공식 목록','https://www.gymnastics.sport/site/rules/index.php'))
+ const note=make('p','','규정 확인 중');body.append(note)
+ const block=make('div');body.append(block)
+ for(let [group,name,n,why,page] of Object.values(state.table||rules)){
+  const row=make('div','historyrow')
+  const desc=make('div','',name)
+  desc.append(make('small','',why),link('규정 '+page+'쪽',(state.source||pdf)+'#page='+page))
+  row.append(desc,make('b',n<0?'minus':'plus',score(n)));body.append(row)
+ }
+ await check
+ note.textContent=apiInfo?.date?(apiInfo.changed?'새 규정 확인 필요':'2025년 4월 시행본')+' / 목록 확인 '+apiInfo.date:'2025년 4월 시행본 / 실시간 확인 불가'
+ if(apiInfo?.changed){
+  const key=make('input');key.type='password';key.placeholder='개인 Gemini API 키';$('#info').addEventListener('close',()=>key.value='',{once:true})
+  const b=make('button','primary wide','개정판 대조')
+  block.append(link('새 문서 열기',apiInfo.url),make('p','','Google에 공식 문서를 보내 기존 항목과 대조합니다. API 사용료가 발생할 수 있습니다.'),key,b)
+  b.onclick=async()=>{
+   if(!key.value)return
+   b.disabled=true
+   try{
+    const rows=await revised(key.value);key.value=''
+    if(!rows.length)throw Error('대응 항목이 없습니다.')
+    const next={}
+    for(const a of rows){
+     const r=rules[a.code];next[a.code]=[...r.slice(0,2),Math.round(a.points*10),r[3],a.page]
+    }
+    block.replaceChildren(link('원문 대조',apiInfo.url),make('p','','확인한 항목만 다음 분석에 적용하세요.'))
+    for(const [code,r] of Object.entries(next)){
+     const label=make('label','historyrow',r[1]+' '+score(r[2])+' ('+r[4]+'쪽)'),cb=make('input')
+     cb.type='checkbox';cb.style.width='auto';cb.value=code;label.append(cb);block.append(label)
+    }
+    const apply=make('button','primary wide','선택한 규정 적용')
+    apply.onclick=()=>{
+     const codes=Array.from(block.querySelectorAll(':checked')).map(c=>c.value)
+     if(!codes.length)return
+     ruleSet=Object.fromEntries(codes.map(k=>[k,next[k]]));source=apiInfo.url;edition='FIG 선택 규정'
+     try{localStorage.setItem('releve-revision',JSON.stringify({url:source,table:ruleSet}))}catch{}
+     $('#info').close();openInput()
+    }
+    block.append(apply)
+   }catch(e){note.textContent=e.message;b.disabled=false}
+  }
+ }
+}
+$('#rules').onclick=$('#version').onclick=ruleInfo
+let xy
+let editing
+function manual(target){
+ editing=state.events.includes(target)?target:null
+ if(editing)select(editing,false)
+ $('#manual h2').textContent=editing?'장면 수정':'장면 기록'
+ $('#remove').hidden=!editing
+ pause();$('#sec').value=time.toFixed(2);$('#sec').max=state.duration
+ const pick=$('#pick');pick.style.backgroundImage=''
+ if(state.kind==='demo'){pick.style.backgroundImage='url(/releve.webp)';pick.style.backgroundSize='200% 200%';pick.style.backgroundPosition=positions[Math.min(3,Math.floor(time/4))]}
+ else if(state.kind==='file'&&movie.readyState>=2){
+  const c=canvas(480,480*movie.videoHeight/movie.videoWidth);c.getContext('2d').drawImage(movie,0,0,c.width,c.height)
+  pick.style.backgroundImage='url('+c.toDataURL()+')';pick.style.backgroundSize='contain';pick.style.backgroundPosition='center';pick.style.aspectRatio=movie.videoWidth+'/'+movie.videoHeight
+ }else pick.style.aspectRatio='16/9'
+ if(state.kind==='demo')pick.style.aspectRatio='16/9'
+ const dot=$('#pick span')
+ function pos(x,y){xy={x,y};dot.style.left=x*100+'%';dot.style.top=y*100+'%'}
+ pos(editing?.x??.5,editing?.y??.5)
+ pick.onclick=e=>{const r=pick.getBoundingClientRect();pos((e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height)}
+ const select=$('#code');select.replaceChildren()
+ for(const [k,r] of Object.entries(state.table||rules))select.add(new Option(r[1]+'  '+score(r[2]),k))
+ if(editing)select.value=editing.code
+ select.onchange=()=>$('#reason').textContent=rule({code:select.value})[3];select.onchange()
+ $('#manual').showModal()
+}
+$('#add').onclick=manual
+$('#remove').onclick=()=>{
+ if(!editing)return
+ state.events=state.events.filter(e=>e!==editing)
+ $('#manual').close();changeFilter();save()
+}
+$('#record').onsubmit=e=>{
+ e.preventDefault()
+ const entry={...xy,t:+$('#sec').value,code:$('#code').value}
+ if(editing)state.events=state.events.filter(e=>e!==editing)
+ state.events.push(entry);state.events.sort((a,b)=>a.t-b.t)
+ tab=0;$('#category').value='';current=entry;render();select(entry);save();status();$('#manual').close();thumbs(state)
+}
+options();reset(sample())
