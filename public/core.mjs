@@ -56,6 +56,7 @@ export function youtube(s){
  }catch{}
 }
 export const observations={
+ splitReview:['점프','스플릿 각도 재확인',0,'허벅지와 발목의 측정값이 달라 원본에서 다리 각도를 확인해야 합니다.'],
  sideReview:['밸런스','상체 수평 스플릿 확인',0,'다리를 잡았는지, 발꿈치가 들렸는지 확인하세요.'],
  levelReview:['밸런스','수평 다리 확인',0,'다리의 방향과 고정 시간을 확인하세요.'],
  axisReview:['회전','회전축 이동',0,'회전 중 지지발 위치를 확인하세요.'],
@@ -125,6 +126,7 @@ export function features(p,ratio,t){
  out.leg=p[raisedKnee];out.height=(hips.y-q[raisedKnee].y)/size
  if(knees.length<2)return out
  out.wide=angle(q[25],hips,q[26])
+ out.thighVisible=[23,24,25,26].every(i=>ok(i,.42))
  // Track the vertical split from the femurs even when the top ankle is briefly hidden.
  if(tilt>=58&&tilt<=112&&out.wide>=139&&q[raisedKnee].y<hips.y-.31*size&&q[51-raisedKnee].y>hips.y+.31*size){
   const top=raisedKnee+2,low=55-top
@@ -258,9 +260,13 @@ export function detect(frames){
     const consistent=adjacent.filter(a=>a.wide>=145&&a.bend>=137&&a.wide<=f.wide+6)
     // With a foreshortened shin, require independent thigh measurements on both sides of the peak.
     const repeated=consistent.filter(a=>Math.abs(a.wide-f.wide)<18&&a.bend>=150)
-    const covered=repeated.some(a=>a.t<f.t)&&repeated.some(a=>a.t>f.t)
-    if(angle<=175&&consistent.length&&(Math.abs(f.wide-f.extension)<=15||covered)){
+    const thighs=near.filter(a=>a.thighVisible&&Math.abs(f.t-a.t)<.112&&a!==f&&a.tilt<45&&a.wide>=150&&a.wide<=175&&Math.abs(a.wide-f.wide)<18)
+    const bracket=series=>series.some(a=>a.t<f.t)&&series.some(a=>a.t>f.t)
+    const covered=bracket(repeated)||thighs.length>=3&&bracket(thighs)&&!near.some(a=>Math.abs(a.t-f.t)<.112&&a.thighVisible&&a.wide>175)
+    if(angle<=175&&(consistent.length&&Math.abs(f.wide-f.extension)<=15||covered)){
      add(f,angle>=170?'splitSmall':'splitMedium',f.leg,'화면에서 180°보다 약 '+(180-angle)+'° 부족합니다. 촬영 각도를 확인하세요.',{action,metric:'다리 '+angle+'° / 기준 180°'})
+    }else if(angle<=175){
+     add(f,'splitReview',f.leg,'허벅지 각도 약 '+angle+'°입니다. 발목과 허벅지의 측정 차이를 확인하세요.',{action,metric:'다리 '+angle+'° / 기준 180°'})
     }
    }
   }

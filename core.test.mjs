@@ -193,7 +193,8 @@ test('two different degrees of the same fault share a count and measure range',(
 test('bracket a foreshortened split before estimating execution loss',()=>{
  const a={...f,wide:169,extension:151}
  const seq=[{...ground,t:.5},{...f,t:.95,wide:156},a,{...ground,t:1.4}]
- assert.deepEqual(detect(seq).map(e=>e.code),['split'])
+ assert.deepEqual(detect(seq).map(e=>e.code),['split','splitReview'])
+ assert.equal(observations.splitReview[2],0)
  seq.splice(3,0,{...f,t:1.05,wide:162})
  assert.deepEqual(detect(seq).map(e=>e.code),['split','splitMedium'])
 })
@@ -202,4 +203,11 @@ test('large sustained trunk deviation with a planted foot disallows automatic di
  const seq=Array.from({length:11},(_,i)=>({...f,t:i/9,shoulders:f.knee,ratio:1,wide:175,tilt:66,line,flat:false}))
  assert.deepEqual(detect(seq).map(e=>e.code),['sideReview','torsoLarge'])
  assert.ok(!detect(seq.map(a=>({...a,line:{...line,base:null}}))).some(e=>rules[e.code]))
+})
+test('clear femurs can corroborate a jump even when adjacent ankle visibility drops',()=>{
+ const weak={...f,thighVisible:true,reliable:false,wide:166,tilt:6}
+ const seq=[{...ground,t:.6},{...weak,t:.93},{...f,wide:154,t:.96},{...f,wide:169,extension:151},{...weak,t:1.04},{...weak,t:1.07},{...ground,t:1.35}]
+ assert.deepEqual(detect(seq).map(e=>e.code),['split','splitMedium'])
+ seq[4].wide=179
+ assert.deepEqual(detect(seq).map(e=>e.code),['split','splitReview'])
 })

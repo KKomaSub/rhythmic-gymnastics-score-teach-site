@@ -1,6 +1,7 @@
 import {rules,observations,score,clock} from './core.mjs'
 
 export const confirmations={
+ splitReview:[['splitSmall','10° 이내 부족'],['splitMedium','11~20° 부족']],
  sideReview:[['sideHelp','다리를 잡음'],['sideHold','잡지 않음']],
  levelReview:[['horizontal','옆이나 뒤로 수평 유지']],
  axisReview:[['slide','미끄러짐']],
@@ -55,7 +56,7 @@ export function feedback(e){
  let [part,action,tip]=coaching[code]||[]
  if(code.startsWith('split')){
   part='골반과 다리';action='스플릿 도약'
-  tip=code==='split'?'정점에서 양쪽 무릎을 편 채 수구 기술까지 함께 완성했는지 확인하세요.':
+  tip=code==='splitReview'?'정점 앞뒤의 다리 각도를 비교하고 양 무릎과 발목이 모두 보이는 장면에서 확인하세요.':code==='split'?'정점에서 양쪽 무릎을 편 채 수구 기술까지 함께 완성했는지 확인하세요.':
    '도약 정점에서 앞다리와 뒷다리가 동시에 가장 멀리 뻗도록 타이밍을 맞춰 보세요.'
  }else if(rule[0]==='수구'){
   part='손목과 수구'
