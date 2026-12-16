@@ -1,3 +1,6 @@
+import inference from './inference.txt'
+import pose from './pose.txt'
+import convert from './convert.txt'
 import html from './index.txt'
 import css from './style.txt'
 import core from './core.txt'
@@ -9,7 +12,7 @@ import {latest} from './official.mjs'
 
 const assets=new Map([
  ['/',[html,'text/html']],['/style.css',[css,'text/css']],['/logo.svg',[logo,'image/svg+xml']],['/releve.webp',[picture,'image/webp']],
- ...Object.entries({app,core,analyze}).map(([k,v])=>['/'+k+'.mjs',[v,'text/javascript']])
+ ...Object.entries({app,core,analyze,pose,convert,inference}).map(([k,v])=>['/'+k+'.mjs',[v,'text/javascript']])
 ])
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com https://generativelanguage.googleapis.com https://www.youtube.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}
 async function official(request,ctx){
@@ -40,3 +43,4 @@ export default {async fetch(request,env,ctx){
  if(!item)return new Response(null,{status:404})
  return new Response(request.method==='HEAD'?null:item[0],{headers:{...headers,'Content-Type':item[1]+(item[1].startsWith('text/')?'; charset=utf-8':''),'Cache-Control':path.endsWith('webp')?'public,max-age=86400':'no-cache'}})
 }}
+

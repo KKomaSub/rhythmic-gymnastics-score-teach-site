@@ -1,4 +1,4 @@
-import {rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
+import {observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
 import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
@@ -26,7 +26,7 @@ function sample(){
   {t:14,x:.617,y:.49,code:'turn',pic:3,why:'파세 자세를 유지하며 한 바퀴 회전합니다.'}
  ]}
 }
-function rule(e){return state.table?.[e.code]||rules[e.code]}
+function rule(e){return state.table?.[e.code]||rules[e.code]||observations[e.code]}
 function status(msg='',action,fn){
  const box=$('#status');box.hidden=!msg;box.textContent=msg
  if(action){let b=make('button','',action);b.onclick=fn;box.append(b)}
@@ -48,10 +48,40 @@ function select(e,scroll=true){
  if(state.kind==='yt')$('#external').href=watch(state.id)+'&t='+Math.floor(e.t)+'s'
  if(scroll&&player.getBoundingClientRect().bottom<60)player.scrollIntoView({behavior:'smooth',block:'start'})
 }
+const bones=[[0,1],[0,2],[2,4],[1,3],[3,5],[0,6],[1,7],[6,7],[6,8],[8,10],[7,9],[9,11]]
+function trace(t,rx,ry){
+ const c=$('#skeleton'),frames=state.skeleton
+ c.hidden=true
+ if(!visible||state.kind!=='file'||!frames?.length)return
+ let a=0,b=frames.length
+ while(a<b){const m=(a+b)>>1;if(frames[m].t<t)a=m+1;else b=m}
+ const prev=frames[a-1],next=frames[a]
+ const near=!next||prev&&t-prev.t<next.t-t?prev:next
+ if(!near||Math.abs(t-near.t)>.14)return
+ const span=next&&prev?next.t-prev.t:Infinity
+ const points=near.joints.map((p,i)=>{
+  if(!p)return
+  const l=prev?.joints[i],r=next?.joints[i]
+  if(l&&r&&span>0&&span<.23&&Math.hypot(l[0]-r[0],l[1]-r[1])<.18)p=l.map((v,k)=>v+(r[k]-v)*(t-prev.t)/span)
+  return [(.5+(p[0]-.5)*rx)*1280,(.5+(p[1]-.5)*ry)*720]
+ })
+ c.hidden=false
+ const ctx=c.getContext('2d')
+ ctx.clearRect(0,0,1280,720);ctx.lineCap='round'
+ ctx.beginPath()
+ for(const [i,j] of bones)if(points[i]&&points[j]){ctx.moveTo(...points[i]);ctx.lineTo(...points[j])}
+ ctx.lineWidth=4;ctx.strokeStyle='#10214677';ctx.stroke()
+ ctx.lineWidth=2;ctx.strokeStyle='#5dffea';ctx.stroke()
+ ctx.fillStyle='#fff'
+ for(const p of points)if(p){ctx.beginPath();ctx.arc(...p,3,0,Math.PI*2);ctx.fill()}
+}
 function paint(t){
  time=t;$('#now').textContent=clock(t);$('#scrub').value=t;$('#fill').style.width=100*t/state.duration+'%'
  const demo=state.kind==='demo',isYT=state.kind==='yt'
  if(demo)$('#demo').style.setProperty('--pos',positions[Math.min(3,Math.floor(t/4))])
+ const media=$('#media'),r=movie.videoWidth/movie.videoHeight/(media.clientWidth/media.clientHeight)
+ const rx=Math.min(1,r),ry=Math.min(1,1/r)
+ trace(t,rx,ry)
  const available=filtered()
  const e=available.find(a=>a===current&&Math.abs(t-a.t)<(demo?1.99:.12))||available.reduce((n,a)=>Math.abs(a.t-t)<(n?Math.abs(n.t-t):demo?2.01:.56)?a:n,null)
  if(e)current=e
@@ -61,22 +91,21 @@ function paint(t){
  const [group,name,n]=rule(e),tag=$('#tag')
  let x=e.x,y=e.y
  if(state.kind==='file'){
-  const r=movie.videoWidth/movie.videoHeight/(16/9)
-  if(r<1)x=.5+(x-.5)*r
-  else y=.5+(y-.5)/r
+  x=.5+(x-.5)*rx;y=.5+(y-.5)*ry
  }
  const mark=isYT?$('#map span'):$('#ring')
  mark.style.left=x*100+'%';mark.style.top=y*100+'%'
  $('#mapLabel').textContent=name
- $('#focus').style.setProperty('--color',n<0?'#f52c52':'#008f77')
- tag.textContent=name+'  '+score(n)
+ $('#focus').style.setProperty('--color',n<0?'#f52c52':n?'#008f77':'#477dea')
+ tag.textContent=name+(n?'  '+score(n):'')
  tag.style.left=Math.min(81,Math.max(19,x*100+(x>.66?-16:16)))+'%'
  tag.style.top=Math.min(70,Math.max(10,y*100+(y>.34?-16:16)))+'%'
 }
 function filtered(){
- return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:2)===tab))&&(!$('#category').value||$('#category').value===rule(e)[0]))
+ return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:rule(e)[2]>0?2:3)===tab))&&(!$('#category').value||$('#category').value===rule(e)[0]))
 }
 function render(){
+ $('#observed').hidden=tab!==3&&!state.events.some(e=>!rule(e)[2])
  const events=filtered();list.replaceChildren();gallery.replaceChildren();$('#marks').replaceChildren()
  $('#count').textContent=events.length
  $('#end').textContent=clock(state.duration);$('#scrub').max=state.duration
@@ -86,16 +115,16 @@ function render(){
  for(let e of events){
   const [group,name,n,why]=rule(e),pos=n>0
   if(pos)plus+=n;else minus+=n
-  const b=make('button','event'+(pos?' positive':'')),meta=make('span','meta'),tm=make('time','',clock(e.t))
+  const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t))
   icon(tm,'time');meta.append(tm,group)
-  b.append(meta,make('b','',name),make('strong',pos?'plus':'minus',score(n)),make('small','',e.why||why))
+  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?score(n):'동작'),make('small','',e.why||why))
   b.title=why;b.onclick=()=>select(e);b.event=e;list.append(b)
-  const m=make('b',pos?'positive':'');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
+  const m=make('b',pos?'positive':n?'':'neutral');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
   const thumb=make('button','thumb');thumb.event=e;thumb.title=name;thumb.onclick=b.onclick
   if(state.kind==='demo'){thumb.classList.add('still');thumb.style.setProperty('--pos',positions[e.pic??Math.min(3,Math.floor(e.t/4))])}
   else if(e.image){let img=make('img');img.src=e.image;img.alt='';thumb.append(img)}
   else{thumb.append(make('small','',name))}
-  thumb.append(make('em',pos?'pos':''),make('span','',clock(e.t)));gallery.append(thumb)
+  thumb.append(make('em',pos?'pos':n?'':'neutral'),make('span','',clock(e.t)));gallery.append(thumb)
  }
  if(state.kind!=='demo'&&events.length){
   const review=make('button','review','선택 장면 수정')
@@ -103,7 +132,8 @@ function render(){
   list.append(review)
  }
  if(!events.length)list.append(make('p','empty',state.events.length?'이 종류의 장면이 없습니다.':'기록된 장면이 없습니다.'))
- $('#totals .minus').textContent=score(minus);$('#totals .plus').textContent=score(plus)
+ const missing=state.kind!=='demo'&&!state.events.some(e=>rule(e)[2])
+ $('#totals .minus').textContent=missing?'—':score(minus);$('#totals .plus').textContent=missing?'—':score(plus)
  $('#prev').disabled=$('#next').disabled=!events.length
  paint(time)
 }
@@ -130,7 +160,7 @@ $('#play').onclick=async()=>{
 }
 movie.onclick=$('#demo').onclick=()=>$('#play').click()
 movie.onplay=()=>setRunning(true);movie.onpause=()=>{if(state.kind==='file')setRunning(false)}
-movie.ontimeupdate=()=>{if(state.kind==='file')paint(movie.currentTime)}
+movie.ontimeupdate=()=>{if(state.kind==='file'&&!movie.seeking)paint(movie.currentTime)}
 $('#sound').onclick=()=>{movie.muted=!movie.muted;icon($('#sound'),movie.muted?'mute':'volume')}
 $('#speed').onclick=()=>{
  speed=({1:.75,'.75':.5,'0.75':.5,'0.5':.25,'0.25':1.5,'1.5':1})[speed]||1
@@ -150,11 +180,14 @@ document.addEventListener('keydown',e=>{
 setInterval(()=>{
  if(!running)return
  const now=performance.now()
- if(state.kind==='demo'){paint(Math.min(16,time+(now-startStamp)*speed/1000));if(time===16)pause()}
+ if(state.kind==='file')paint(movie.currentTime)
+ else if(state.kind==='demo'){paint(Math.min(16,time+(now-startStamp)*speed/1000));if(time===16)pause()}
  else if(state.kind==='yt'&&yt?.getCurrentTime)paint(yt.getCurrentTime())
  startStamp=now
 },80)
+window.addEventListener('resize',()=>{if(state)paint(time)})
 function reset(s){
+ $('#media').classList.remove('portrait')
  stop();pause();yt?.destroy?.();yt=null
  if(mediaUrl)URL.revokeObjectURL(mediaUrl)
  mediaUrl=null;movie.removeAttribute('src');movie.load()
@@ -195,7 +228,7 @@ async function embed(s){
 function read(){try{return JSON.parse(localStorage.getItem('releve1')||'[]')}catch{return []}}
 function save(){
  if(state.kind==='demo')return
- const entry={...state,events:state.events.map(({image,...e})=>e)}
+ const entry={...state,skeleton:undefined,events:state.events.map(({image,...e})=>e)}
  try{localStorage.setItem('releve1',JSON.stringify([entry,...read().filter(a=>a.uid!==entry.uid)].slice(0,15)))}catch{status('기기 저장 공간이 부족합니다.')}
 }
 async function thumbs(s){
@@ -216,10 +249,17 @@ async function thumbs(s){
 }
 function finish(s,result){
  if(state!==s)return
- s.events=validEvents(result.events,s.duration).filter(e=>Object.hasOwn(s.table,e.code))
+ const measured=Number.isInteger(result.total)
+ s.events=validEvents(result.events,s.duration,measured).filter(e=>Object.hasOwn(s.table,e.code)||measured&&Object.hasOwn(observations,e.code))
+ if(measured){
+  s.skeleton=result.skeleton
+  s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'
+  $('#note').textContent=s.mode+'  /  점수는 추정값입니다.'
+ }
  if(['볼','리본','줄','곤봉','후프'].includes(result.apparatus)&&s.kind==='file')$('#title').textContent=s.title=result.apparatus+' 연기 분석'
  tab=0;$('#category').value='';current=s.events[0];render();select(current,false);save();thumbs(s)
- if(!s.events.length)status(result.visible===0?'선수의 전신을 인식하기 어렵습니다.':'확실한 장면을 찾지 못했습니다. 감점이 없다는 뜻은 아닙니다.','장면 기록',manual)
+ if(result.visible===0)status(result.engine==='움직임만 분석'?'자세 모델을 불러오지 못했습니다.':'선수를 구분하지 못했습니다.'+(s.events.length?' 움직임만 표시합니다.':''),'다시 열기',openInput)
+ else if(!s.events.length)status('확실한 장면을 찾지 못했습니다. 감점이 없다는 뜻은 아닙니다.','장면 기록',manual)
  else status()
 }
 function analyze(s,fn){
@@ -229,12 +269,43 @@ function analyze(s,fn){
   if(!signal.aborted)status(err.message.includes('fetch')||err.message.includes('import')?'모델 또는 서비스에 연결할 수 없습니다. 네트워크를 확인하세요.':err.message,'다시 열기',openInput)
  }).finally(()=>{if(job?.signal===signal)stop()})
 }
-async function fileLoad(s,file){
+async function transcode(file,signal){
+ const worker=new Worker('/convert.mjs?v=2')
+ try{
+  return await new Promise((resolve,reject)=>{
+   signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+   const fail=()=>reject(Error('이 기기에서 영상을 변환하지 못했습니다. H.264 MP4 파일로 시도하세요.'))
+   worker.onerror=fail
+   worker.onmessage=({data})=>{
+    if(data.warning){console.warn('Audio',data.warning);return}
+    if(data.error){console.warn('Conversion',data.details);return fail()}
+    if(data.bytes)return resolve(new Blob([data.bytes],{type:'video/webm'}))
+    progress('기기에서 영상 변환 중',data.progress)
+   }
+   worker.postMessage(file)
+  })
+ }finally{worker.terminate()}
+}
+async function fileLoad(s,file,converted=false){
  mediaUrl=URL.createObjectURL(file)
- const loaded=ready(movie,'loadeddata');movie.src=mediaUrl;await loaded
+ try{
+  const loaded=ready(movie,'loadeddata');movie.src=mediaUrl;await loaded
+  if(!movie.videoWidth)throw Error('비디오 코덱을 지원하지 않습니다.')
+ }catch(err){
+  if(state!==s||converted)throw err
+  URL.revokeObjectURL(mediaUrl)
+  const control=job=new AbortController()
+  progress('기기에서 영상 변환 준비 중')
+  try{
+   const blob=await transcode(file,control.signal)
+   if(state===s&&!control.signal.aborted)return await fileLoad(s,blob,true)
+  }finally{if(job===control)stop()}
+  return
+ }
+ $('#media').classList.toggle('portrait',movie.videoHeight>movie.videoWidth)
  if(s!==state)return
  if(!Number.isFinite(movie.duration)||!movie.duration)throw Error('재생 시간을 확인할 수 없습니다.')
- s.duration=movie.duration;render();if(current)select(current,false)
+ s.duration=movie.duration;render();if(current)select(current,false);return file
 }
 function share(s){
  status('공유 창에서 현재 탭을 선택하세요.','탭 공유 시작',async()=>{
@@ -253,7 +324,7 @@ function openInput(){pause();$('#error').textContent='';input.showModal()}
 $('#upload').onclick=openInput;$('#home').onclick=()=>window.scrollTo({top:0,behavior:'smooth'})
 function mode(){return $(online?'#method':'#fileMode').value}
 function options(){
- $('#files').hidden=online;$('#links').hidden=!online
+ $('#quality').hidden=mode()!=='pose';$('#files').hidden=online;$('#links').hidden=!online
  $('#url').disabled=!online;$('#keyBox').hidden=mode()!=='gem';$('#tip').hidden=mode()!=='tab'
  $('#sendType').textContent=online?'공개 링크':'선택한 영상의 장면 이미지'
  $('#submit').textContent=['watch','tab'].includes(mode())?'영상 열기':'분석 시작'
@@ -274,18 +345,20 @@ $('#start').onsubmit=async event=>{
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
  const s={kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ let sourceFile=file
+ const precision=$('#precision').value
  input.close();reset(s)
  if(id){
   embed(s).then(()=>{if(s===state&&method==='tab')share(s)}).catch(()=>{if(s===state)status('YouTube 재생을 확인하세요. 아래 원본 링크로도 이동할 수 있습니다.')})
  }else{
-  try{await fileLoad(s,file)}catch(e){if(s===state)status(e.message,'다시 열기',openInput);return}
+  try{sourceFile=await fileLoad(s,file);if(!sourceFile)return}catch(e){if(s===state&&e.name!=='AbortError')status(e.message,'다시 열기',openInput);return}
  }
  if(state!==s)return
  if(method==='gem')analyze(s,signal=>gemini({key,id,apparatus,signal,progress,url:mediaUrl}).then(result=>{
   if(id&&s.duration===1)s.duration=Math.max(90,...result.events.map(e=>e.t+2))
   return result
  }))
- else if(method==='pose')analyze(s,signal=>local({url:mediaUrl,signal,progress}))
+ else if(method==='pose')analyze(s,signal=>local({url:mediaUrl,file:sourceFile,precision,signal,progress}))
  else if(method==='watch')status('원하는 시각에서 장면을 기록하세요.','장면 기록',manual)
 }
 function info(name){pause();body.replaceChildren();$('#info h2').textContent=name;if(!$('#info').open)$('#info').showModal()}
@@ -387,10 +460,11 @@ function manual(target){
  function pos(x,y){xy={x,y};dot.style.left=x*100+'%';dot.style.top=y*100+'%'}
  pos(editing?.x??.5,editing?.y??.5)
  pick.onclick=e=>{const r=pick.getBoundingClientRect();pos((e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height)}
- const select=$('#code');select.replaceChildren()
- for(const [k,r] of Object.entries(state.table||rules))select.add(new Option(r[1]+'  '+score(r[2]),k))
- if(editing)select.value=editing.code
- select.onchange=()=>$('#reason').textContent=rule({code:select.value})[3];select.onchange()
+ const picker=$('#code');picker.replaceChildren()
+ if(editing&&Object.hasOwn(observations,editing.code))picker.add(new Option(rule(editing)[1],editing.code))
+ for(const [k,r] of Object.entries(state.table||rules))picker.add(new Option(r[1]+'  '+score(r[2]),k))
+ if(editing)picker.value=editing.code
+ picker.onchange=()=>$('#reason').textContent=rule({code:picker.value})[3];picker.onchange()
  $('#manual').showModal()
 }
 $('#add').onclick=manual
@@ -407,3 +481,6 @@ $('#record').onsubmit=e=>{
  tab=0;$('#category').value='';current=entry;render();select(entry);save();status();$('#manual').close();thumbs(state)
 }
 options();reset(sample())
+
+
+

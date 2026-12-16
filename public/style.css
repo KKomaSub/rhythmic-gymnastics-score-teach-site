@@ -86,3 +86,13 @@ dialog input,dialog select{background:white;border:1px solid #dcdfe6;border-radi
 .historyrow b,.historyrow button:last-child{flex:none}.historyrow small{display:block;margin:4px 0}#body .historyrow a{margin:0;font-size:12px}
 #manual{max-height:93dvh}#pick{max-height:34vh;margin:auto}
 @media(max-width:620px){#controls{padding-top:12px}.heading{gap:7px}.time{white-space:nowrap}}
+
+#skeleton{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.event.current.neutral{background:#f0f5ff;border-color:#c7d9fa}
+.event strong.neutral{font:600 12px inherit;color:#305995;font-size:12px}
+.thumb em.neutral,#marks b.neutral{background:#759fff}
+#progress{font-variant-numeric:tabular-nums}
+#progress span{font-size:12px}
+#progress progress{min-width:48px}
+#media.portrait #ring{width:5%}
+@media(max-width:620px){#media.portrait{aspect-ratio:1/1.12;max-height:58vh}#media.portrait #ring{width:10%}}

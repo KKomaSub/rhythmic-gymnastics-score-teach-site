@@ -1,10 +1,5 @@
-import {rules,validEvents,detect,features} from './core.mjs'
-const pkg='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
-async function model(){
- const {FilesetResolver,PoseLandmarker}=await import(pkg+'/vision_bundle.mjs')
- const files=await FilesetResolver.forVisionTasks(pkg+'/wasm')
- return PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.48,minTrackingConfidence:.52})
-}
+import {rules,validEvents,detect} from './core.mjs'
+import {tracker} from './pose.mjs'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -23,48 +18,128 @@ export async function seek(v,t,signal){
 export function canvas(w,h){
  const c=document.createElement('canvas');c.width=w;c.height=h;return c
 }
-export async function local({url,signal,progress,stream,player,rect}){
+async function* samples(file,v,w,h,fps,duration,signal){
+ const count=Math.ceil((duration-.005)*fps)
+ let cursor=0,input
+ if(file&&window.VideoDecoder){
+  try{
+   const {Input,BlobSource,ALL_FORMATS,CanvasSink}=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.25.0/+esm')
+   input=new Input({source:new BlobSource(file),formats:ALL_FORMATS})
+   const track=await input.getPrimaryVideoTrack()
+   if(track&&await track.canDecode()){
+    const sink=new CanvasSink(track,{width:w,height:h,fit:'contain',poolSize:3})
+    function* times(){for(let i=0;i<count;i++)yield i/fps}
+    for await(const frame of sink.canvasesAtTimestamps(times())){
+     signal.throwIfAborted()
+     if(!frame){if(cursor<2)throw Error('No frame');cursor++;continue}
+     const t=cursor++/fps
+     yield {src:frame.canvas,t}
+    }
+   }
+  }catch(err){signal.throwIfAborted();console.warn('Video decoder',err.message)}
+  finally{input?.dispose?.()}
+ }
+ if(cursor>=count)return
+ const c=canvas(w,h),ctx=c.getContext('2d')
+ for(;cursor<count;cursor++){
+  signal.throwIfAborted()
+  const t=cursor/fps
+  await seek(v,t,signal)
+  ctx.drawImage(v,0,0,w,h)
+  yield {src:c,t}
+ }
+}
+async function* capture(v,w,h,fps,player,rect,signal){
+ const c=canvas(w,h),ctx=c.getContext('2d')
+ await v.play();player.seekTo(0,true);player.playVideo();await sleep(550)
+ let last=-1,stall=0
+ while(v.srcObject?.getVideoTracks()[0]?.readyState==='live'&&player.getPlayerState()!==0){
+  signal.throwIfAborted()
+  const t=player.getCurrentTime()
+  if(t-last<1/fps||player.getPlayerState()!==1){
+   if(++stall>1000)break
+   await sleep(30);continue
+  }
+  last=t;stall=0
+  const b=rect(),sx=v.videoWidth/innerWidth,sy=v.videoHeight/innerHeight
+  if(b.top<0||b.bottom>innerHeight+1)throw Error('영상 전체가 보이도록 놓고 다시 시도하세요.')
+  ctx.drawImage(v,b.left*sx,b.top*sy,b.width*sx,b.height*sy,0,0,w,h)
+  yield {src:c,t}
+ }
+}
+export async function local({url,file,signal,progress,stream,player,rect,precision='auto'}){
  const v=document.createElement('video');v.muted=true;v.playsInline=true
- let pose
  try{
   const loaded=ready(v,'loadeddata',signal)
   if(stream)v.srcObject=stream
   else v.src=url
-  await loaded
+  await loaded;signal.throwIfAborted()
   progress('자세 모델 준비 중')
-  pose=await model()
-  signal.throwIfAborted()
-  const frames=[],duration=stream?player.getDuration():v.duration
+  const duration=stream?player.getDuration():v.duration
   if(!Number.isFinite(duration)||duration<=0)throw Error('영상의 재생 시간을 확인할 수 없습니다.')
   const ratio=stream?16/9:v.videoWidth/v.videoHeight
-  const w=Math.round(Math.min(720,720*ratio)),c=canvas(w,Math.round(w/ratio)),ctx=c.getContext('2d')
-  if(stream){await v.play();player.seekTo(0,true);player.playVideo();await sleep(800)}
-  let last=-1,stall=0
-  for(let i=0;;i++){
+  const edge=precision==='fine'?1280:960
+  const w=Math.round(edge*Math.min(1,ratio)),h=Math.round(w/ratio)
+  const engine=await tracker(w,h,precision)
+  const fps=precision==='fine'?15:precision==='fast'?5:9
+  const frames=[],motions=[],skeleton=[]
+  const source=stream?capture(v,w,h,fps,player,rect,signal):samples(file,v,w,h,fps,duration,signal)
+  let last=0
+  for await(const {src,t} of source){
    signal.throwIfAborted()
-   const t=stream?player.getCurrentTime():i/8
-   if(t>=duration-.03)break
-   if(stream){
-    if(stream.getVideoTracks()[0].readyState==='ended'||player.getPlayerState()===0)break
-    if(t-last<.12||player.getPlayerState()!==1){
-     if(++stall>600)break
-     await sleep(50);continue
-    }
-    last=t;stall=0
-    const b=rect(),sx=v.videoWidth/innerWidth,sy=v.videoHeight/innerHeight
-    if(b.top<0||b.bottom>innerHeight+1)throw Error('영상 전체가 보이도록 놓고 다시 시도하세요.')
-    ctx.drawImage(v,b.left*sx,b.top*sy,b.width*sx,b.height*sy,0,0,c.width,c.height)
-   }else{
-    await seek(v,t,signal)
-    ctx.drawImage(v,0,0,c.width,c.height)
+   const {f,motion,joints}=await engine.frame(src,t)
+   signal.throwIfAborted()
+   frames.push(f)
+   if(joints)skeleton.push({t,joints})
+   if(motion)motions.push({...motion,t})
+   if(performance.now()-last>90){
+    last=performance.now()
+    progress(engine.name+'  '+skeleton.length+' / '+frames.length+'프레임',t/duration)
+    await sleep(1)
    }
-   const p=pose.detectForVideo(c,Math.round(t*1000)).landmarks[0]
-   frames.push(features(p,ratio,t))
-   progress('자세 분석 중',t/duration)
-   if(i%5===0)await sleep(1)
   }
-  return {events:detect(frames),visible:frames.filter(Boolean).length}
- }finally{pose?.close();stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.removeAttribute('src');v.load()}
+  // Revisit brief airborne shapes between samples at approximately 27–30 fps.
+  if(!stream&&precision!=='fast'&&skeleton.length){
+   const peaks=[]
+   for(let i=0;i<frames.length;i++){
+    const f=frames[i]
+    if(!f?.flat||f.tilt>68||f.wide<118||f.bend<102)continue
+    const local=frames.slice(Math.max(0,i-fps),i+fps+1).filter(Boolean)
+    if(!local.some(g=>g.t<f.t&&g.feet>f.feet+.35*f.size)||!local.some(g=>g.t>f.t&&g.feet>f.feet+.35*f.size))continue
+    const last=peaks.at(-1)
+    if(!last||f.t-last.t>.48)peaks.push(f)
+    else if(f.wide>last.wide)peaks[peaks.length-1]=f
+   }
+   const c=canvas(w,h),ctx=c.getContext('2d')
+   const offsets=precision==='fine'?[-1/30,1/30]:[-2/27,-1/27,1/27,2/27]
+   for(const [i,f] of peaks.entries()){
+    progress('도약 정밀 확인 '+(i+1)+' / '+peaks.length,i/peaks.length)
+    engine.center(f)
+    for(const dt of offsets){
+     signal.throwIfAborted()
+     const t=f.t+dt
+     if(t<0||t>=duration)continue
+     try{await seek(v,t,signal)}catch{signal.throwIfAborted();break}
+     ctx.drawImage(v,0,0,w,h)
+     const next=await engine.frame(c,t)
+     frames.push(next.f)
+     if(next.joints)skeleton.push({t,joints:next.joints})
+    }
+   }
+   if(peaks.length){
+    frames.sort((a,b)=>a.t-b.t);skeleton.sort((a,b)=>a.t-b.t)
+   }
+  }
+  const events=detect(frames)
+  if(!events.length){
+   for(const m of motions.sort((a,b)=>b.energy-a.energy)){
+    if(m.strength<.13||m.energy<430||events.some(a=>Math.abs(a.t-m.t)<3))continue
+    events.push({t:m.t,x:m.x,y:m.y,code:'motion',why:'화면에서 움직임이 큰 구간입니다.'})
+    if(events.length>=30)break
+   }
+  }
+  return {events,visible:skeleton.length,total:frames.length,skeleton,engine:engine.name}
+ }finally{stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.removeAttribute('src');v.load()}
 }
 async function generate(key,parts,signal){
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}}),signal})
@@ -105,3 +180,5 @@ export async function revised(key,signal){
  if(!Array.isArray(response))throw Error('개정판 항목을 읽지 못했습니다.')
  return response.filter(a=>a&&Object.hasOwn(rules,a.code)&&Number.isInteger(a.page)&&a.page>0&&a.page<=500&&Number.isInteger(a.points*10)&&Math.abs(a.points)<=1.5&&Math.sign(a.points)===Math.sign(rules[a.code][2]))
 }
+
+

@@ -2,6 +2,8 @@
 export const rules={
  knee:['신체','무릎 굽힘',-1,'곧게 펴야 하는 다리의 무릎이 굽었습니다.',121],
  foot:['신체','발끝 이완',-1,'발끝이 다리의 연장선을 따라 펴지지 않았습니다.',121],
+ splitSmall:['점프','스플릿 각도 부족',-1,'스플릿에서 180°까지 10° 이내로 부족할 때의 감점입니다.',72],
+ splitMedium:['점프','스플릿 각도 부족',-3,'스플릿에서 180°까지 11°에서 20° 부족할 때의 감점입니다.',72],
  split:['점프','스플릿 립',3,'공중에서 다리를 180°로 벌리고 수구 기술을 수행하면 인정됩니다.',78],
  landing:['점프','무거운 착지',-1,'착지 충격을 부드럽게 흡수하지 못했습니다.',121],
  balance:['밸런스','다리 잡고 옆 균형',3,'발끝으로 서서 다리를 옆으로 180° 들어 1초 유지하고 수구 기술을 수행하면 인정됩니다.',89],
@@ -44,9 +46,19 @@ export function youtube(s){
   if(typeof id==='string'&&/^[a-zA-Z0-9_-]{11}$/.test(id))return id
  }catch{}
 }
-export function validEvents(list,length){
+export const observations={
+ spread:['신체','다리 벌리기',0,'다리 사이 각도를 확인하세요.'],
+ lift:['밸런스','다리 들기',0,'지지 다리와 높이를 확인하세요.'],
+ inverted:['신체','거꾸로 선 자세',0,'어깨와 골반의 높이가 바뀝니다.'],
+ tilt:['신체','상체 기울이기',0,'상체의 기울기를 확인하세요.'],
+ air:['점프','도약 구간',0,'도약 전후 바닥 높이를 확인하세요.'],
+ pivot:['회전','몸 방향 전환',0,'어깨 방향이 바뀌었습니다.'],
+ reach:['신체','팔 뻗기',0,'손목 위치를 확인하세요.'],
+ motion:['움직임','움직임 변화',0,'움직임이 큰 영역입니다.']
+}
+export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
- return list.filter(e=>e&&Object.hasOwn(rules,e.code)&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
+ return list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
  .map(({code,t,x,y,why})=>({code,t,x,y,why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  .filter((e,i,a)=>!a.slice(0,i).some(f=>f.code===e.code&&e.t-f.t<.75)).slice(0,180)
 }
@@ -56,44 +68,106 @@ export function angle(a,b,c){
  const x=Math.atan2(a.y-b.y,a.x-b.x)-Math.atan2(c.y-b.y,c.x-b.x)
  return Math.acos(Math.cos(x))*180/Math.PI
 }
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 export function features(p,ratio,t){
- if(!p||[11,12,23,24,25,26,27,28].some(i=>!p[i]||p[i].visibility<.55||p[i].x<0||p[i].x>1||p[i].y<0||p[i].y>1))return
- const q=p.map(v=>({x:v.x*ratio,y:v.y})),mid=i=>({x:(q[i].x+q[i+1].x)/2,y:(q[i].y+q[i+1].y)/2})
- const hips=mid(23),shoulders=mid(11),size=Math.hypot(hips.x-shoulders.x,hips.y-shoulders.y)
- if(size<.055||hips.y-shoulders.y<size*.4)return
+ if(!p)return
+ const ok=(i,min=.25)=>p[i]?.visibility>=min&&p[i].x>=0&&p[i].x<=1&&p[i].y>=0&&p[i].y<=1
+ const q=p.map(v=>v&&({x:v.x*ratio,y:v.y})),mid=i=>{
+  if(!ok(i))return ok(i+1)?q[i+1]:null
+  if(!ok(i+1))return q[i]
+  return {x:(q[i].x+q[i+1].x)/2,y:(q[i].y+q[i+1].y)/2}
+ }
+ const hips=mid(23),shoulders=mid(11)
+ if(!hips||!shoulders)return
+ const size=dist(hips,shoulders),body=[11,12,13,14,15,16,23,24,25,26,27,28].filter(i=>ok(i))
+ if(size<.018||size>.74||body.length<5||body.filter(i=>ok(i,.4)).length<3)return
+ const conf=body.reduce((s,i)=>s+p[i].visibility,0)/12
+ const tilt=angle({x:hips.x,y:hips.y-1},hips,shoulders)
+ const facing=ok(11,.38)&&ok(12,.38)?(q[12].x-q[11].x)/size:0
+ const arms=[15,16].filter(i=>ok(i,.35)&&dist(q[i],shoulders)<size*2.1)
+ const wrist=arms.sort((a,b)=>q[a].y-q[b].y)[0]
+ const out={t,size,ratio,hips:{x:hips.x/ratio,y:hips.y},shoulders:{x:shoulders.x/ratio,y:shoulders.y},tilt,conf,facing,wrist:p[wrist],reach:wrist?(shoulders.y-q[wrist].y)/size:0}
+ const knees=[25,26].filter(i=>ok(i,.32)&&dist(q[i],hips)<size*1.8&&dist(q[i],hips)>size*.22)
+ if(!knees.length)return out
+ const raisedKnee=knees.sort((a,b)=>q[a].y-q[b].y)[0]
+ out.leg=p[raisedKnee];out.height=(hips.y-q[raisedKnee].y)/size
+ if(knees.length<2)return out
+ out.wide=angle(q[25],hips,q[26])
+ if(![27,28].every(i=>ok(i,.32)&&ok(i-4)&&dist(q[i],q[i-2])<size*1.75&&dist(q[i],q[i-2])>size*.2))return out
  const low=q[27].y>q[28].y?27:28,high=55-low,leg=i=>angle(q[i-4],q[i-2],q[i])
- const wide=angle(q[25],hips,q[26]),l=leg(low),h=leg(high),weak=l<h?low:high
+ const l=leg(low),h=leg(high),weak=l<h?low:high
  const flat=Math.abs(q[27].y-q[28].y)<size*.82
- const held=l>155&&Math.abs(q[low].x-hips.x)<size*.58
- const raised=held&&wide>153&&h>150&&q[high].y<shoulders.y&&[15,16].some(i=>p[i].visibility>.45&&Math.hypot(q[i].x-q[high].x,q[i].y-q[high].y)<size*.65)
- const passe=held&&Math.abs(q[high-2].y-hips.y)<.27*size&&h<85&&Math.hypot(q[high].x-q[low-2].x,q[high].y-q[low-2].y)<size*.5
- return {t,hips:{x:hips.x/ratio,y:hips.y},feet:Math.max(q[27].y,q[28].y),size,wide,flat,bend:Math.min(l,h),knee:p[weak-2],leg:p[high-2],base:p[low],shape:raised?'balance':passe?'passe':''}
+ const held=tilt<47&&l>151&&Math.abs(q[low].x-hips.x)<size*.66&&q[low].y>hips.y+size
+ const raised=held&&out.wide>153&&h>150&&q[high].y<shoulders.y&&arms.some(i=>dist(q[i],q[high])<size*.65)
+ const passe=held&&Math.abs(q[high-2].y-hips.y)<.31*size&&h<85&&dist(q[high],q[low-2])<size*.55
+ const extension=angle(q[27],hips,q[28])
+ const reliable=[23,24,25,26,27,28].every(i=>ok(i,.42))
+ return {...out,extension,weak,leftBend:leg(27),rightBend:leg(28),feet:q[low].y,flat,bend:Math.min(l,h),knee:p[weak-2],leg:p[high-2],base:p[low],reliable,shape:reliable?(raised?'balance':passe?'passe':''):''}
 }
-// Find peaks and sustained positions, ignoring cuts, entrances and isolated detections.
+const same=(a,b)=>a&&b&&Math.abs(a.size/b.size-1)<.43&&Math.abs(a.hips.x-b.hips.x)*(b.ratio||1)<b.size*2.35&&Math.abs(a.hips.y-b.hips.y)<b.size*1.6
+function turns(group){
+ let dir=0,count=0,last=-1
+ for(const f of group){
+  if(!(Math.abs(f.facing)>.32))continue
+  const d=Math.sign(f.facing)
+  if(dir!==d&&f.t-last>.13){if(dir)count++;dir=d;last=f.t}
+ }
+ return count
+}
 export function detect(frames){
- let events=[],hold=[]
+ const events=[],candidates=[]
+ let hold=[]
  const add=(f,code,point,why)=>events.push({t:f.t,code,x:point.x,y:point.y,why})
  function close(){
   if(hold.length>=3){
    const mid=hold[Math.floor(hold.length/2)],duration=hold.at(-1).t-hold[0].t
-   const stable=hold.every(f=>Math.hypot(f.base.x-mid.base.x,f.base.y-mid.base.y)<mid.size*.4)
-   if(stable&&duration>=1)add(mid,mid.shape,mid.leg,'약 '+duration.toFixed(1)+'초 유지했습니다. 발꿈치와 수구 기술을 확인하세요.')
-   else if(stable&&duration>=.45&&duration<.86&&mid.shape==='balance')add(mid,'brief',mid.leg,'고정 구간이 약 '+duration.toFixed(1)+'초로 보입니다. 1초 유지가 필요합니다.')
+   const stable=hold.every(f=>Math.hypot((f.base.x-mid.base.x)*(mid.ratio||1),f.base.y-mid.base.y)<mid.size*.42)
+   const flips=turns(hold)
+   if(stable&&flips>=2&&mid.shape==='passe'&&duration>=.55&&hold.length>=5)add(mid,'turn',mid.base,'파세 중 어깨 방향이 두 번 바뀌었습니다. 한 바퀴와 발꿈치를 확인하세요.')
+   else if(stable&&!flips&&duration>=1)add(mid,mid.shape,mid.leg,'약 '+duration.toFixed(1)+'초 유지했습니다. 발꿈치와 수구 기술을 확인하세요.')
+   else if(stable&&!flips&&duration>=.45&&duration<.86&&mid.shape==='balance')add(mid,'brief',mid.leg,'관찰된 고정 구간은 약 '+duration.toFixed(1)+'초입니다. 1초 유지를 확인하세요.')
   }
   hold=[]
  }
- for(let i=0;i<frames.length;i++){
-  const f=frames[i]
-  if(!f?.shape||hold.length&&(f.t-hold.at(-1).t>.32||f.shape!==hold[0].shape))close()
-  if(!f)continue
+ const seq=frames.filter(Boolean)
+ for(let i=0;i<seq.length;i++){
+  const f=seq[i]
+  if(hold.length&&(f.t-hold.at(-1).t>.31||f.shape&&f.shape!==hold[0].shape||!same(f,hold.at(-1))))close()
   if(f.shape)hold.push(f)
-  if(!f.flat||f.wide<145||f.bend<125)continue
-  const near=frames.slice(Math.max(0,i-6),i+7).filter(a=>a&&Math.abs(a.t-f.t)<.85&&Math.abs(a.size/f.size-1)<.38&&Math.abs(a.hips.x-f.hips.x)<f.size*2)
+  const near=seq.slice(Math.max(0,i-18),i+19).filter(a=>Math.abs(a.t-f.t)<.82&&same(a,f))
   const ground=a=>a.feet>f.feet+f.size*.52&&a.hips.y>f.hips.y+.09*f.size
-  if(!near.some(a=>a.t<f.t&&ground(a))||!near.some(a=>a.t>f.t&&ground(a))||near.some(a=>a.flat&&a.wide>f.wide))continue
-  if(f.bend<157)add(f,'knee',f.knee,'공중에서 무릎 각도가 약 '+Math.round(f.bend)+'°입니다. 펴는 동작인지 확인하세요.')
-  if(f.wide>=169&&f.bend>=160)add(f,'split',f.hips,'도약 시 다리 각도가 약 '+Math.round(f.wide)+'°입니다. 180° 형태와 수구 기술을 확인하세요.')
+  const jump=f.flat&&f.reliable!==false&&near.some(a=>a.t<f.t&&ground(a))&&near.some(a=>a.t>f.t&&ground(a))&&!(f.tilt>65)
+  const spread=a=>Math.min(a.wide,a.extension+12)
+  const flight=near.filter(a=>a.flat&&a.reliable!==false&&a.bend>=125&&Math.abs(a.t-f.t)<.29&&!(a.tilt>65))
+  if(jump&&f.wide>=145&&f.bend>=125&&!flight.some(a=>spread(a)>spread(f))){
+   const adjacent=flight.filter(a=>a!==f&&Math.abs(f.t-a.t)<.16&&a.wide>=128)
+   const bent=adjacent.some(a=>(f.weak===27?a.leftBend:a.rightBend)<160)
+   if(f.bend<157&&bent)add(f,'knee',f.knee,'스플릿 도약 중 무릎 각도 약 '+Math.round(f.bend)+'°입니다. 펴는 동작인지 확인하세요.')
+   const angle=Math.round(f.wide)
+   const confirmed=adjacent.some(a=>a.wide>=145&&a.bend>=137)&&f.extension>=143
+   if(confirmed&&angle>=160&&f.bend>=145){
+    add(f,'split',f.hips,'공중에서 다리 각도 약 '+angle+'°입니다. 수구 기술을 확인하세요.')
+    if(angle<=175&&Math.abs(f.wide-f.extension)<=13&&adjacent.some(a=>Math.abs(a.wide-f.wide)<12)){
+     add(f,angle>=170?'splitSmall':'splitMedium',f.leg,'화면에서 180°보다 약 '+(180-angle)+'° 부족합니다. 촬영 각도를 확인하세요.')
+    }
+   }
+  }
+  if(!f.shoulders||near.length<3)continue
+  const peers=near.filter(a=>Math.abs(f.t-a.t)<.33&&a!==f)
+  const offer=(code,p,weight,why)=>candidates.push({code,t:f.t,x:p.x,y:p.y,weight:weight+f.conf*.6,why})
+  if(f.tilt>123&&peers.some(a=>a.tilt>100))offer('inverted',f.hips,6+f.tilt/180,'골반이 어깨보다 높아졌습니다.')
+  else if(jump&&f.wide>60&&f.bend>105&&peers.some(a=>a.wide>45))offer('air',f.hips,5+f.wide/180,'두 발이 올라갔다가 내려왔습니다. 다리 각도 약 '+Math.round(f.wide)+'°')
+  else if(f.wide>94&&peers.some(a=>a.wide>64))offer('spread',f.leg,4+f.wide/100,'허벅지 사이 각도 약 '+Math.round(f.wide)+'°')
+  else if(f.tilt>58&&peers.some(a=>a.tilt>44))offer('tilt',f.shoulders,3+f.tilt/120,'상체 기울기 약 '+Math.round(f.tilt)+'°')
+  else if(f.height>-.14&&peers.some(a=>a.height>-.3))offer('lift',f.leg,3+f.height,'무릎이 골반 높이까지 올라왔습니다.')
+  else if(Math.abs(f.facing)>.4&&peers.filter(a=>a.facing*f.facing>.1).length&&near.filter(a=>a.t<f.t&&a.facing*f.facing<-.16).length>=2)offer('pivot',f.shoulders,2+Math.abs(f.facing),'왼쪽과 오른쪽 어깨의 위치가 바뀌었습니다.')
+  else if(f.reach>.72&&peers.some(a=>a.reach>.52)&&near.some(a=>a.wrist&&a.reach<.38))offer('reach',f.wrist,1+f.reach,'손목이 어깨 위로 올라왔습니다.')
  }
  close()
- return validEvents(events,Infinity)
+ for(const c of candidates.sort((a,b)=>b.weight-a.weight)){
+  if(!events.some(a=>Math.abs(a.t-c.t)<(a.code===c.code?2.3:1.05)))events.push(c)
+ }
+ return validEvents(events,Infinity,true)
 }
+
+
