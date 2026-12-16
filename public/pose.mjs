@@ -153,12 +153,12 @@ export async function tracker(w,h,precision){
     // A horizontal torso can occlude the raised leg in the ordinary crop.
     // Rotate into the model's upright frame, then map landmarks back before comparing.
     if(found&&precision!=='fast'&&found.f.tilt>=53&&found.f.tilt<=121&&
-        (found.f.wide>96||found.f.height>.32)&&!found.f.line?.tip){
+        (found.f.wide>96||found.f.height>.32||!found.f.feet&&found.f.tilt>=68)&&!found.f.line?.tip){
      const a=found.f,rotation=-Math.sign(a.shoulders.x-a.hips.x)*Math.PI/2
      const alt=await infer(src,square(a.hips.x*w,a.hips.y*h,a.size*h*5.35),t,rotation)
-     if(alt&&alt.f.wide>=120&&alt.f.tilt>52&&alt.f.tilt<123&&
+     if(alt&&(alt.f.wide>=120||alt.f.floor&&!a.floor)&&alt.f.tilt>52&&alt.f.tilt<123&&
         Math.hypot((alt.f.hips.x-a.hips.x)*ratio,alt.f.hips.y-a.hips.y)<a.size*.74&&
-        (alt.f.line?.tip||alt.f.conf>a.conf+.045))found=alt
+        (alt.f.line?.tip||alt.f.floor&&!a.floor&&alt.f.conf>=a.conf-.03||alt.f.conf>a.conf+.045))found=alt
     }
    }catch(e){
     console.warn('Pose inference',e.message)

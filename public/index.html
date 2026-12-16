@@ -41,7 +41,7 @@
 </section>
 <section class="panel">
 <div class="paneltop"><h2>채점 포인트 <span id="count"></span></h2>
-<label id="filter" data-icon="filter"><span>종류</span><select id="category" aria-label="종류별 보기"><option value="">모든 종류</option><option>신체</option><option>수구</option><option>점프</option><option>밸런스</option><option>회전</option><option>움직임</option></select></label></div>
+<label id="filter" data-icon="filter"><span>종류</span><select id="category" aria-label="종류별 보기"><option value="">모든 종류</option><option>신체</option><option>수구</option><option>점프</option><option>밸런스</option><option>회전</option><option>움직임</option><optgroup id="bySkill" label="동작명"></optgroup></select></label></div>
 <div id="tabs"><button class="on">전체</button><button>감점</button><button>가산점</button><button id="observed" hidden>동작</button></div>
 <div id="events"></div>
 <div id="totals"><div>예상 감점 <strong class="minus"></strong></div><div>예상 난도 <strong class="plus"></strong></div></div>
@@ -69,6 +69,7 @@
 <dialog id="info"><div class="dh"><h2></h2><button data-icon="x" aria-label="닫기"></button></div><div id="body"></div></dialog>
 <dialog id="manual"><div class="dh"><h2>장면 기록</h2><button data-icon="x" aria-label="닫기"></button></div>
 <form id="record"><label class="field">시각 (초)<input id="sec" type="number" step=".01" min="0" required></label>
+<label>동작 이름<input id="skillName" list="skills" maxlength="24" placeholder="동작 선택 또는 직접 입력" autocomplete="off"></label><datalist id="skills"></datalist>
 <label>채점 항목<select id="code"></select></label><p id="reason"></p>
 <div id="pick"><span></span></div><p>표시할 위치를 눌러 주세요.</p>
 <button type="button" id="remove" class="minus">이 장면 삭제</button><button class="primary wide">기록하기</button></form></dialog>

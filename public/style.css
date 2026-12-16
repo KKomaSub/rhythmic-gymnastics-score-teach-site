@@ -140,3 +140,6 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 .sampleRow.peak,.sampleRow:hover{background:#fcecf1;color:#9b264b}
 #verify:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px;color:#526276;font-size:12px}
 #verify button{padding:6px 9px;background:#edf4fb;border-radius:8px;color:#275887;font-size:12px;font-weight:650}
+#filter span{max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#skillName{display:block;width:100%;margin:6px 0 14px}
+@media(max-width:420px){#filter span{max-width:98px}}

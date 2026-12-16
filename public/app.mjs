@@ -1,5 +1,5 @@
-import {feedback,openReview,confirmations} from './review.mjs'
-import {observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs'
+import {skillNames,observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
 import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
@@ -27,7 +27,25 @@ function sample(){
   {t:14,x:.617,y:.49,code:'turn',pic:3,why:'파세 자세를 유지하며 한 바퀴 회전합니다.'}
  ]}
 }
-function rule(e){return state.table?.[e.code]||rules[e.code]||observations[e.code]}
+function rule(e){
+ const r=state.table?.[e.code]||rules[e.code]||observations[e.code]
+ if(!r[2]&&e.skill)return [r[0],e.skill,0,r[3]]
+ if(['sideHelp','sideHold','balance','horizontal'].includes(e.code))return [r[0],rules[e.code][1],...r.slice(2)]
+ return r
+}
+const skillOf=e=>feedback(e).action.replace(/ 후보$/,'')
+function categoryMatch(e){
+ const category=$('#category').value
+ return !category||(category.startsWith('skill:')?category.slice(6)===skillOf(e):category===rule(e)[0])
+}
+function setupSkills(){
+ const cat=$('#category'),selected=cat.value,group=$('#bySkill')
+ const names=[...new Set(state.events.map(skillOf))].sort((a,b)=>a.localeCompare(b,'ko'))
+ group.replaceChildren(...names.map(s=>new Option(s,'skill:'+s)))
+ cat.value=selected
+ if(cat.selectedIndex===-1)cat.value=''
+}
+for(const s of skillNames)$('#skills').append(new Option(s,s))
 let lastGuide
 function showReadings(e){
  const box=$('#samples'),rows=$('#sampleRows')
@@ -161,28 +179,31 @@ function paint(t){
  mark.style.left=x*100+'%';mark.style.top=y*100+'%'
  $('#mapLabel').textContent=name
  $('#focus').style.setProperty('--color',n<0?'#f52c52':n?'#008f77':'#477dea')
- tag.textContent=name+(n?'  '+score(n):'')
+ tag.textContent=(e.skill&&n>0?e.skill:name)+(n?'  '+score(n):'')
  tag.style.left=Math.min(81,Math.max(19,x*100+(x>.66?-16:16)))+'%'
  tag.style.top=Math.min(70,Math.max(10,y*100+(y>.34?-16:16)))+'%'
 }
 function filtered(){
- return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:rule(e)[2]>0?2:3)===tab)||checks(e).some(([code])=>(rule({code})[2]<0?1:2)===tab))&&(!$('#category').value||$('#category').value===rule(e)[0]))
+ return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:rule(e)[2]>0?2:3)===tab)||checks(e).some(([code])=>(rule({code})[2]<0?1:2)===tab))&&categoryMatch(e))
 }
 function render(){
+ setupSkills()
  $('#coach').hidden=!state.events.length
  lastGuide=null
  $('#observed').hidden=tab!==3&&!state.events.some(e=>!rule(e)[2])
  const events=filtered();list.replaceChildren();gallery.replaceChildren();$('#marks').replaceChildren()
  $('#count').textContent=events.length
  $('#end').textContent=clock(state.duration);$('#scrub').max=state.duration
- $('#filter span').textContent=$('#category').value||'종류'
+ $('#filter span').textContent=$('#category').value.replace(/^skill:/,'')||'종류'
  all('#tabs button').forEach((b,i)=>{b.classList.toggle('on',tab===i);b.setAttribute('aria-pressed',tab===i)})
  let minus=0,plus=0
  for(let e of events){
   const [group,name,n,why]=rule(e),pos=n>0
   if(pos)plus+=n;else minus+=n
   const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t))
-  icon(tm,'time');meta.append(tm,group)
+  icon(tm,'time')
+  const skill=skillOf(e)
+  meta.append(tm,skill&&!name.includes(skill)?skill:group)
   b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?score(n):checks(e).length?'검토':'동작'),make('small','',e.why||why))
   b.title=why;b.onclick=()=>select(e);b.event=e;list.append(b)
   const m=make('b',pos?'positive':n?'':'neutral');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
@@ -535,7 +556,11 @@ function manual(target,suggestion){
  pos(editing?.x??.5,editing?.y??.5)
  pick.onclick=e=>{const r=pick.getBoundingClientRect();pos((e.clientX-r.x)/r.width,(e.clientY-r.y)/r.height)}
  const picker=$('#code');picker.replaceChildren()
- if(editing&&Object.hasOwn(observations,editing.code))picker.add(new Option(rule(editing)[1],editing.code))
+ const field=$('#skillName')
+ field.value=editing?.skill||''
+ field.placeholder=editing?skillOf(editing):'동작 선택 또는 직접 입력'
+ picker.add(new Option('동작만 기록','named'))
+ if(editing&&editing.code!=='named'&&Object.hasOwn(observations,editing.code))picker.add(new Option(rule(editing)[1],editing.code))
  for(const [k,r] of Object.entries(state.table||rules))picker.add(new Option(r[1]+'  '+score(r[2]),k))
  if(editing)picker.value=suggestion||editing.code
  picker.onchange=()=>$('#reason').textContent=rule({code:picker.value})[3];picker.onchange()
@@ -550,10 +575,16 @@ $('#remove').onclick=()=>{
 $('#record').onsubmit=e=>{
  e.preventDefault()
  const entry={...xy,t:+$('#sec').value,code:$('#code').value}
+ const skill=normalizeName($('#skillName').value.replace(/[·•]/g,' ').replace(/\s+/g,' ').trim())
+ if(skill)entry.skill=skill
+ if(entry.code==='named'&&!skill){$('#skillName').focus();return}
  if(editing){
   if(Math.abs(entry.t-editing.t)<.01&&(editing.code===entry.code||checks(editing).some(([k])=>k===entry.code))){
    for(const k of ['metric','action','side','radius'])if(editing[k]!=null)entry[k]=editing[k]
    entry.t=editing.t
+  }
+  if(skill&&entry.t===editing.t)for(const other of state.events){
+   if(other!==editing&&other.t===editing.t&&skillOf(other)===skillOf(editing))other.skill=skill
   }
   state.events=state.events.filter(e=>e!==editing)
  }

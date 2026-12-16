@@ -159,7 +159,7 @@ test('split more than 20 degrees short requires repeated evidence and excludes c
 })
 test('breakdowns count a jump once, retain both signed candidates and give coaching for each code',()=>{
  const entries=[{t:1,code:'split'},{t:1,code:'splitSmall'},{t:4,code:'elbow'}]
- const g=sections(entries,'action',e=>rules[e.code]).find(g=>g.key==='스플릿 도약')
+ const g=sections(entries,'action',e=>rules[e.code]).find(g=>g.key==='스플릿 립')
  assert.deepEqual([g.scenes.size,g.gain,g.loss],[1,3,-1])
  for(const code of Object.keys({...rules,...observations})){
   const f=feedback({code})
@@ -210,4 +210,46 @@ test('clear femurs can corroborate a jump even when adjacent ankle visibility dr
  assert.deepEqual(detect(seq).map(e=>e.code),['split','splitMedium'])
  seq[4].wide=179
  assert.deepEqual(detect(seq).map(e=>e.code),['split','splitReview'])
+})
+
+import {normalizeName} from './public/review.mjs'
+test('recognizable skill names for previous and new records preserve scoring',()=>{
+ assert.equal(feedback({code:'sideHelp',action:'상체 수평 스플릿'}).action,'사이드 밸런스')
+ assert.equal(feedback({code:'splitMedium',action:'스플릿 도약'}).action,'스플릿 립')
+ assert.equal(normalizeName('사이드 발란스'),'사이드 밸런스')
+ const saved=validEvents([{code:'knee',x:.4,y:.6,t:2,skill:'아라베스크'}],5)
+ assert.equal(feedback(saved[0]).action,'아라베스크')
+ assert.equal(rules[saved[0].code][2],-1)
+ assert.equal(validEvents([{...saved[0],skill:'unknown'}],5)[0].skill,undefined)
+})
+function withPoints(list){
+ const p=pose()
+ for(const [k,x,y] of list)p[k]={x,y,visibility:.92}
+ return p
+}
+test('supine leg-height change is provisional, not a score or a generic tilt',()=>{
+ const leg=(delta,t)=>features(withPoints([[11,.65,.57],[12,.65,.53],[25,.44,.44],[26,.38,.53],[27,.41,.42-delta],[28,.31,.42+delta]]),1,t)
+ const list=[.07,.06,.01,-.05,-.06].map((v,i)=>leg(v,i/9))
+ const events=detect(list)
+ assert.equal(events[0].code,'lyingCross')
+ assert.equal(observations[events[0].code][2],0)
+ assert.equal(detect(list.slice(0,3))[0].code,'floorLeg')
+ assert.equal(detect(list.slice(0,1)).length,0)
+})
+test('floor split, arabesque and attitude use different foot and knee geometries',()=>{
+ const motion=p=>detect(Array.from({length:6},(_,i)=>features(p,1,i/9)))
+ const split=withPoints([[25,.36,.55],[26,.64,.55],[27,.22,.55],[28,.78,.55]])
+ assert.equal(motion(split)[0].code,'floorSplit')
+ const p=withPoints([[11,.58,.43],[12,.62,.43],[25,.35,.55],[27,.22,.55]])
+ assert.equal(motion(p)[0].code,'arabesque')
+ p[27].x=.32;p[27].y=.43
+ assert.equal(motion(p)[0].code,'attitude')
+})
+test('unsupported side extension, deep forward hinge and a passing kick stay distinct',()=>{
+ const p=withPoints([[25,.44,.42],[27,.42,.28]])
+ const run=()=>detect(Array.from({length:5},(_,i)=>features(p,1,i/9)))
+ assert.equal(run()[0].code,'highSide')
+ p[11].x=.6;p[12].x=.65;p[11].y=.64;p[12].y=.64
+ assert.equal(run()[0].code,'penche')
+ assert.ok(!detect([features(p,1,0)]).length)
 })

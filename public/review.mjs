@@ -8,6 +8,16 @@ export const confirmations={
  armReview:[['elbow','팔꿈치 굽힘']]
 }
 const coaching={
+ named:['전신','동작 기록','자세가 완성되는 순간과 수구를 다루는 시점을 비교하세요.'],
+ lyingCross:['골반과 다리','누워엇자 후보','양발의 높이가 바뀔 때 무릎과 발끝까지 선이 이어지는지 확인하세요.'],
+ floorLeg:['골반과 다리','누워 다리 들기','다리를 올리고 내릴 때 골반이 한쪽으로 쏠리는지 확인하세요.'],
+ floorSplit:['골반과 다리','바닥 스플릿','골반과 양 무릎 방향을 비교하고 양쪽 발끝까지 선을 이어 보세요.'],
+ penche:['몸통과 중심','팡셰 후보','상체를 숙일 때 지지 무릎이 접히거나 골반이 옆으로 열리는지 확인하세요.'],
+ arabesque:['골반과 다리','아라베스크 후보','뒷다리를 뻗으며 무릎과 발목의 높이를 나란히 맞춰 보세요.'],
+ attitude:['골반과 다리','아티튀드 후보','뒤로 든 무릎이 내려가지 않도록 골반과 무릎 높이를 비교하세요.'],
+ highSide:['골반과 다리','사이드 밸런스 후보','다리를 옆으로 든 뒤 지지 무릎을 펴고 골반의 흔들림을 확인하세요.'],
+ passeForm:['무릎','파세 후보','든 발을 지지 무릎 가까이 두고 허벅지가 수평인지 확인하세요.'],
+ cartwheel:['어깨와 팔','카트휠 후보','두 손을 짚고 떼는 순서와 다리가 머리 위로 넘어가는 선을 확인하세요.'],
  torsoSmall:['몸통과 중심','상체 수평 스플릿','다리를 가장 높이 들었을 때 어깨가 골반보다 높거나 낮은지 옆에서 확인하세요.'],
  torsoLarge:['몸통과 중심','상체 수평 스플릿','촬영 각도를 먼저 확인하세요. 수평이 목표라면 다리를 든 동안 어깨와 골반 높이를 맞춰 보세요.'],
  torsoMedium:['몸통과 중심','상체 수평 스플릿','다리를 올리며 어깨와 골반의 높이를 맞춘 뒤, 그 선을 유지하며 수구를 움직여 보세요.'],
@@ -51,6 +61,8 @@ const apparatus={
  catch:'던진 직후의 위치와 받는 위치를 비교하고 추가로 움직인 걸음을 세어 보세요.',
  drop:'수구가 손에서 벗어난 순간부터 회수까지 이동한 걸음을 확인하세요.'
 }
+const aliases=new Map([['상체 수평 스플릿','사이드 밸런스'],['다리 잡고 균형','사이드 밸런스'],['사이드 발란스','사이드 밸런스'],['사이드발란스','사이드 밸런스'],['파세 균형','파세 밸런스'],['수평 다리 균형','수평 밸런스'],['스플릿 도약','스플릿 립']])
+export function normalizeName(s){return aliases.get(s)||s}
 export function feedback(e){
  const {code}=e,rule=rules[code]||observations[code]
  let [part,action,tip]=coaching[code]||[]
@@ -64,12 +76,19 @@ export function feedback(e){
   action=({hoop:'후프 조작',club:'곤봉 조작',ball:'볼 조작',ribbon:'리본 조작',catch:'수구 받기',drop:'수구 회수'})[key]
   tip=apparatus[key]
  }
- return {part:part||'전신',action:e.action||action||rule[1],tip:tip||rule[3],metric:e.metric||''}
+ if(code==='sideReview'&&!e.skill)action='사이드 밸런스 후보'
+ if(e.skill&&rule[2]===0){
+  const match=Object.values(coaching).find(a=>normalizeName(a[1]).replace(/ 후보$/,'')===e.skill)
+  if(match)[part,,tip]=match
+  else if(e.skill!==normalizeName(action))tip=coaching.named[2]
+ }
+ const name=e.skill||(code==='sideReview'?action:e.action||action||rule[1])
+ return {part:part||'전신',action:normalizeName(name),tip:tip||rule[3],metric:e.metric||''}
 }
 export function sections(events,mode,lookup){
  const groups=new Map()
  for(const e of events){
-  const key=feedback(e)[mode]
+  const key=feedback(e)[mode].replace(/ 후보$/,'')
   if(!groups.has(key))groups.set(key,{key,events:[],loss:0,gain:0,scenes:new Set()})
   const g=groups.get(key),points=lookup(e)[2]
   g.events.push(e);g.scenes.add(e.t)
@@ -123,7 +142,7 @@ export function openReview(events,mode,lookup,go){
    item.append(head,cue)
    for(const e of g.events){
     const b=el('button','evalRow'),r=lookup(e),f=feedback(e)
-    const copy=el('span','evalText'),caption=(e.side?e.side+' ':'')+r[1]
+    const copy=el('span','evalText'),caption=(e.side?e.side+' ':'')+(e.skill&&!r[2]?e.skill:r[1])
     copy.append(el('b','',caption),el('small','',f.metric||e.why||r[3]))
     b.append(el('time','',clock(e.t)),copy,el('strong',r[2]<0?'minus':r[2]?'plus':'check',r[2]?score(r[2]):'보기'))
     b.onclick=()=>{dialog.close();go(e)}
