@@ -96,3 +96,47 @@ dialog input,dialog select{background:white;border:1px solid #dcdfe6;border-radi
 #progress progress{min-width:48px}
 #media.portrait #ring{width:5%}
 @media(max-width:620px){#media.portrait{aspect-ratio:1/1.12;max-height:58vh}#media.portrait #ring{width:10%}}
+#coach{background:white;border:1px solid var(--line);border-radius:15px;margin-top:15px;padding:16px 19px}
+.coachTop,.coachNav,#coachMeta,.evalHead,.evalPoints,.reportNav{display:flex;align-items:center;gap:10px}
+.coachTop{justify-content:space-between;flex-wrap:wrap}
+.coachTop h2{font-size:16px}
+.coachNav{gap:6px}
+.coachNav button{background:#f3f5f9;padding:6px 10px;border-radius:8px;font-size:13px}
+.coachNav button:hover{background:var(--pink)}
+#coachMeta{font-size:13px;color:#586173;flex-wrap:wrap;gap:5px 11px;margin:11px 0 5px}
+#coachMeta strong{font-variant-numeric:tabular-nums;color:#c72246}
+#coachMeta b{color:#252a35}
+#coachMeta .measure{color:#345783;font-weight:600}
+#advice{margin:0;font-size:14px;line-height:1.55}
+#report{width:min(580px,94vw);max-height:88dvh;padding:24px;overflow:hidden}
+#report[open]{display:flex;flex-direction:column}
+#report>small{font-size:12px;color:#626a7a;margin-top:12px}
+.reportNav{border-bottom:1px solid var(--line);margin:6px 0 10px;gap:16px}
+.reportNav button{padding:12px 5px;color:var(--soft);border-bottom:2px solid transparent}
+.reportNav [aria-pressed=true]{color:#d22045;border-color:var(--red)}
+#evaluations{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.evaluation+.evaluation{border-top:1px solid var(--line)}
+.evalHead{cursor:pointer;padding:15px 5px;list-style:none}
+.evalHead::-webkit-details-marker{display:none}
+.evalHead:after{content:'';width:7px;height:7px;border:solid #737986;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 3px 4px 2px}
+details[open]>.evalHead:after{transform:rotate(225deg);margin-top:7px}
+.sceneNum{font-size:12px;color:#656d79}
+.evalPoints{margin-left:auto;font:bold 14px Arial}
+.cue{background:#f5f7fb;padding:13px 15px;border-radius:11px;font-size:13px;margin-bottom:4px}
+.cue p{color:#3b4658;margin:4px 0 0;font-size:14px}
+.evalRow{display:grid;width:100%;grid-template-columns:45px minmax(0,1fr) auto;gap:8px;align-items:center;text-align:left;padding:12px 5px;font-size:14px;border-radius:8px}
+.evalRow:hover{background:#ffF7f8}
+.evalRow time{font:600 13px Arial;color:#646e80}
+.evalRow small{display:block;color:#5d6575;font-weight:400;font-size:12px;margin-top:3px}
+.evalRow .check{color:#4369a2;font-size:12px}
+@media(max-width:620px){#coach{padding:12px 13px}#report{padding:17px}.coachNav button{font-size:12px;padding:6px 8px}.coachTop h2{font-size:15px}#advice{font-size:13px}.evalHead{font-size:14px;gap:7px}.evalPoints{font-size:13px}}
+.metricRange{display:block;margin-top:5px;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;color:#57456b}
+#samples{margin-top:8px;font-size:12px;color:#545e70}
+#samples summary{cursor:pointer;width:max-content;font-weight:650}
+#sampleRows{overflow:auto;max-height:194px;margin-top:6px;overscroll-behavior:contain}
+.sampleRow{display:flex;align-items:center;text-align:center;min-width:max-content;width:100%;font-size:12px;padding:7px 0;font-weight:500;font-variant-numeric:tabular-nums}
+.sampleRow>*{flex:1;min-width:64px}
+div.sampleRow{position:sticky;top:0;background:#f1f4fa}
+.sampleRow.peak,.sampleRow:hover{background:#fcecf1;color:#9b264b}
+#verify:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px;color:#526276;font-size:12px}
+#verify button{padding:6px 9px;background:#edf4fb;border-radius:8px;color:#275887;font-size:12px;font-weight:650}

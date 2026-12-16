@@ -1,3 +1,4 @@
+import {feedback,openReview,confirmations} from './review.mjs'
 import {observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
 import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
@@ -27,6 +28,67 @@ function sample(){
  ]}
 }
 function rule(e){return state.table?.[e.code]||rules[e.code]||observations[e.code]}
+let lastGuide
+function showReadings(e){
+ const box=$('#samples'),rows=$('#sampleRows')
+ rows.replaceChildren()
+ const items=state.readings?.filter(a=>Math.abs(a.t-e.t)<=.85)||[]
+ box.hidden=!items.length
+ if(!items.length||!box.open)return
+ const fmt=x=>Number.isFinite(x)?Math.round(x)+'°':'–'
+ const keys=['시점','다리 벌림','상체 기울기','왼 무릎','오른 무릎','팔꿈치']
+ const line=items.some(a=>a.foot||a.top)
+ if(line)keys.push('발 위치')
+ const header=make('div','sampleRow')
+ for(const k of keys)header.append(make('b','',k))
+ rows.append(header)
+ for(const a of items){
+  const b=make('button','sampleRow'+(Math.abs(a.t-e.t)<.01?' peak':''))
+  const cells=[clock(a.t)+'.'+String(Math.floor(a.t*100)%100).padStart(2,'0'),fmt(a.wide),fmt(a.tilt),fmt(a.left),fmt(a.right),(a.side?.[0]||'')+fmt(a.arm)]
+  if(line)cells.push(a.top&&a.foot?(a.gap==null?'양발':a.gap<.44?'손 근접':a.gap>.68?'손 분리':'양발'):a.foot?'지지발':a.top?'위쪽 발':'–')
+  for(const s of cells)b.append(make('span','',s))
+  b.onclick=()=>{pause();jump(a.t)}
+  rows.append(b)
+ }
+}
+$('#samples').ontoggle=()=>{if(current)showReadings(current)}
+function guide(e){
+ if(e===lastGuide)return
+ lastGuide=e
+ $('#guide').hidden=!e
+ if(!e)return
+ const f=feedback(e),r=rule(e)
+ const meta=$('#coachMeta')
+ meta.replaceChildren(make('strong','',clock(e.t)),make('b','',(e.side?e.side+' ':'')+f.part),make('span','',f.action))
+ if(f.metric)meta.append(make('span','measure',f.metric))
+ $('#advice').textContent=f.tip
+ const verify=$('#verify')
+ verify.replaceChildren()
+ for(const [code,text] of checks(e)){
+  const btn=make('button','',text+' '+score(rule({code})[2]))
+  btn.onclick=()=>manual(e,code)
+  verify.append(btn)
+ }
+ if(verify.childElementCount)verify.prepend(make('span','','확인 후 기록'))
+ showReadings(e)
+}
+function checks(e){
+ if(e.code==='sideReview'&&state.events.some(a=>a.t===e.t&&a.code==='torsoLarge'))return []
+ return (confirmations[e.code]||[]).filter(([code])=>Object.hasOwn(state.table||rules,code))
+}
+function report(mode){
+ pause()
+ openReview(state.events,mode,rule,e=>{
+  tab=0;$('#category').value='';render();select(e,false)
+  const row=Array.from(list.children).find(item=>item.event===e)
+  if(row)list.scrollTop=row.offsetTop-list.firstChild.offsetTop
+  const thumb=Array.from(gallery.children).find(item=>item.event===e)
+  if(thumb)gallery.scrollLeft=thumb.offsetLeft-gallery.firstChild.offsetLeft
+  if(player.getBoundingClientRect().top<0)player.scrollIntoView({block:'start'})
+ })
+}
+$('#byPart').onclick=()=>report('part')
+$('#byAction').onclick=()=>report('action')
 function status(msg='',action,fn){
  const box=$('#status');box.hidden=!msg;box.textContent=msg
  if(action){let b=make('button','',action);b.onclick=fn;box.append(b)}
@@ -85,6 +147,7 @@ function paint(t){
  const available=filtered()
  const e=available.find(a=>a===current&&Math.abs(t-a.t)<(demo?1.99:.12))||available.reduce((n,a)=>Math.abs(a.t-t)<(n?Math.abs(n.t-t):demo?2.01:.56)?a:n,null)
  if(e)current=e
+ guide(e||current)
  for(let item of [...list.children,...gallery.children])item.classList.toggle('current',!!current&&item.event===current)
  $('#focus').hidden=!e||isYT||!visible;$('#map').hidden=$('#mapLabel').hidden=!isYT||!e||!visible
  if(!e||!visible)return
@@ -103,9 +166,11 @@ function paint(t){
  tag.style.top=Math.min(70,Math.max(10,y*100+(y>.34?-16:16)))+'%'
 }
 function filtered(){
- return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:rule(e)[2]>0?2:3)===tab))&&(!$('#category').value||$('#category').value===rule(e)[0]))
+ return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:rule(e)[2]>0?2:3)===tab)||checks(e).some(([code])=>(rule({code})[2]<0?1:2)===tab))&&(!$('#category').value||$('#category').value===rule(e)[0]))
 }
 function render(){
+ $('#coach').hidden=!state.events.length
+ lastGuide=null
  $('#observed').hidden=tab!==3&&!state.events.some(e=>!rule(e)[2])
  const events=filtered();list.replaceChildren();gallery.replaceChildren();$('#marks').replaceChildren()
  $('#count').textContent=events.length
@@ -118,7 +183,7 @@ function render(){
   if(pos)plus+=n;else minus+=n
   const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t))
   icon(tm,'time');meta.append(tm,group)
-  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?score(n):'동작'),make('small','',e.why||why))
+  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?score(n):checks(e).length?'검토':'동작'),make('small','',e.why||why))
   b.title=why;b.onclick=()=>select(e);b.event=e;list.append(b)
   const m=make('b',pos?'positive':n?'':'neutral');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
   const thumb=make('button','thumb');thumb.event=e;thumb.title=name;thumb.onclick=b.onclick
@@ -133,7 +198,7 @@ function render(){
   list.append(review)
  }
  if(!events.length)list.append(make('p','empty',state.events.length?'이 종류의 장면이 없습니다.':'기록된 장면이 없습니다.'))
- const missing=state.kind!=='demo'&&!state.events.some(e=>rule(e)[2])
+ const missing=state.kind!=='demo'&&!events.some(e=>rule(e)[2])
  $('#totals .minus').textContent=missing?'—':score(minus);$('#totals .plus').textContent=missing?'—':score(plus)
  $('#prev').disabled=$('#next').disabled=!events.length
  paint(time)
@@ -229,7 +294,7 @@ async function embed(s){
 function read(){try{return JSON.parse(localStorage.getItem('releve1')||'[]')}catch{return []}}
 function save(){
  if(state.kind==='demo')return
- const entry={...state,skeleton:undefined,events:state.events.map(({image,...e})=>e)}
+ const entry={...state,skeleton:undefined,readings:undefined,events:state.events.map(({image,...e})=>e)}
  try{localStorage.setItem('releve1',JSON.stringify([entry,...read().filter(a=>a.uid!==entry.uid)].slice(0,15)))}catch{status('기기 저장 공간이 부족합니다.')}
 }
 async function thumbs(s){
@@ -254,6 +319,7 @@ function finish(s,result){
  s.events=validEvents(result.events,s.duration,measured).filter(e=>Object.hasOwn(s.table,e.code)||measured&&Object.hasOwn(observations,e.code))
  if(measured){
   s.skeleton=result.skeleton
+  s.readings=result.readings
   s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'
   $('#note').textContent=s.mode+'  /  점수는 추정값입니다.'
  }
@@ -451,7 +517,7 @@ async function ruleInfo(){
 $('#rules').onclick=$('#version').onclick=ruleInfo
 let xy
 let editing
-function manual(target){
+function manual(target,suggestion){
  editing=state.events.includes(target)?target:null
  if(editing)select(editing,false)
  $('#manual h2').textContent=editing?'장면 수정':'장면 기록'
@@ -471,7 +537,7 @@ function manual(target){
  const picker=$('#code');picker.replaceChildren()
  if(editing&&Object.hasOwn(observations,editing.code))picker.add(new Option(rule(editing)[1],editing.code))
  for(const [k,r] of Object.entries(state.table||rules))picker.add(new Option(r[1]+'  '+score(r[2]),k))
- if(editing)picker.value=editing.code
+ if(editing)picker.value=suggestion||editing.code
  picker.onchange=()=>$('#reason').textContent=rule({code:picker.value})[3];picker.onchange()
  $('#manual').showModal()
 }
@@ -484,11 +550,14 @@ $('#remove').onclick=()=>{
 $('#record').onsubmit=e=>{
  e.preventDefault()
  const entry={...xy,t:+$('#sec').value,code:$('#code').value}
- if(editing)state.events=state.events.filter(e=>e!==editing)
+ if(editing){
+  if(Math.abs(entry.t-editing.t)<.01&&(editing.code===entry.code||checks(editing).some(([k])=>k===entry.code))){
+   for(const k of ['metric','action','side','radius'])if(editing[k]!=null)entry[k]=editing[k]
+   entry.t=editing.t
+  }
+  state.events=state.events.filter(e=>e!==editing)
+ }
  state.events.push(entry);state.events.sort((a,b)=>a.t-b.t)
  tab=0;$('#category').value='';current=entry;render();select(entry);save();status();$('#manual').close();thumbs(state)
 }
 options();reset(sample())
-
-
-

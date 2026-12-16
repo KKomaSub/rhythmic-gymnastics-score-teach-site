@@ -76,7 +76,9 @@ test('partial occlusion does not split a sustained balance, a cut does',()=>{
 test('rotation requires repeated direction changes and a stable base',()=>{
  const seq=Array.from({length:12},(_,i)=>({...f,t:i/9,shape:'passe',flat:false,facing:i>2&&i<7?-.55:.55}))
  assert.equal(detect(seq)[0].code,'turn')
- assert.deepEqual(detect(seq.map((a,i)=>({...a,base:{x:i/11,y:.9}}))),[])
+ const drift=detect(seq.map((a,i)=>({...a,base:{x:i/11,y:.9}})))
+ assert.deepEqual(drift.map(e=>e.code),['axisReview'])
+ assert.equal(observations.axisReview[2],0)
 })
 test('motion localizer skips blank frames and full scene changes',()=>{
  const a=new Uint8Array(144*80),b=a.slice()
@@ -123,4 +125,81 @@ test('reject circular clutter around the face during side bends',()=>{
  assert.equal(overlapsHead({x:116,y:90},25,null,shoulders,hips),true)
  assert.equal(overlapsHead({x:120,y:70},25,{x:117,y:69},shoulders,hips),true)
  assert.equal(overlapsHead({x:165,y:70},25,{x:117,y:69},shoulders,hips),false)
+})
+
+import {feedback,sections} from './public/review.mjs'
+test('a stationary lateral extension is assessed at the hip, knee and supporting foot',()=>{
+ const p=pose()
+ p[26]={x:.65,y:.55,visibility:.94}
+ p[28]={x:.79,y:.55,visibility:.94}
+ const seq=Array.from({length:14},(_,i)=>features(p,1,i/10))
+ assert.equal(seq[0].shape,'horizontal')
+ assert.ok(detect(seq).some(e=>e.code==='horizontal'))
+ const s=detect(seq.slice(0,8))
+ assert.deepEqual(s.map(e=>e.code),['horizontal','brief'])
+ assert.ok(s[1].metric.includes('0.70초'))
+ assert.ok(!detect(seq.slice(0,3)).some(e=>rules[e.code]))
+ assert.ok(!detect(seq.map(a=>({...a,facing:.05}))).some(e=>rules[e.code]))
+})
+test('persistent supporting knee flexion and short passe differ from isolated error',()=>{
+ const seq=Array.from({length:8},(_,i)=>({...f,t:i/10,shape:'passe',flat:false,reliable:true,supportKnee:f.knee,supportSide:'왼쪽',supportAngle:i<5?148:171}))
+ const list=detect(seq)
+ assert.deepEqual(list.map(e=>e.code),['supportKnee','passe','brief'])
+ assert.equal(list[0].side,'왼쪽')
+ assert.ok(!detect(seq.map((a,i)=>({...a,supportAngle:i?171:148}))).some(e=>e.code==='supportKnee'))
+})
+test('elbow asymmetry must persist during a pair of extended arms',()=>{
+ const seq=Array.from({length:7},(_,i)=>({...features(pose(),1,i/9),arm:{min:139+Math.abs(i-3),max:173,up:true,point:{x:.6,y:.4},side:'오른쪽'}}))
+ assert.deepEqual(detect(seq).map(e=>e.code),['elbow'])
+ assert.ok(!detect(seq.slice(0,2)).length)
+})
+test('split more than 20 degrees short requires repeated evidence and excludes credit',()=>{
+ const seq=[{...ground,t:.6},{...f,wide:153,extension:151},{...f,t:1.06,wide:148,extension:150},{...ground,t:1.4}]
+ assert.deepEqual(detect(seq).map(e=>e.code),['splitLarge'])
+})
+test('breakdowns count a jump once, retain both signed candidates and give coaching for each code',()=>{
+ const entries=[{t:1,code:'split'},{t:1,code:'splitSmall'},{t:4,code:'elbow'}]
+ const g=sections(entries,'action',e=>rules[e.code]).find(g=>g.key==='스플릿 도약')
+ assert.deepEqual([g.scenes.size,g.gain,g.loss],[1,3,-1])
+ for(const code of Object.keys({...rules,...observations})){
+  const f=feedback({code})
+  assert.ok(f.part&&f.action&&f.tip&&!f.tip.includes('·'))
+ }
+})
+
+import {groupSummary} from './public/review.mjs'
+test('horizontal torso split requires stable support and tracks contact separately',()=>{
+ const p=pose()
+ for(const [i,x,y] of [[11,.62,.53],[12,.66,.57],[15,.76,.5],[16,.61,.32],[25,.48,.42],[26,.52,.68],[27,.48,.27],[28,.52,.82]])p[i]={x,y,visibility:.89}
+ const run=()=>Array.from({length:12},(_,i)=>features(p,1,i/10))
+ assert.deepEqual(detect(run()).map(e=>e.code),['sideHold'])
+ const tilted=run().map(f=>({...f,tilt:74}))
+ assert.deepEqual(detect(tilted).map(e=>e.code),['sideHold','torsoMedium'])
+ tilted[2].tilt=92
+ assert.ok(!detect(tilted.map((f,i)=>i<9?{...f,tilt:90}:f)).some(e=>e.code.startsWith('torso')))
+ p[16].x=.48;p[16].y=.28
+ assert.deepEqual(detect(run()).map(e=>e.code),['sideHelp'])
+ p[28].visibility=.1
+ assert.deepEqual(detect(run()).map(e=>e.code),['sideReview'])
+ assert.ok(!detect(run().slice(0,3)).some(e=>rules[e.code]))
+})
+test('two different degrees of the same fault share a count and measure range',()=>{
+ const list=['split','splitSmall','split','splitMedium'].map((code,i)=>({code,t:i<2?1:3,metric:i<2?'다리 174° / 기준 180°':'다리 168° / 기준 180°'}))
+ const read=e=>rules[e.code]
+ const [g]=sections(list,'action',read)
+ assert.equal(groupSummary(g,read).title,'스플릿 각도 부족 2회')
+ assert.equal(groupSummary(g,read).range,'다리 168°~174°')
+})
+test('bracket a foreshortened split before estimating execution loss',()=>{
+ const a={...f,wide:169,extension:151}
+ const seq=[{...ground,t:.5},{...f,t:.95,wide:156},a,{...ground,t:1.4}]
+ assert.deepEqual(detect(seq).map(e=>e.code),['split'])
+ seq.splice(3,0,{...f,t:1.05,wide:162})
+ assert.deepEqual(detect(seq).map(e=>e.code),['split','splitMedium'])
+})
+test('large sustained trunk deviation with a planted foot disallows automatic difficulty',()=>{
+ const line={upper:f.leg,base:f.base,tip:true,gap:.9,dir:1}
+ const seq=Array.from({length:11},(_,i)=>({...f,t:i/9,shoulders:f.knee,ratio:1,wide:175,tilt:66,line,flat:false}))
+ assert.deepEqual(detect(seq).map(e=>e.code),['sideReview','torsoLarge'])
+ assert.ok(!detect(seq.map(a=>({...a,line:{...line,base:null}}))).some(e=>rules[e.code]))
 })

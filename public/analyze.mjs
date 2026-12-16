@@ -112,9 +112,9 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    const peaks=[]
    for(let i=0;i<frames.length;i++){
     const f=frames[i]
-    if(!f?.flat||f.tilt>68||f.wide<118||f.bend<102)continue
+    if(!f?.feet||f.tilt>68||f.wide<105||f.bend<96||!f.flat&&f.wide<135)continue
     const local=frames.slice(Math.max(0,i-fps),i+fps+1).filter(Boolean)
-    if(!local.some(g=>g.t<f.t&&g.feet>f.feet+.35*f.size)||!local.some(g=>g.t>f.t&&g.feet>f.feet+.35*f.size))continue
+    if(!local.some(g=>g.t<f.t&&g.feet>f.feet+.27*f.size)||!local.some(g=>g.t>f.t&&g.feet>f.feet+.27*f.size))continue
     const last=peaks.at(-1)
     if(!last||f.t-last.t>.48)peaks.push(f)
     else if(f.wide>last.wide)peaks[peaks.length-1]=f
@@ -140,6 +140,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    }
   }
   const events=detect(frames)
+  const readings=frames.filter(Boolean).map(f=>({t:f.t,tilt:f.tilt,wide:f.wide,left:f.leftBend,right:f.rightBend,arm:f.elbowAngle,side:f.wristSide,foot:!!f.line?.base,top:!!f.line?.tip,gap:f.line?.gap}))
   if(gear)events.push(...gear.events())
   if(!events.length){
    for(const m of motions.sort((a,b)=>b.energy-a.energy)){
@@ -148,7 +149,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
     if(events.length>=30)break
    }
   }
-  return {events,visible:skeleton.length,total:frames.length,skeleton,engine:engine.name}
+  return {events,readings,visible:skeleton.length,total:frames.length,skeleton,engine:engine.name}
  }finally{stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.removeAttribute('src');v.load()}
 }
 async function generate(key,parts,signal){
@@ -190,5 +191,3 @@ export async function revised(key,signal){
  if(!Array.isArray(response))throw Error('개정판 항목을 읽지 못했습니다.')
  return response.filter(a=>a&&Object.hasOwn(rules,a.code)&&Number.isInteger(a.page)&&a.page>0&&a.page<=500&&Number.isInteger(a.points*10)&&Math.abs(a.points)<=1.5&&Math.sign(a.points)===Math.sign(rules[a.code][2]))
 }
-
-

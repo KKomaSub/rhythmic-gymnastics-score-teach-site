@@ -100,12 +100,21 @@ export async function tracker(w,h,precision){
   return {x:w<side?(w-side)/2:clamp(x-side/2,0,w-side),y:h<side?(h-side)/2:clamp(y-side/2,0,h-side),side}
  }
  const full=square(w/2,h/2,edge)
- async function infer(src,b,t){
+ async function infer(src,b,t,rotation=0){
+  const sn=Math.sin(rotation),cs=Math.cos(rotation)
+  if(rotation){
+   ctx.save()
+   ctx.translate(192,192);ctx.rotate(rotation);ctx.translate(-192,-192)
+  }
   ctx.fillStyle='#161616';ctx.fillRect(0,0,crop.width,crop.height)
   ctx.drawImage(src,0,0,src.width,src.height,-b.x*384/b.side,-b.y*384/b.side,w*384/b.side,h*384/b.side)
+  if(rotation)ctx.restore()
   const raw=await model.run(crop)
   if(!raw)return
-  const p=raw.map(k=>k&&({x:(k.x*b.side+b.x)/w,y:(k.y*b.side+b.y)/h,visibility:k.visibility}))
+  const p=raw.map(k=>k&&({
+   x:((.5+cs*(k.x-.5)+sn*(k.y-.5))*b.side+b.x)/w,
+   y:((.5-sn*(k.x-.5)+cs*(k.y-.5))*b.side+b.y)/h,visibility:k.visibility
+  }))
   const f=features(p,ratio,t)
   if(!f)return
   return {p,f}
@@ -141,6 +150,16 @@ export async function tracker(w,h,precision){
      const other=await infer(src,square(w*.5,h*.70,Math.min(w,h)*.8),t)
      if(other&&other.f.hips.y>found.f.hips.y+.1&&other.f.size>found.f.size*.85&&other.f.conf>.34)found=other
     }
+    // A horizontal torso can occlude the raised leg in the ordinary crop.
+    // Rotate into the model's upright frame, then map landmarks back before comparing.
+    if(found&&precision!=='fast'&&found.f.tilt>=53&&found.f.tilt<=121&&
+        (found.f.wide>96||found.f.height>.32)&&!found.f.line?.tip){
+     const a=found.f,rotation=-Math.sign(a.shoulders.x-a.hips.x)*Math.PI/2
+     const alt=await infer(src,square(a.hips.x*w,a.hips.y*h,a.size*h*5.35),t,rotation)
+     if(alt&&alt.f.wide>=120&&alt.f.tilt>52&&alt.f.tilt<123&&
+        Math.hypot((alt.f.hips.x-a.hips.x)*ratio,alt.f.hips.y-a.hips.y)<a.size*.74&&
+        (alt.f.line?.tip||alt.f.conf>a.conf+.045))found=alt
+    }
    }catch(e){
     console.warn('Pose inference',e.message)
     const gpu=model.name==='BlazePose'
@@ -165,6 +184,3 @@ export async function tracker(w,h,precision){
   }
  }
 }
-
-
-

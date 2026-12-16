@@ -1,0 +1,137 @@
+import {rules,observations,score,clock} from './core.mjs'
+
+export const confirmations={
+ sideReview:[['sideHelp','다리를 잡음'],['sideHold','잡지 않음']],
+ levelReview:[['horizontal','옆이나 뒤로 수평 유지']],
+ axisReview:[['slide','미끄러짐']],
+ armReview:[['elbow','팔꿈치 굽힘']]
+}
+const coaching={
+ torsoSmall:['몸통과 중심','상체 수평 스플릿','다리를 가장 높이 들었을 때 어깨가 골반보다 높거나 낮은지 옆에서 확인하세요.'],
+ torsoLarge:['몸통과 중심','상체 수평 스플릿','촬영 각도를 먼저 확인하세요. 수평이 목표라면 다리를 든 동안 어깨와 골반 높이를 맞춰 보세요.'],
+ torsoMedium:['몸통과 중심','상체 수평 스플릿','다리를 올리며 어깨와 골반의 높이를 맞춘 뒤, 그 선을 유지하며 수구를 움직여 보세요.'],
+ sideHold:['몸통과 중심','상체 수평 스플릿','다리를 잡지 않고 유지한 동안 어깨와 골반이 수평을 이루는지 확인하세요.'],
+ sideHelp:['몸통과 중심','상체 수평 스플릿','다리를 잡은 뒤 어깨와 골반의 높이를 맞추고 수구 동작 중에도 지지발을 고정하세요.'],
+ sideReview:['몸통과 중심','상체 수평 스플릿','다리를 옆으로 들고 상체가 수평이 된 시점부터 1초간 유지했는지 확인하세요.'],
+ knee:['무릎','스플릿 도약','도약 정점에서 허벅지부터 발목까지 한 선이 되는지 옆에서 확인하세요.'],
+ supportKnee:['무릎','균형 잡기','다리를 들기 전에 지지발 위에 골반을 두고, 고정하는 동안 무릎 각도를 유지하세요.'],
+ elbow:['팔꿈치','팔 뻗기','양팔을 펴는 안무라면 팔꿈치가 손목보다 먼저 접히지 않게 끝까지 뻗어 보세요.'],
+ armReview:['팔꿈치','팔 뻗기','같은 높이로 뻗는 안무인지 확인하고, 양쪽 팔꿈치가 펴지는 시점을 맞춰 보세요.'],
+ foot:['발목과 발끝','발끝 처리','다리를 뻗을 때 발목부터 발끝까지 이어지는 선을 확인하세요.'],
+ landing:['발목과 발끝','착지','착지할 때 발끝에서 발바닥으로 무게를 옮기며 무릎을 부드럽게 굽혀 보세요.'],
+ balance:['골반과 다리','다리 잡고 균형','다리를 잡은 뒤 상체와 골반이 멈춘 시점부터 한 박자 더 유지하세요.'],
+ horizontal:['골반과 다리','수평 다리 균형','올린 다리의 무릎과 발목을 골반 높이에 맞추고 수구 동작 중에도 유지하세요.'],
+ levelReview:['골반과 다리','수평 다리 균형','발목이 골반 높이에 온 뒤 상체가 흔들리지 않는지 확인하세요.'],
+ passe:['골반과 다리','파세 균형','든 무릎을 골반 높이로 맞춘 뒤 지지발과 상체가 함께 멈추는지 확인하세요.'],
+ brief:['몸통과 중심','균형 잡기','준비 동작을 빼고 자세가 완성된 순간부터 1초를 센 뒤 다음 동작으로 넘어가세요.'],
+ sway:['몸통과 중심','균형 회복','지지발 위로 중심을 옮긴 다음 팔과 다리를 펼쳐 보세요.'],
+ step:['발목과 발끝','균형 회복','이동을 마치고 지지발이 안정된 다음 수구 동작을 시작해 보세요.'],
+ support:['몸통과 중심','균형 회복','손을 짚기 직전에 중심이 지지발 밖으로 벗어나는지 확인하세요.'],
+ fall:['몸통과 중심','균형 회복','넘어지기 직전 지지발 위치와 몸통의 이동 방향을 비교하세요.'],
+ turn:['발목과 발끝','파세 피벗','회전 시작과 끝에서 지지발 위치와 발꿈치 높이를 비교하세요.'],
+ heel:['발목과 발끝','피벗','회전이 끝나기 전에 발꿈치가 먼저 내려가는지 확인하세요.'],
+ slide:['발목과 발끝','피벗','바닥의 한 점을 기준으로 회전 전후 지지발이 움직인 거리를 확인하세요.'],
+ axisReview:['발목과 발끝','파세 피벗','카메라 이동을 제외하고 지지발이 바닥의 같은 지점에 남는지 확인하세요.'],
+ risk:['몸통과 중심','던지기와 회전','수구가 손을 떠난 순간부터 다시 잡기까지 완성한 회전 수를 세어 보세요.'],
+ spread:['골반과 다리','다리 벌리기','최대 각도에서 양쪽 다리가 함께 펴지는지 확인하세요.'],
+ lift:['골반과 다리','다리 들기','무릎을 들 때 반대쪽 골반이 따라 올라가는지 확인하세요.'],
+ tilt:['몸통과 중심','상체 기울이기','기울이기 전후에 골반이 옆으로 밀리거나 중심이 급히 바뀌는지 확인하세요.'],
+ inverted:['어깨와 팔','거꾸로 선 자세','어깨와 골반이 지지점 위를 지날 때 팔의 선이 유지되는지 확인하세요.'],
+ air:['골반과 다리','도약','가장 높이 뜬 순간에 다리 모양이 완성되는지 확인하세요.'],
+ pivot:['어깨와 팔','방향 전환','어깨와 골반이 같은 시점에 방향을 바꾸는지 확인하세요.'],
+ reach:['어깨와 팔','팔 뻗기','손목을 올릴 때 어깨가 귀 쪽으로 따라 올라가는지 확인하세요.'],
+ motion:['전신','장면 확인','선수가 화면 중앙에 크게 보이는 구간에서 정밀 분석을 시도하세요.']
+}
+const apparatus={
+ hoop:'후프 테두리의 기울기와 손목이 움직이는 방향을 비교하세요.',
+ ball:'공이 손을 떠나고 다시 닿는 순간까지 손바닥과 공의 간격을 확인하세요.',
+ club:'양손의 높이와 두 곤봉이 방향을 바꾸는 시점을 비교하세요.',
+ ribbon:'손목의 움직임을 일정하게 유지하고 리본 끝까지 무늬가 이어지는지 확인하세요.',
+ catch:'던진 직후의 위치와 받는 위치를 비교하고 추가로 움직인 걸음을 세어 보세요.',
+ drop:'수구가 손에서 벗어난 순간부터 회수까지 이동한 걸음을 확인하세요.'
+}
+export function feedback(e){
+ const {code}=e,rule=rules[code]||observations[code]
+ let [part,action,tip]=coaching[code]||[]
+ if(code.startsWith('split')){
+  part='골반과 다리';action='스플릿 도약'
+  tip=code==='split'?'정점에서 양쪽 무릎을 편 채 수구 기술까지 함께 완성했는지 확인하세요.':
+   '도약 정점에서 앞다리와 뒷다리가 동시에 가장 멀리 뻗도록 타이밍을 맞춰 보세요.'
+ }else if(rule[0]==='수구'){
+  part='손목과 수구'
+  const key=Object.keys(apparatus).find(k=>code.startsWith(k))||'ribbon'
+  action=({hoop:'후프 조작',club:'곤봉 조작',ball:'볼 조작',ribbon:'리본 조작',catch:'수구 받기',drop:'수구 회수'})[key]
+  tip=apparatus[key]
+ }
+ return {part:part||'전신',action:e.action||action||rule[1],tip:tip||rule[3],metric:e.metric||''}
+}
+export function sections(events,mode,lookup){
+ const groups=new Map()
+ for(const e of events){
+  const key=feedback(e)[mode]
+  if(!groups.has(key))groups.set(key,{key,events:[],loss:0,gain:0,scenes:new Set()})
+  const g=groups.get(key),points=lookup(e)[2]
+  g.events.push(e);g.scenes.add(e.t)
+  if(points<0)g.loss+=points
+  else g.gain+=points
+ }
+ return [...groups.values()].sort((a,b)=>a.loss-b.loss||b.gain-a.gain||b.scenes.size-a.scenes.size)
+}
+const el=(tag,cls,label='')=>{const v=document.createElement(tag);v.className=cls;v.textContent=label;return v}
+export function groupSummary(g,lookup){
+ const faults=g.events.filter(e=>lookup(e)[2]<0)
+ const priority=(faults.length?faults:g.events).slice().sort((a,b)=>faults.length?lookup(a)[2]-lookup(b)[2]:lookup(b)[2]-lookup(a)[2])[0]
+ const f=feedback(priority)
+ const count=new Set(faults.filter(e=>lookup(e)[1]===lookup(priority)[1]).map(e=>e.t)).size
+ const title=count?lookup(priority)[1]+' '+count+'회':g.gain?'난도 후보 '+g.events.filter(e=>lookup(e)[2]>0).length+'회':'확인할 동작'
+ const values=new Map()
+ for(const e of g.events){
+  if(feedback(e).action!==f.action)continue
+  const m=e.metric?.match(/^(다리|상체 기울기|상체 수평 편차|지지 무릎|무릎|고정|팔꿈치|다리와 수평선 차이) (\d+(?:\.\d+)?)(°|초)/)
+  if(!m)continue
+  if(!values.has(m[1]))values.set(m[1],{unit:m[3],samples:new Map()})
+  values.get(m[1]).samples.set(e.t,+m[2])
+ }
+ const ranges=[]
+ for(const [name,{unit,samples}] of values){
+  if(samples.size<2)continue
+  const lo=Math.min(...samples.values()),hi=Math.max(...samples.values())
+  ranges.push(name+' '+lo+unit+(lo===hi?'':'~'+hi+unit))
+ }
+ return {priority,title,tip:f.tip,range:ranges.join(' / ')}
+}
+export function openReview(events,mode,lookup,go){
+ const dialog=document.querySelector('#report'),container=dialog.querySelector('#evaluations')
+ function show(key){
+  const groups=sections(events,key,lookup)
+  container.replaceChildren()
+  for(const b of dialog.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',b.dataset.view===key)
+  for(const [i,g] of groups.entries()){
+   const item=el('details','evaluation'),head=el('summary','evalHead')
+   item.open=i===0
+   head.append(el('b','',g.key),el('span','sceneNum',g.scenes.size+'장면'))
+   const points=el('span','evalPoints')
+   if(g.loss)points.append(el('span','minus',score(g.loss)))
+   if(g.gain)points.append(el('span','plus',score(g.gain)))
+   head.append(points)
+   const {title,tip,range}=groupSummary(g,lookup)
+   const cue=el('div','cue')
+   cue.append(el('b','',title))
+   if(range)cue.append(el('span','metricRange',range))
+   cue.append(el('p','',tip))
+   item.append(head,cue)
+   for(const e of g.events){
+    const b=el('button','evalRow'),r=lookup(e),f=feedback(e)
+    const copy=el('span','evalText'),caption=(e.side?e.side+' ':'')+r[1]
+    copy.append(el('b','',caption),el('small','',f.metric||e.why||r[3]))
+    b.append(el('time','',clock(e.t)),copy,el('strong',r[2]<0?'minus':r[2]?'plus':'check',r[2]?score(r[2]):'보기'))
+    b.onclick=()=>{dialog.close();go(e)}
+    item.append(b)
+   }
+   container.append(item)
+  }
+  container.scrollTop=0
+ }
+ for(const b of dialog.querySelectorAll('[data-view]'))b.onclick=()=>show(b.dataset.view)
+ show(mode);dialog.showModal()
+}

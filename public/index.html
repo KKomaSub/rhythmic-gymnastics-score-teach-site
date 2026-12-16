@@ -32,6 +32,10 @@
 <div id="ytTools" hidden><a target="_blank" rel="noopener" id="external" data-icon="out">YouTube에서 보기</a><div id="map" hidden><span></span></div><span id="mapLabel"></span></div>
 <div id="progress" hidden><span></span><progress></progress><button id="stop">중지</button></div>
 <div id="status" role="status" hidden></div>
+<section id="coach" hidden aria-label="장면 코칭">
+<div class="coachTop"><h2>개선 포인트</h2><div class="coachNav"><button id="byPart">부위별 평가</button><button id="byAction">동작별 평가</button></div></div>
+<div id="guide"><div id="coachMeta"></div><p id="advice"></p><div id="verify"></div><details id="samples" hidden><summary>구간 측정값</summary><div id="sampleRows"></div></details></div>
+</section>
 <div class="galleryhead"><h2>주요 장면</h2><div><button data-icon="back" aria-label="이전 장면" id="prev"></button><button data-icon="next" aria-label="다음 장면" id="next"></button></div></div>
 <div id="gallery"></div>
 </section>
@@ -45,6 +49,12 @@
 </div>
 <footer><span id="note">교육용 예시 이미지 4장</span><button id="add" data-icon="plus">장면 기록</button></footer>
 </main>
+<dialog id="report" aria-labelledby="reportTitle">
+<div class="dh"><h2 id="reportTitle">연기 평가</h2><button data-icon="x" aria-label="닫기"></button></div>
+<div class="reportNav"><button data-view="part">신체 부위별</button><button data-view="action">동작별</button></div>
+<div id="evaluations"></div>
+<small>점수는 추정값입니다. 장면을 누르면 해당 위치로 이동합니다.</small>
+</dialog>
 <dialog id="input"><div class="dh"><h2>새 영상</h2><button data-icon="x" aria-label="닫기"></button></div>
 <div class="choices"><button class="on">파일 업로드</button><button>YouTube</button></div>
 <form id="start">
