@@ -47,6 +47,8 @@ export function youtube(s){
  }catch{}
 }
 export const observations={
+ hoopTrace:['수구','후프 위치 후보',0,'원형 윤곽이 후프인지 확인하세요.'],
+ clubTrace:['수구','곤봉 방향 후보',0,'손목 근처의 방향 변화를 확인하세요.'],
  spread:['신체','다리 벌리기',0,'다리 사이 각도를 확인하세요.'],
  lift:['밸런스','다리 들기',0,'지지 다리와 높이를 확인하세요.'],
  inverted:['신체','거꾸로 선 자세',0,'어깨와 골반의 높이가 바뀝니다.'],
@@ -59,7 +61,7 @@ export const observations={
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  return list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why})=>({code,t,x,y,why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+ .map(({code,t,x,y,why,radius})=>({code,t,x,y,...(local&&code==='hoopTrace'&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  .filter((e,i,a)=>!a.slice(0,i).some(f=>f.code===e.code&&e.t-f.t<.75)).slice(0,180)
 }
 export const clock=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
@@ -86,7 +88,7 @@ export function features(p,ratio,t){
  const facing=ok(11,.38)&&ok(12,.38)?(q[12].x-q[11].x)/size:0
  const arms=[15,16].filter(i=>ok(i,.35)&&dist(q[i],shoulders)<size*2.1)
  const wrist=arms.sort((a,b)=>q[a].y-q[b].y)[0]
- const out={t,size,ratio,hips:{x:hips.x/ratio,y:hips.y},shoulders:{x:shoulders.x/ratio,y:shoulders.y},tilt,conf,facing,wrist:p[wrist],reach:wrist?(shoulders.y-q[wrist].y)/size:0}
+ const out={t,size,ratio,head:ok(0,.3)?p[0]:null,hips:{x:hips.x/ratio,y:hips.y},shoulders:{x:shoulders.x/ratio,y:shoulders.y},tilt,conf,facing,wrist:p[wrist],reach:wrist?(shoulders.y-q[wrist].y)/size:0}
  const knees=[25,26].filter(i=>ok(i,.32)&&dist(q[i],hips)<size*1.8&&dist(q[i],hips)>size*.22)
  if(!knees.length)return out
  const raisedKnee=knees.sort((a,b)=>q[a].y-q[b].y)[0]

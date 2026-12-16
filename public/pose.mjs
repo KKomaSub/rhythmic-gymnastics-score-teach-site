@@ -135,6 +135,12 @@ export async function tracker(w,h,precision){
       if(other&&(!found||other.f.conf>found.f.conf))found=other
      }
     }
+    // Check the competing lower-centre crop when tracking has drifted to the stands.
+    if(found&&precision!=='fast'&&found.f.size<.14&&
+       (found.f.hips.y<.43||found.f.hips.y<.55&&Math.abs(found.f.hips.x-.5)>.32)){
+     const other=await infer(src,square(w*.5,h*.70,Math.min(w,h)*.8),t)
+     if(other&&other.f.hips.y>found.f.hips.y+.1&&other.f.size>found.f.size*.85&&other.f.conf>.34)found=other
+    }
    }catch(e){
     console.warn('Pose inference',e.message)
     const gpu=model.name==='BlazePose'

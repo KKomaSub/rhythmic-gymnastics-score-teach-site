@@ -1,0 +1,136 @@
+// Local geometric evidence for review only. No score depends on this module.
+const directions=Array.from({length:48},(_,i)=>[Math.cos(i*Math.PI/24),Math.sin(i*Math.PI/24)])
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+function pixels(gray,w,h){
+ return (x,y)=>x>=0&&x<w-1&&y>=0&&y<h-1?gray[Math.round(x)+w*Math.round(y)]:NaN
+}
+// A narrow rim must stand out against the background on BOTH sides.
+function ridge(a,b,c){
+ return (a-b)*(c-b)>0?Math.min(Math.abs(a-b),Math.abs(c-b)):0
+}
+export function hoop(gray,w,h,size,hands){
+ if(size<7||size>85)return
+ const edges=[]
+ for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){
+  const i=y*w+x,gx=gray[i+1]-gray[i-1],gy=gray[i+w]-gray[i-w]
+  const power=gx*gx+gy*gy
+  if(power<540)continue
+  const scale=1/Math.sqrt(power)
+  edges.push(x,y,gx*scale,gy*scale)
+ }
+ if(edges.length<60)return
+ const at=pixels(gray,w,h),cols=Math.ceil(w/3),cells=new Uint16Array(cols*Math.ceil(h/3))
+ let best
+ for(let r=Math.max(6,Math.round(size*.64));r<=size*1.27;r+=Math.max(1,Math.round(size*.067))){
+  cells.fill(0)
+  for(let i=0;i<edges.length;i+=4){
+   for(let d=-1;d<=1;d+=2){
+    const x=edges[i]+d*r*edges[i+2],y=edges[i+1]+d*r*edges[i+3]
+    if(x>=r-1&&x<w-r+1&&y>=r-1&&y<h-r+1)cells[Math.floor(y/3)*cols+Math.floor(x/3)]++
+   }
+  }
+  let max=Math.max(6,r*.29),winner=-1
+  for(let i=0;i<cells.length;i++)if(cells[i]>max){winner=i;max=cells[i]}
+  if(winner<0)continue
+  const x=3*(winner%cols)+1,y=3*Math.floor(winner/cols)+1
+  if(!hands.some(p=>distance({x,y},p)<r+size*1.65))continue
+  let count=0,sections=[0,0,0,0],contrast=0
+  for(let i=0;i<48;i++){
+   const [dx,dy]=directions[i],width=Math.max(2,r*.11)
+   let value=0
+   for(let dr=-2;dr<=2;dr++){
+    const u=x+dx*(r+dr),v=y+dy*(r+dr)
+    const response=ridge(at(u-dx*width,v-dy*width),at(u,v),at(u+dx*width,v+dy*width))
+    if(response>value)value=response
+   }
+   if(value>=14){count++;sections[Math.floor(i/12)]++;contrast+=Math.min(60,value)}
+  }
+  if(count<28||Math.min(...sections)<4)continue
+  const score=count+contrast/160+Math.min(12,max/r*4)
+  if(!best||score>best.score)best={x,y,r,score,count}
+ }
+ return best
+}
+export function club(gray,w,h,size,hands){
+ if(size<13)return
+ const at=pixels(gray,w,h)
+ let best
+ for(const hand of hands){
+  if(!hand.elbow)continue
+  const ux=hand.elbow.x-hand.x,uy=hand.elbow.y-hand.y
+  for(const [dx,dy] of directions){
+   if(ux*dx+uy*dy>Math.hypot(ux,uy)*.48)continue
+   for(const shift of [0,-1.5,1.5,-3,3]){
+    const width=Math.max(2.5,.073*size)
+    let count=0,score=0,sign=0
+    for(let i=0;i<14;i++){
+     const d=size*(.16+.046*i),x=hand.x+d*dx-dy*shift,y=hand.y+d*dy+dx*shift
+     const l=at(x-width*dy,y+width*dx),r=at(x+width*dy,y-width*dx),v=at(x,y)
+     const amount=ridge(l,v,r)
+     if(amount>14){count++;score+=Math.min(amount,80);sign+=Math.sign(v-l)}
+    }
+    if(count<9||Math.abs(sign)<8||score<345)continue
+    if(!best||score>best.score)best={x:hand.x+size*.6*dx,y:hand.y+size*.6*dy,dx,dy,score}
+   }
+  }
+ }
+ return best
+}
+export function overlapsHead(center,r,head,shoulders,hips){
+ if(head&&distance(head,center)<r*.84)return true
+ const projected={x:shoulders.x+.38*(shoulders.x-hips.x),y:shoulders.y+.38*(shoulders.y-hips.y)}
+ return distance(projected,center)<r*.8
+}
+export function equipment(type){
+ if(!['후프','곤봉','자동'].includes(type))return
+ const canvas=document.createElement('canvas'),side=240
+ canvas.width=canvas.height=side
+ const ctx=canvas.getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
+ const tracks=[]
+ let last=-1
+ return {
+  read(src,f,joints){
+   if(!f||f.t-last<(type==='곤봉' ? .09 : .145)||f.conf<.36)return
+   last=f.t
+   const size=f.size*src.height,span=Math.min(Math.max(src.width,src.height),Math.max(120,size*8))
+   const x0=f.hips.x*src.width-span/2,y0=(f.hips.y+f.shoulders.y)*src.height/2-span/2
+   const point=p=>p?{x:(p[0]*src.width-x0)*side/span,y:(p[1]*src.height-y0)*side/span}:null
+   const hands=[4,5].filter(i=>joints[i]).map(i=>({...point(joints[i]),elbow:point(joints[i-2])}))
+   if(!hands.length)return
+   if(f.hips.y<.5&&Math.abs(f.hips.x-.5)>.32&&f.size<.11)return
+   ctx.fillStyle='#555';ctx.fillRect(0,0,side,side)
+   ctx.drawImage(src,x0,y0,span,span,0,0,side,side)
+   const data=ctx.getImageData(0,0,side,side).data
+   for(let i=0;i<gray.length;i++)gray[i]=(data[i*4]+2*data[i*4+1]+data[i*4+2])>>2
+   const p=(type==='곤봉'?club:hoop)(gray,side,side,size*side/span,hands)
+   if(!p||type==='자동'&&p.count<35)return
+   if(p.r){
+    const shoulders=point([f.shoulders.x,f.shoulders.y]),hips=point([f.hips.x,f.hips.y])
+    if(overlapsHead(p,p.r,f.head&&point([f.head.x,f.head.y]),shoulders,hips))return
+    if(!hands.some(hand=>Math.abs(distance(p,hand)-p.r)<p.r*.64))return
+   }
+   const x=(x0+p.x*span/side)/src.width,y=(y0+p.y*span/side)/src.height
+   if(x<0||x>1||y<0||y>1)return
+   tracks.push({...p,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
+  },
+  events(){
+   const out=[]
+   for(const p of tracks){
+    const previous=tracks.filter(q=>{
+     const dt=p.t-q.t
+     if(dt<.085||dt>.65||Math.abs(p.size/q.size-1)>.4)return false
+     const d=Math.hypot((p.x-q.x)*p.ratio,p.y-q.y)/p.size
+     if(d<.11||d>2.4)return false
+     if(p.r)return Math.abs(p.r/q.r-1)<.26&&Math.hypot(p.bx-q.bx,p.by-q.by)>.14
+     return q.dx*p.dx+q.dy*p.dy<.85
+    })
+    if(!previous.length)continue
+    const e={t:p.t,x:p.x,y:p.y,code:p.r?'hoopTrace':'clubTrace',why:p.r?'이동하는 원형 윤곽을 확인하세요.':'손목 근처에서 가느다란 물체의 방향이 바뀌었습니다.',radius:p.r,score:p.score}
+    const last=out.at(-1)
+    if(!last||p.t-last.t>2.4)out.push(e)
+    else if(p.score>last.score)out[out.length-1]=e
+   }
+   return out
+  }
+ }
+}

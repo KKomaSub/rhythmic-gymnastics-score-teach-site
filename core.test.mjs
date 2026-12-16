@@ -97,3 +97,30 @@ test('splits need corroboration and consistent projected angles',()=>{
  seq.splice(2,1)
  assert.deepEqual(detect(seq),[])
 })
+
+import {hoop,club,overlapsHead} from './public/apparatus.mjs'
+test('ring rim matching rejects a solid disc and empty floor',()=>{
+ const a=new Uint8Array(240*240).fill(180),hands=[{x:91,y:121}]
+ assert.equal(hoop(a,240,240,30,hands),undefined)
+ for(let i=0;i<a.length;i++)if(Math.hypot(i%240-120,Math.floor(i/240)-120)<=30)a[i]=42
+ assert.equal(hoop(a,240,240,30,hands),undefined)
+ for(let i=0;i<a.length;i++)if(Math.hypot(i%240-120,Math.floor(i/240)-120)<28)a[i]=180
+ const p=hoop(a,240,240,30,hands)
+ assert.ok(p&&Math.abs(p.r-29)<4&&Math.hypot(p.x-120,p.y-120)<4)
+})
+test('club shaft must be near a hand and point away from the elbow',()=>{
+ const a=new Uint8Array(240*240).fill(100),hands=[{x:100,y:100,elbow:{x:80,y:100}}]
+ for(let i=76;i<100;i++)a[24000+i]=24
+ assert.equal(club(a,240,240,30,hands),undefined)
+ for(let i=100;i<126;i++)a[24000+i]=24
+ const p=club(a,240,240,30,hands)
+ assert.ok(p&&p.dx>.95)
+ assert.equal(observations.clubTrace[2]+observations.hoopTrace[2],0)
+})
+
+test('reject circular clutter around the face during side bends',()=>{
+ const shoulders={x:100,y:90},hips={x:64,y:90}
+ assert.equal(overlapsHead({x:116,y:90},25,null,shoulders,hips),true)
+ assert.equal(overlapsHead({x:120,y:70},25,{x:117,y:69},shoulders,hips),true)
+ assert.equal(overlapsHead({x:165,y:70},25,{x:117,y:69},shoulders,hips),false)
+})

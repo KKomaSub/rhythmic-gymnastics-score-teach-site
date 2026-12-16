@@ -1,4 +1,5 @@
 import {rules,validEvents,detect} from './core.mjs'
+import {equipment} from './apparatus.mjs'
 import {tracker} from './pose.mjs'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
@@ -31,7 +32,13 @@ async function* samples(file,v,w,h,fps,duration,signal){
     function* times(){for(let i=0;i<count;i++)yield i/fps}
     for await(const frame of sink.canvasesAtTimestamps(times())){
      signal.throwIfAborted()
-     if(!frame){if(cursor<2)throw Error('No frame');cursor++;continue}
+     if(!frame){
+      if(cursor>2)throw Error('Missing frame')
+      const t=cursor++/fps
+      await seek(v,t,signal)
+      const first=canvas(w,h);first.getContext('2d').drawImage(v,0,0,w,h)
+      yield {src:first,t};continue
+     }
      const t=cursor++/fps
      yield {src:frame.canvas,t}
     }
@@ -67,7 +74,7 @@ async function* capture(v,w,h,fps,player,rect,signal){
   yield {src:c,t}
  }
 }
-export async function local({url,file,signal,progress,stream,player,rect,precision='auto'}){
+export async function local({url,file,signal,progress,stream,player,rect,apparatus='자동',precision='auto'}){
  const v=document.createElement('video');v.muted=true;v.playsInline=true
  try{
   const loaded=ready(v,'loadeddata',signal)
@@ -83,12 +90,14 @@ export async function local({url,file,signal,progress,stream,player,rect,precisi
   const engine=await tracker(w,h,precision)
   const fps=precision==='fine'?15:precision==='fast'?5:9
   const frames=[],motions=[],skeleton=[]
+  const gear=precision==='fast'?null:equipment(apparatus)
   const source=stream?capture(v,w,h,fps,player,rect,signal):samples(file,v,w,h,fps,duration,signal)
   let last=0
   for await(const {src,t} of source){
    signal.throwIfAborted()
    const {f,motion,joints}=await engine.frame(src,t)
    signal.throwIfAborted()
+   gear?.read(src,f,joints)
    frames.push(f)
    if(joints)skeleton.push({t,joints})
    if(motion)motions.push({...motion,t})
@@ -131,6 +140,7 @@ export async function local({url,file,signal,progress,stream,player,rect,precisi
    }
   }
   const events=detect(frames)
+  if(gear)events.push(...gear.events())
   if(!events.length){
    for(const m of motions.sort((a,b)=>b.energy-a.energy)){
     if(m.strength<.13||m.energy<430||events.some(a=>Math.abs(a.t-m.t)<3))continue

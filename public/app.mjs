@@ -94,6 +94,7 @@ function paint(t){
   x=.5+(x-.5)*rx;y=.5+(y-.5)*ry
  }
  const mark=isYT?$('#map span'):$('#ring')
+ if(!isYT)mark.style.width=e.radius?Math.max(14,2*e.radius*ry*media.clientHeight)+'px':''
  mark.style.left=x*100+'%';mark.style.top=y*100+'%'
  $('#mapLabel').textContent=name
  $('#focus').style.setProperty('--color',n<0?'#f52c52':n?'#008f77':'#477dea')
@@ -137,7 +138,7 @@ function render(){
  $('#prev').disabled=$('#next').disabled=!events.length
  paint(time)
 }
-function changeFilter(){current=filtered()[0];render();select(current,false)}
+function changeFilter(){const first=filtered()[0];current=first;render();select(first,false)}
 all('#tabs button').forEach((el,i)=>el.onclick=()=>{tab=i;changeFilter()})
 $('#category').onchange=changeFilter
 function move(d){
@@ -257,7 +258,7 @@ function finish(s,result){
   $('#note').textContent=s.mode+'  /  점수는 추정값입니다.'
  }
  if(['볼','리본','줄','곤봉','후프'].includes(result.apparatus)&&s.kind==='file')$('#title').textContent=s.title=result.apparatus+' 연기 분석'
- tab=0;$('#category').value='';current=s.events[0];render();select(current,false);save();thumbs(s)
+ tab=0;$('#category').value='';current=s.events[0];render();select(s.events[0],false);save();thumbs(s)
  if(result.visible===0)status(result.engine==='움직임만 분석'?'자세 모델을 불러오지 못했습니다.':'선수를 구분하지 못했습니다.'+(s.events.length?' 움직임만 표시합니다.':''),'다시 열기',openInput)
  else if(!s.events.length)status('확실한 장면을 찾지 못했습니다. 감점이 없다는 뜻은 아닙니다.','장면 기록',manual)
  else status()
@@ -286,7 +287,10 @@ async function transcode(file,signal){
   })
  }finally{worker.terminate()}
 }
+// Reuse the converted preview only while its original File is still selected.
+const previews=new WeakMap()
 async function fileLoad(s,file,converted=false){
+ if(!converted&&previews.has(file))return fileLoad(s,previews.get(file),true)
  mediaUrl=URL.createObjectURL(file)
  try{
   const loaded=ready(movie,'loadeddata');movie.src=mediaUrl;await loaded
@@ -298,7 +302,11 @@ async function fileLoad(s,file,converted=false){
   progress('기기에서 영상 변환 준비 중')
   try{
    const blob=await transcode(file,control.signal)
-   if(state===s&&!control.signal.aborted)return await fileLoad(s,blob,true)
+   if(state===s&&!control.signal.aborted){
+    const playable=await fileLoad(s,blob,true)
+    if(playable)previews.set(file,blob)
+    return playable
+   }
   }finally{if(job===control)stop()}
   return
  }
@@ -314,7 +322,7 @@ function share(s){
    player.scrollIntoView({block:'center'})
    const stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},preferCurrentTab:true,audio:false})
    if(state!==s||stream.getVideoTracks()[0].getSettings().displaySurface!=='browser'){stream.getTracks().forEach(t=>t.stop());return share(s)}
-   analyze(s,signal=>local({stream,signal,progress,player:yt,rect:()=>$('#media').getBoundingClientRect()}))
+   analyze(s,signal=>local({stream,apparatus:s.apparatus,signal,progress,player:yt,rect:()=>$('#media').getBoundingClientRect()}))
   }catch{share(s)}
  })
 }
@@ -344,7 +352,7 @@ $('#start').onsubmit=async event=>{
  const apparatus=$('#apparatus').value,file=$('#file').files[0],id=online?youtube($('#url').value.trim()):null,key=$('#key').value.trim(),method=mode()
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  let sourceFile=file
  const precision=$('#precision').value
  input.close();reset(s)
@@ -358,7 +366,7 @@ $('#start').onsubmit=async event=>{
   if(id&&s.duration===1)s.duration=Math.max(90,...result.events.map(e=>e.t+2))
   return result
  }))
- else if(method==='pose')analyze(s,signal=>local({url:mediaUrl,file:sourceFile,precision,signal,progress}))
+ else if(method==='pose')analyze(s,signal=>local({url:mediaUrl,file:sourceFile,apparatus,precision,signal,progress}))
  else if(method==='watch')status('원하는 시각에서 장면을 기록하세요.','장면 기록',manual)
 }
 function info(name){pause();body.replaceChildren();$('#info h2').textContent=name;if(!$('#info').open)$('#info').showModal()}
@@ -374,7 +382,7 @@ function history(){
    const f=$('#reopen');f.value='';f.onchange=async()=>{
     const file=f.files[0];if(!file)return
     if(file.name!==s.fileName||file.size!==s.size){b.querySelector('small').textContent='원본 파일을 선택하세요. '+s.fileName;return}
-    $('#info').close();reset(s);try{await fileLoad(s,file);thumbs(s)}catch(e){status(e.message)}
+    $('#info').close();reset(s);try{if(await fileLoad(s,file))thumbs(s)}catch(e){if(state===s&&e.name!=='AbortError')status(e.message)}
    };f.click()
   }
   del.onclick=()=>{localStorage.setItem('releve1',JSON.stringify(read().filter(a=>a.uid!==s.uid)));history()}
