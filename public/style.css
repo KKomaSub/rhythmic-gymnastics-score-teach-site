@@ -87,6 +87,7 @@ dialog input,dialog select{background:white;border:1px solid #dcdfe6;border-radi
 #manual{max-height:93dvh}#pick{max-height:34vh;margin:auto}
 @media(max-width:620px){#controls{padding-top:12px}.heading{gap:7px}.time{white-space:nowrap}}
 
+#saveData{margin:7px 0;color:#28528c;font-size:12px;padding:6px 0}
 #skeleton{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .event.current.neutral{background:#f0f5ff;border-color:#c7d9fa}
 .event strong.neutral{font-weight:600;color:#305995;font-size:12px}
@@ -173,3 +174,13 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 .skipRow{color:#7d5260}
 @media(max-width:860px){#board{grid-template-columns:1fr;padding:13px 15px;gap:10px}.scoreHead{justify-content:space-between}.scoreHead>div{display:flex;align-items:center;gap:12px}.scoreHead strong{font-size:24px}.component:first-child{border:none}}
 @media(max-width:560px){#components{grid-template-columns:repeat(3,1fr);row-gap:8px}.component:nth-child(4){border:none}.component b{font-size:17px}.component span{font-size:12px}.scoreHead>div{gap:7px}.scoreHead strong{font-size:22px}#scoreEdit{padding:7px}#scorePreview{font-size:12px}}
+
+.paired{border:1px solid var(--line);border-radius:13px;margin:5px 0;overflow:hidden}
+.paired .event{margin:0;border-radius:0;padding-block:10px}
+.paired .event+.event{border-top:1px solid var(--line)}
+.paired .event+.event .meta{display:none}
+.paired .event+.event b{grid-row:1}
+.paired .event+.event small{grid-row:2}
+.paired .event+.event strong{grid-row:1}
+#tabs button{letter-spacing:-.45px;white-space:nowrap}
+@media(max-width:440px){#tabs{margin-inline:10px}#tabs button{font-size:13px;padding-inline:2px}}

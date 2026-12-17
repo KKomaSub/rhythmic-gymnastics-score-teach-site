@@ -1,7 +1,7 @@
-import {showScore,scorecard} from './score.mjs?v=261217c'
-import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217c'
-import {skillNames,observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs?v=261217c'
-import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217c'
+import {showScore,scorecard} from './score.mjs?v=261217f'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217f'
+import {skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217f'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217f'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -70,6 +70,14 @@ function showReadings(e){
   rows.append(b)
  }
 }
+$('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button type="button" id="saveData">전체 측정값 저장 (JSON)</button>')
+$('#saveData').onclick=()=>{
+ if(!state.measurements)return
+ const data=JSON.stringify(state.measurements,(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
+ const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
+ const a=make('a');a.href=url;a.download='releve-'+state.uid+'.json';a.click()
+ setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
 $('#samples').ontoggle=()=>{if(current)showReadings(current)}
 function guide(e){
  if(e===lastGuide)return
@@ -99,11 +107,14 @@ function checks(e){
 }
 function report(mode){
  pause()
- openReview(state.events,mode,rule,e=>{
+ const card=scorecard(state.events,rule,state.points)
+ const visible=state.events.filter(e=>e.t>=card.from&&e.t<=card.to&&!card.skipped.has(e))
+ if(!visible.length){status('선택한 연기 구간에 평가할 장면이 없습니다.');return}
+ openReview(visible,mode,rule,e=>{
   tab=0;$('#category').value='';render();select(e,false)
-  const row=Array.from(list.children).find(item=>item.event===e)
+  const row=Array.from(list.children).find(item=>item.members?.includes(e))
   if(row)list.scrollTop=row.offsetTop-list.firstChild.offsetTop
-  const thumb=Array.from(gallery.children).find(item=>item.event===e)
+  const thumb=Array.from(gallery.children).find(item=>item.members?.includes(e))
   if(thumb)gallery.scrollLeft=thumb.offsetLeft-gallery.firstChild.offsetLeft
   if(player.getBoundingClientRect().top<0)player.scrollIntoView({block:'start'})
  })
@@ -165,11 +176,11 @@ function paint(t){
  const media=$('#media'),r=movie.videoWidth/movie.videoHeight/(media.clientWidth/media.clientHeight)
  const rx=Math.min(1,r),ry=Math.min(1,1/r)
  trace(t,rx,ry)
- const available=filtered()
+ const available=visibleEvents
  const e=available.find(a=>a===current&&Math.abs(t-a.t)<(demo?1.99:.12))||available.reduce((n,a)=>Math.abs(a.t-t)<(n?Math.abs(n.t-t):demo?2.01:.56)?a:n,null)
  if(e)current=e
  guide(e||current)
- for(let item of [...list.children,...gallery.children])item.classList.toggle('current',!!current&&item.event===current)
+ for(const item of sceneControls)item.classList.toggle('current',!!current&&(item.event===current||item.members?.includes(current)))
  $('#focus').hidden=!e||isYT||!visible;$('#map').hidden=$('#mapLabel').hidden=!isYT||!e||!visible
  if(!e||!visible)return
  const [group,name,n]=rule(e),tag=$('#tag')
@@ -186,8 +197,16 @@ function paint(t){
  tag.style.left=Math.min(81,Math.max(19,x*100+(x>.66?-16:16)))+'%'
  tag.style.top=Math.min(70,Math.max(10,y*100+(y>.34?-16:16)))+'%'
 }
-function filtered(){
- return state.events.filter(e=>(!tab||((rule(e)[2]<0?1:rule(e)[2]>0?2:3)===tab)||checks(e).some(([code])=>(rule({code})[2]<0?1:2)===tab))&&categoryMatch(e))
+let sceneControls=[],scenes=[],visibleEvents=[]
+function filtered(card=scorecard(state.events,rule,state.points)){
+ return state.events.filter(e=>{
+  if(!categoryMatch(e))return false
+  if(!tab)return true
+  const n=rule(e)[2]
+  if(tab===1||tab===2)return card.taken.has(e)&&(tab===1?n<0:n>0)
+  if(e.t<card.from||e.t>card.to||n)return false
+  return tab===3?checks(e).length>0:!checks(e).length
+ })
 }
 function render(){
  setupSkills()
@@ -195,30 +214,42 @@ function render(){
  $('#scoreEdit').onpointerdown=pause
  $('#coach').hidden=!state.events.length
  lastGuide=null
- $('#observed').hidden=tab!==3&&!state.events.some(e=>!rule(e)[2])
- const events=filtered();list.replaceChildren();gallery.replaceChildren();$('#marks').replaceChildren()
- $('#count').textContent=events.length
+ const card=scorecard(state.events,rule,state.points)
+ const waiting=state.events.filter(e=>e.t>=card.from&&e.t<=card.to&&!rule(e)[2]&&checks(e).length).length
+ $('#pending').hidden=!waiting&&tab!==3
+ $('#pending').textContent='검토'+(waiting?' '+waiting:'')
+ $('#observed').hidden=tab!==4&&!state.events.some(e=>!rule(e)[2]&&!checks(e).length)
+ const events=filtered(card);visibleEvents=events;list.replaceChildren();gallery.replaceChildren();$('#marks').replaceChildren()
+ scenes=sceneGroups(events);sceneControls=[]
+ $('#count').textContent=scenes.length
  $('#end').textContent=clock(state.duration);$('#scrub').max=state.duration
  $('#filter span').textContent=$('#category').value.replace(/^skill:/,'')||'종류'
  all('#tabs button').forEach((b,i)=>{b.classList.toggle('on',tab===i);b.setAttribute('aria-pressed',tab===i)})
- const card=scorecard(state.events,rule,state.points)
  let minus=0,plus=0,counted=0
- for(let e of events){
+ for(const members of scenes){
+  const box=make('div',members.length>1?'scene paired':'scene')
+  box.members=members
+  list.append(box)
+  const lead=members.find(e=>card.taken.has(e))||members[0]
+  for(const e of members){
   const [group,name,n,why]=rule(e),pos=n>0
   const included=card.taken.has(e)
   if(included){if(pos)plus+=n;else minus+=n;counted++}
-  const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t))
+  const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t)+(state.kind!=='demo'?'.'+String(Math.floor(e.t*100)%100).padStart(2,'0'):''))
   icon(tm,'time')
   const skill=skillOf(e)
-  meta.append(tm,skill&&!name.includes(skill)?skill:group)
-  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?(included?'':'제외 ')+score(n):checks(e).length?'검토':'동작'),make('small','',e.why||why))
-  b.title=why;b.onclick=()=>select(e);b.event=e;list.append(b)
+  if(e===members[0])meta.append(tm,skill&&!name.includes(skill)?skill:group)
+  else meta.append(group)
+  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?(included?score(n):'제외'):checks(e).length?'검토':'동작'),make('small','',e.why||why))
+  b.title=why;b.onclick=()=>select(e);b.event=e;box.append(b);sceneControls.push(b)
+  if(e!==lead)continue
   const m=make('b',pos?'positive':n?'':'neutral');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
-  const thumb=make('button','thumb');thumb.event=e;thumb.title=name;thumb.onclick=b.onclick
+  const thumb=make('button','thumb');thumb.event=e;thumb.members=members;thumb.title=members.map(a=>rule(a)[1]).join(' / ');thumb.onclick=b.onclick;sceneControls.push(thumb)
   if(state.kind==='demo'){thumb.classList.add('still');thumb.style.setProperty('--pos',positions[e.pic??Math.min(3,Math.floor(e.t/4))])}
   else if(e.image){let img=make('img');img.src=e.image;img.alt='';thumb.append(img)}
   else{thumb.append(make('small','',name))}
   thumb.append(make('em',pos?'pos':n?'':'neutral'),make('span','',clock(e.t)));gallery.append(thumb)
+  }
  }
  if(state.kind!=='demo'&&events.length){
   const review=make('button','review','선택 장면 수정')
@@ -235,9 +266,9 @@ function changeFilter(){const first=filtered()[0];current=first;render();select(
 all('#tabs button').forEach((el,i)=>el.onclick=()=>{tab=i;changeFilter()})
 $('#category').onchange=changeFilter
 function move(d){
- const a=filtered(),n=(a.indexOf(current)+d+a.length)%a.length
- if(!a[n])return
- select(a[n],false)
+ const n=(scenes.findIndex(m=>m.includes(current))+d+scenes.length)%scenes.length
+ if(!scenes[n])return
+ select(gallery.children[n].event,false)
  gallery.scrollTo({left:gallery.children[n].offsetLeft-gallery.firstChild.offsetLeft,behavior:'smooth'})
  list.scrollTo({top:list.children[n].offsetTop-list.firstChild.offsetTop,behavior:'smooth'})
 }
@@ -281,6 +312,7 @@ setInterval(()=>{
 },80)
 window.addEventListener('resize',()=>{if(state)paint(time)})
 function reset(s){
+ s.events=reconcile(s.events).events
  $('#media').classList.remove('portrait')
  stop();pause();yt?.destroy?.();yt=null
  if(mediaUrl)URL.revokeObjectURL(mediaUrl)
@@ -322,7 +354,7 @@ async function embed(s){
 function read(){try{return JSON.parse(localStorage.getItem('releve1')||'[]')}catch{return []}}
 function save(){
  if(state.kind==='demo')return
- const entry={...state,skeleton:undefined,readings:undefined,events:state.events.map(({image,...e})=>e)}
+ const entry={...state,measurements:undefined,skeleton:undefined,readings:undefined,events:state.events.map(({image,...e})=>e)}
  try{localStorage.setItem('releve1',JSON.stringify([entry,...read().filter(a=>a.uid!==entry.uid)].slice(0,15)))}catch{status('기기 저장 공간이 부족합니다.')}
 }
 async function thumbs(s){
@@ -331,13 +363,15 @@ async function thumbs(s){
  try{
   const loading=ready(v,'loadeddata');v.src=mediaUrl;await loading
   const c=canvas(240,135),ctx=c.getContext('2d'),scale=Math.min(240/v.videoWidth,135/v.videoHeight)
-  for(let e of s.events.slice(0,60)){
+  for(const group of sceneGroups(s.events).slice(0,80)){
+   const e=group[0]
    if(s!==state)return
    await seek(v,e.t)
    ctx.drawImage(v,(240-v.videoWidth*scale)/2,(135-v.videoHeight*scale)/2,v.videoWidth*scale,v.videoHeight*scale)
    e.image=c.toDataURL('image/jpeg',.8)
-   const b=Array.from(gallery.children).find(b=>b.event===e)
-   if(b){const im=make('img');im.src=e.image;im.alt='';b.prepend(im);b.querySelector('small')?.remove()}
+   for(const item of group)item.image=e.image
+   const b=Array.from(gallery.children).find(b=>group.includes(b.event))
+   if(b){b.querySelector('img')?.remove();const im=make('img');im.src=e.image;im.alt='';b.prepend(im);b.querySelector('small')?.remove()}
   }
  }catch{}finally{v.removeAttribute('src');v.load()}
 }
@@ -347,6 +381,7 @@ function finish(s,result){
  const measured=Number.isInteger(result.total)
  s.events=validEvents(result.events,s.duration,measured).filter(e=>Object.hasOwn(s.table,e.code)||measured&&Object.hasOwn(observations,e.code))
  if(measured){
+  s.measurements=result.measurements
   s.skeleton=result.skeleton
   s.readings=result.readings
   s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'
@@ -471,7 +506,7 @@ function history(){
  if(!entries.length)body.append(make('p','','이 기기에 저장한 기록이 없습니다.'))
  for(const s of entries){
   let row=make('div','historyrow'),b=make('button','',s.title),del=make('button','','삭제')
-  b.append(make('small','',new Date(s.uid).toLocaleDateString('ko-KR')+' / '+s.events.length+'개 장면'))
+  b.append(make('small','',new Date(s.uid).toLocaleDateString('ko-KR')+' / '+sceneGroups(reconcile(s.events).events).length+'개 장면'))
   b.onclick=async()=>{
    if(s.id){$('#info').close();reset(s);embed(s).catch(()=>status('YouTube 재생을 확인하세요.'));return}
    const f=$('#reopen');f.value='';f.onchange=async()=>{
@@ -582,21 +617,22 @@ $('#remove').onclick=()=>{
 }
 $('#record').onsubmit=e=>{
  e.preventDefault()
- const entry={...xy,t:+$('#sec').value,code:$('#code').value}
+ const entry={...xy,manual:true,t:+$('#sec').value,code:$('#code').value}
  const skill=normalizeName($('#skillName').value.replace(/[·•]/g,' ').replace(/\s+/g,' ').trim())
  if(skill)entry.skill=skill
  if(entry.code==='named'&&!skill){$('#skillName').focus();return}
  if(editing){
   if(Math.abs(entry.t-editing.t)<.01&&(editing.code===entry.code||checks(editing).some(([k])=>k===entry.code))){
-   for(const k of ['metric','action','side','radius'])if(editing[k]!=null)entry[k]=editing[k]
+   for(const k of ['metric','action','side','radius','start','end','flight'])if(editing[k]!=null)entry[k]=editing[k]
    entry.t=editing.t
   }
   if(skill&&entry.t===editing.t)for(const other of state.events){
    if(other!==editing&&other.t===editing.t&&skillOf(other)===skillOf(editing))other.skill=skill
   }
-  state.events=state.events.filter(e=>e!==editing)
  }
- state.events.push(entry);state.events.sort((a,b)=>a.t-b.t)
- tab=0;$('#category').value='';current=entry;render();select(entry);save();status();$('#manual').close();thumbs(state)
+ const merged=reconcile([entry,...state.events.filter(e=>e!==editing)])
+ const chosen=merged.duplicates.get(entry)||entry
+ if(merged.events.includes(entry))state.events=merged.events
+ tab=0;$('#category').value='';current=chosen;render();select(chosen);save();status(merged.duplicates.size?'같은 장면의 중복 판정은 한 번만 반영합니다.':'');$('#manual').close();thumbs(state)
 }
 options();reset(sample())

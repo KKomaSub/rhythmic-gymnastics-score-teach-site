@@ -1,6 +1,8 @@
-import {rules,observations,score,clock} from './core.mjs?v=261217c'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217f'
 
 export const confirmations={
+ dropReview:[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']],
+ inclineTurn:[['splitPivotHeld','스플릿 보조 1회전'],['splitPivotFree','스플릿 무보조 1회전']],
  inclineReview:[['frontFree','앞 무보조'],['frontHeld','앞 보조'],['sideHold','옆 무보조'],['sideHelp','옆 보조']],
  splitSpin:[['splitPivotHeld','다리 잡고 1회전'],['splitPivotFree','무보조 1회전']],
  pencheSpin:[['pencheTurn','무보조 1회전']],
@@ -18,6 +20,7 @@ export const confirmations={
  armReview:[['elbow','팔꿈치 굽힘']]
 }
 const coaching={
+ inclineTurn:['골반과 다리','다리를 든 회전','자세를 갖춘 순간부터 다리가 내려가기 전까지 지지발을 중심으로 몇 바퀴를 마쳤는지 확인하세요.'],
  inclineReview:['골반과 다리','수평 스플릿 후보','앞으로 든 다리인지 옆으로 든 다리인지 확인하고 상체 수평과 지지발을 함께 보세요.'],
  frontFree:['몸통과 중심','프런트 밸런스','다리를 앞으로 들어 발끝과 골반, 지지발의 선을 유지하세요.'],
  frontHeld:['몸통과 중심','프런트 밸런스','다리를 잡을 때 상체가 따라 올라가지 않는지 확인하세요.'],
@@ -115,11 +118,11 @@ export function feedback(e){
 }
 export function sections(events,mode,lookup){
  const groups=new Map()
- for(const e of events){
+ for(const members of sceneGroups(reconcile(events).events))for(const e of members){
   const key=feedback(e)[mode].replace(/ 후보$/,'')
   if(!groups.has(key))groups.set(key,{key,events:[],loss:0,gain:0,scenes:new Set()})
   const g=groups.get(key),points=lookup(e)[2]
-  g.events.push(e);g.scenes.add(e.t)
+  g.events.push(e);g.scenes.add(members[0].t)
   if(points<0)g.loss+=points
   else g.gain+=points
  }

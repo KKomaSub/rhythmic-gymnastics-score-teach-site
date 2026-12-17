@@ -1,4 +1,4 @@
-import {rules,observations,clock} from './core.mjs?v=261217c'
+import {rules,observations,clock,reconcile} from './core.mjs?v=261217f'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -20,7 +20,8 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  const seconds=timed?Math.round((to-from)*1000)/1000:null
  const timeCost=timed?Math.floor(Math.max(0,75-seconds,seconds-90))*50:0
  base.p=timeCost
- const ordered=events.filter(e=>e.t>=from&&e.t<=to).sort((x,y)=>x.t-y.t)
+ const {events:ordered,duplicates}=reconcile(events.filter(e=>e.t>=from&&e.t<=to))
+ for(const e of duplicates.keys())if(component(e,lookup(e)))skipped.set(e,'같은 장면 중복')
  const body=[],risk=[]
  for(const e of ordered){
   const r=lookup(e),key=component(e,r)
@@ -29,7 +30,6 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   const val=Math.round(r[2]*100)
   const box=({frontHeld:'frontFree',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
-  if(prev&&e.t-prev.t<.16){skipped.set(e,'같은 장면 중복');continue}
   if(key==='body'&&e.code!=='risk'&&prev&&(!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||e.code==='fouettePair'||e.code==='pencheTurn')){
    skipped.set(e,'반복 난도');continue
   }

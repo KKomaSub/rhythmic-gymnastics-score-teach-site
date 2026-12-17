@@ -333,3 +333,122 @@ test('a short split may have a measured duration limit even if contact remains u
  assert.deepEqual(detect([edge(.88),...seq,edge(1.64)]).map(e=>e.code),['sideReview','brief'])
  assert.deepEqual(detect([edge(.88),...seq]).map(e=>e.code),['sideReview'])
 })
+
+import {reconcile,sceneGroups} from './public/core.mjs'
+test('one apparatus loss, one shape deviation and one knee correction per action',()=>{
+ const rows=[['drop0',3],['drop2',3.8],['splitSmall',5],['splitMedium',5.18],['knee',5.1],['supportKnee',5.21],['split',5.12],['split',5.22],['daHoop',5.14]].map(([code,t])=>({t,code,x:.4,y:.4}))
+ const s=scorecard(rows)
+ assert.deepEqual(s.result,{body:300,app:200,d:500,a:10000,e:9300,p:0,total:19800})
+ assert.equal(s.skipped.size,4)
+ const kept=validEvents(rows,20)
+ assert.equal(kept.length,5)
+ assert.equal(sceneGroups(kept).length,2)
+ assert.deepEqual(scorecard(kept).result,s.result)
+ assert.deepEqual(reconcile(kept).events,kept)
+})
+test('manual correction wins over the earlier automatic severity and supersedes its review',()=>{
+ const list=[{t:2,code:'torsoSmall'},{t:2.32,code:'torsoMedium',manual:true},{t:2.18,code:'sideReview'},{t:2.2,code:'sideHold'}]
+ assert.deepEqual(reconcile(list).events.map(a=>a.code),['sideHold','torsoMedium'])
+ assert.equal(scorecard(list).result.total,20300)
+ const g=sections(list,'action',e=>rules[e.code]||observations[e.code])
+ assert.equal(g.reduce((n,a)=>n+a.loss,0),-3)
+})
+test('one sustained rotation or balance has only one credit per overlapping interval',()=>{
+ const list=[{t:5,code:'pencheSpin',start:4,end:7},{t:6.5,code:'pencheTurn',start:5.5,end:8},{t:9,code:'brief',start:8.6,end:11},{t:10.5,code:'brief',start:9.5,end:11.4}]
+ assert.deepEqual(reconcile(list).events.map(a=>a.code),['pencheTurn','brief'])
+ assert.equal(scorecard(list).result.total,20200)
+})
+test('two flights with a real landing survive even 0.65 s apart',()=>{
+ const seq=[{...ground,t:.7},f,{...f,t:1.04,wide:160},{...ground,t:1.33},{...f,t:1.65},{...f,t:1.7,wide:158},{...ground,t:1.92}]
+ const events=detect(seq)
+ assert.deepEqual(events.map(e=>e.code),['split','split'])
+ assert.equal(scorecard(events).result.body,600)
+})
+test('two sides, independent corrections, and separate apparatus work are preserved',()=>{
+ const list=['knee','knee','foot','elbow','split','daHoop'].map((code,i)=>({t:2,code,side:i?'오른쪽':'왼쪽'}))
+ const s=scorecard(list)
+ assert.equal(s.taken.size,6)
+ assert.equal(s.result.total,20100)
+ assert.equal(sceneGroups(list).length,1)
+})
+test('late scoring survives a dense timeline',()=>{
+ const list=Array.from({length:255},(_,i)=>({code:'reach',x:.5,y:.5,t:i}))
+ list.push({code:'passe',t:260,x:.5,y:.4})
+ assert.equal(validEvents(list,270,true).at(-1).code,'passe')
+})
+
+import {detailTargets} from './public/analyze.mjs'
+import {equipmentEvents} from './public/apparatus.mjs'
+
+test('an oblique airborne split needs two agreeing flanks and a visible takeoff and landing',()=>{
+ const peak={...f,tilt:8,flat:false,thighVisible:true,reliable:true,wide:174,extension:173,feet:.49}
+ const before={...peak,t:.95,feet:.43,reliable:false,conf:.53,wide:168,extension:164}
+ const after={...before,t:1.05,feet:.62}
+ const seq=[{...ground,t:.72},before,peak,after,{...ground,t:1.32}]
+ const graded=rows=>detect(rows).filter(e=>rules[e.code]).map(e=>e.code)
+ assert.deepEqual(graded(seq),['split','splitSmall'])
+ for(const i of [0,1,2,3,4])assert.deepEqual(graded(seq.filter((_,j)=>i!==j)),[])
+ assert.deepEqual(graded(seq.map(a=>({...a,anchor:f.base}))),[])
+})
+
+test('a supported passé survives intermittent ankle occlusion but walking does not score',()=>{
+ const rows=Array.from({length:8},(_,i)=>({...f,t:i/9,ratio:1,anchor:f.base,tilt:4,wide:78,height:-.12,
+  supportAngle:171,supportSide:'오른쪽',bend:i%2?undefined:43,extension:i%2?undefined:9,flat:false,reliable:i===0}))
+ assert.deepEqual(detect(rows).map(e=>e.code),['passe'])
+ assert.ok(!detect(rows.map((a,i)=>({...a,anchor:{x:.2+i*.07,y:.9}}))).some(e=>rules[e.code]))
+ assert.deepEqual(detect(rows.map(a=>({...a,reliable:false}))).map(a=>a.code),['passeForm'])
+ assert.equal(detect(rows.slice(0,4)).length,0)
+})
+
+test('opposite supported penché shapes need repeated direction changes and a return',()=>{
+ const rows=Array.from({length:14},(_,i)=>{
+  const dir=Math.floor(i/4)%2?-1:1,peak=i===1||i===5
+  return {...f,t:i/10,conf:.75,ratio:1,tilt:112,shoulders:{x:f.hips.x+dir*.18,y:.47},height:1.1,
+   anchor:peak?f.base:undefined,wide:peak?172:undefined,form:peak?'penche':'',flat:false}
+ })
+ assert.deepEqual(rotationSequences(rows).map(a=>a.code),['pencheTurn'])
+ assert.equal(rotationSequences(rows.map(a=>({...a,shoulders:f.knee}))).length,0)
+ assert.ok(!rotationSequences(rows.slice(0,8)).some(a=>rules[a.code]))
+})
+
+test('turning splits do not earn credit from one change of direction',()=>{
+ const rows=Array.from({length:6},(_,i)=>({...f,t:i/10,tilt:75,conf:.65,ratio:1,shoulders:f.knee,
+  line:{dir:i<3?1:-1,tip:true,base:f.base,upper:f.leg},anchor:f.base,flat:false}))
+ assert.deepEqual(detect(rows).map(e=>e.code),['inclineTurn'])
+ assert.equal(scorecard(detect(rows)).result.total,null)
+ assert.equal(rotationSequences(rows.map(a=>({...a,line:{...a.line,base:null}}))).length,0)
+})
+
+test('reaching down requires visible recovery and remains unscored until confirmed',()=>{
+ const rows=Array.from({length:11},(_,i)=>({...f,t:i/10,shoulders:f.knee,wide:15,tilt:i>3&&i<7?103:20,
+  ratio:1,reach:-1.1,wrist:{x:.3,y:.86},anchor:f.base,flat:false}))
+ const review=detect(rows).filter(e=>e.code==='dropReview')
+ assert.equal(review.length,1)
+ assert.equal(scorecard(review).result.total,null)
+ assert.deepEqual(reviewImpact(review,review[0],undefined,{},confirmations.dropReview).map(i=>i.delta),[-500,-700,-1000])
+ assert.ok(!detect(rows.slice(0,7)).some(e=>e.code==='dropReview'))
+ assert.ok(!detect(rows.map(a=>({...a,tilt:Math.max(135,a.tilt)}))).some(e=>e.code==='dropReview'))
+})
+
+test('one moving shaft, no direction reversal or hand swap, is reviewable once',()=>{
+ const path=[0,1.4,2.8,4.2].map((a,i)=>({t:.1*i,x:.25+.06*i,y:.6,dx:Math.cos(a),dy:Math.sin(a),hand:4,ratio:1,size:.2,r:0,score:550}))
+ assert.deepEqual(equipmentEvents(path).map(e=>e.code),['circleReview'])
+ assert.ok(!equipmentEvents(path.map((a,i)=>({...a,hand:i%2}))).some(e=>e.code==='circleReview'))
+ const shake=[path[0],path[1],{...path[2],dx:1,dy:0}]
+ assert.ok(!equipmentEvents(shake).some(e=>e.code==='circleReview'))
+})
+
+test('an occluded leg gets a bounded second pass, clear footage and planned jumps do not',()=>{
+ const seq=Array.from({length:9},(_,i)=>({...f,t:i/9,conf:.7,tilt:79,anchor:f.base,ratio:1,
+  line:{base:f.base,tip:i===4}}))
+ assert.equal(detailTargets(seq,9).length,1)
+ assert.equal(detailTargets(seq,9,[seq[4]]).length,0)
+ assert.equal(detailTargets(seq.map(a=>({...a,line:{...a.line,tip:true}})),9).length,0)
+})
+
+test('same observation by reference and overlapping alternate balance names cannot count twice',()=>{
+ const e={t:2,start:1,end:2.7,code:'sideHelp'}
+ assert.equal(scorecard([e,e]).result.body,400)
+ assert.equal(scorecard([e,{t:2.6,start:1.4,end:2.9,code:'horizontal'}]).taken.size,1)
+ assert.deepEqual(reconcile([{...e,code:'split',flight:true},{...e,code:'splitLarge',t:2.52,flight:true}]).events.map(a=>a.code),['splitLarge'])
+})

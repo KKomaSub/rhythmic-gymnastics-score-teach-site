@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217c">
-<script type="module" src="/app.mjs?v=261217c"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217f">
+<script type="module" src="/app.mjs?v=261217f"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -44,9 +44,9 @@
 <div id="gallery"></div>
 </section>
 <section class="panel">
-<div class="paneltop"><h2>채점 포인트 <span id="count"></span></h2>
+<div class="paneltop"><h2>분석 장면 <span id="count"></span></h2>
 <label id="filter" data-icon="filter"><span>종류</span><select id="category" aria-label="종류별 보기"><option value="">모든 종류</option><option>신체</option><option>수구</option><option>점프</option><option>밸런스</option><option>회전</option><option>예술</option><option>벌점</option><option>움직임</option><optgroup id="bySkill" label="동작명"></optgroup></select></label></div>
-<div id="tabs"><button class="on">전체</button><button>감점</button><button>가산점</button><button id="observed" hidden>동작</button></div>
+<div id="tabs"><button class="on">전체</button><button>감점</button><button>가산점</button><button id="pending" hidden>검토</button><button id="observed" hidden>동작</button></div>
 <div id="events"></div>
 <div id="totals"><div>선택 감점 <strong class="minus"></strong></div><div>선택 난도 <strong class="plus"></strong></div></div>
 </section>

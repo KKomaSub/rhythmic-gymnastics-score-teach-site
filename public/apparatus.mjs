@@ -70,7 +70,7 @@ export function club(gray,w,h,size,hands){
      if(amount>14){count++;score+=Math.min(amount,80);sign+=Math.sign(v-l)}
     }
     if(count<9||Math.abs(sign)<8||score<345)continue
-    if(!best||score>best.score)best={x:hand.x+size*.6*dx,y:hand.y+size*.6*dy,dx,dy,score}
+    if(!best||score>best.score)best={x:hand.x+size*.6*dx,y:hand.y+size*.6*dy,dx,dy,score,hand:hand.index}
    }
   }
  }
@@ -87,23 +87,33 @@ export function equipment(type){
  canvas.width=canvas.height=side
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
  const tracks=[]
- let last=-1
+ let last=-1,lastRing=-1
  return {
+  tracks,
   read(src,f,joints){
-   if(!f||f.t-last<(type==='곤봉' ? .09 : .145)||f.conf<.36)return
+   if(!f||f.t-last<(type==='후프' ? .145 : .09)||f.conf<.36)return
    last=f.t
    const size=f.size*src.height,span=Math.min(Math.max(src.width,src.height),Math.max(120,size*8))
    const x0=f.hips.x*src.width-span/2,y0=(f.hips.y+f.shoulders.y)*src.height/2-span/2
    const point=p=>p?{x:(p[0]*src.width-x0)*side/span,y:(p[1]*src.height-y0)*side/span}:null
-   const hands=[4,5].filter(i=>joints[i]).map(i=>({...point(joints[i]),elbow:point(joints[i-2])}))
+   const hands=[4,5].filter(i=>joints[i]).map(i=>({...point(joints[i]),index:i,elbow:point(joints[i-2])}))
    if(!hands.length)return
    if(f.hips.y<.5&&Math.abs(f.hips.x-.5)>.32&&f.size<.11)return
    ctx.fillStyle='#555';ctx.fillRect(0,0,side,side)
    ctx.drawImage(src,x0,y0,span,span,0,0,side,side)
    const data=ctx.getImageData(0,0,side,side).data
    for(let i=0;i<gray.length;i++)gray[i]=(data[i*4]+2*data[i*4+1]+data[i*4+2])>>2
-   const p=(type==='곤봉'?club:hoop)(gray,side,side,size*side/span,hands)
-   if(!p||type==='자동'&&p.count<35)return
+   let p
+   if(type!=='곤봉'&&f.t-lastRing>=.145){
+    lastRing=f.t
+    p=hoop(gray,side,side,size*side/span,hands)
+    if(type==='자동'&&p?.count<35)p=null
+   }
+   if(!p&&type!=='후프'){
+    p=club(gray,side,side,size*side/span,hands)
+    if(type==='자동'&&p?.score<500)return
+   }
+   if(!p)return
    if(p.r){
     const shoulders=point([f.shoulders.x,f.shoulders.y]),hips=point([f.hips.x,f.hips.y])
     if(overlapsHead(p,p.r,f.head&&point([f.head.x,f.head.y]),shoulders,hips))return
@@ -115,34 +125,56 @@ export function equipment(type){
    tracks.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
   },
   events(){
-   const out=[]
-   for(const p of tracks){
-    const previous=tracks.filter(q=>{
-     const dt=p.t-q.t
-     if(dt<.085||dt>.65||Math.abs(p.size/q.size-1)>.4)return false
-     const d=Math.hypot((p.x-q.x)*p.ratio,p.y-q.y)/p.size
-     if(d<.11||d>2.4)return false
-     if(p.r)return Math.abs(p.r/q.r-1)<.26&&Math.hypot(p.bx-q.bx,p.by-q.by)>.14
-     return q.dx*p.dx+q.dy*p.dy<.85
-    })
-    if(!previous.length)continue
-    const e={t:p.t,x:p.x,y:p.y,code:p.r?'hoopTrace':'clubTrace',why:p.r?'이동하는 원형 윤곽을 확인하세요.':'손목 근처에서 가느다란 물체의 방향이 바뀌었습니다.',radius:p.r,score:p.score}
-    const trace=previous.slice(-5)
-    if(p.r&&trace.some(a=>a.inside===0&&p.inside>=2||a.inside>=2&&p.inside===0)){
-     e.code='passReview';e.why='후프 안쪽에 보이는 관절이 바뀌었습니다. 실제 통과와 기준 두 가지를 확인하세요.'
-    }else if(!p.r&&trace.length>=2){
-     const path=[...trace,p]
-     const arc=path.slice(1).map((a,i)=>Math.atan2(a.dy*path[i].dx-a.dx*path[i].dy,a.dx*path[i].dx+a.dy*path[i].dy))
-     if(Math.abs(arc.reduce((s,a)=>s+a,0))>2.6&&arc.every(a=>Math.abs(a)<2.85)){
-      e.code='circleReview';e.why='손 근처 곤봉의 방향이 연속으로 바뀌었습니다. 두 곤봉과 난도 기준을 확인하세요.'
-     }
-    }
-    if(e.code.endsWith('Review'))e.score+=100
-    const last=out.at(-1)
-    if(!last||p.t-last.t>2.4)out.push(e)
-    else if(p.score>last.score)out[out.length-1]=e
-   }
-   return out
+   if(type!=='자동')return equipmentEvents(tracks)
+   const rings=equipmentEvents(tracks.filter(a=>a.r))
+   if(rings.length>=2||rings.some(e=>e.code==='passReview'))return rings
+   const shafts=equipmentEvents(tracks.filter(a=>!a.r))
+   return shafts.length>=3||shafts.some(e=>e.code==='circleReview')?shafts:rings
   }
  }
+}
+export function equipmentEvents(tracks){
+ const out=[]
+ for(const [index,p] of tracks.entries()){
+  const trace=[]
+  for(let i=index-1;i>=0;i--){
+   const q=tracks[i],dt=p.t-q.t
+   if(dt>.68)break
+   if(dt<.055||!!p.r!==!!q.r||Math.abs(p.size/q.size-1)>.4)continue
+   const d=Math.hypot((p.x-q.x)*p.ratio,p.y-q.y)/p.size
+   if(d>2.4||d<.085)continue
+   if(p.r){
+    if(Math.abs(p.r/q.r-1)>.26||Math.hypot(p.bx-q.bx,p.by-q.by)<.14)continue
+   }else if(p.hand!=null&&q.hand!==p.hand)continue
+   trace.unshift(q)
+  }
+  if(!trace.length)continue
+  if(!p.r&&!trace.some(a=>a.dx*p.dx+a.dy*p.dy<.85))continue
+  const e={t:p.t,x:p.x,y:p.y,code:p.r?'hoopTrace':'clubTrace',why:p.r?'이동하는 원형 윤곽을 확인하세요.':'손목 근처에서 가느다란 물체의 방향이 바뀌었습니다.',radius:p.r,score:p.score}
+  if(p.r&&trace.some(a=>Math.hypot(a.bx-p.bx,a.by-p.by)>.4&&
+    (a.inside===0&&p.inside>=2||a.inside>=2&&p.inside===0))){
+   e.code='passReview';e.why='후프 안쪽에 보이는 관절이 바뀌었습니다. 실제 통과와 기준 두 가지를 확인하세요.'
+  }else if(!p.r&&trace.length>=2){
+   // Include intermediate shaft angles. Reject a switch to the other hand,
+   // back-and-forth shakes and a single flipped direction.
+   const path=[...trace,p]
+   let angle=0,steps=0
+   for(let j=1;j<path.length;j++){
+    const a=path[j-1],b=path[j]
+    const arc=Math.atan2(b.dy*a.dx-b.dx*a.dy,b.dx*a.dx+b.dy*a.dy)
+    if(b.t-a.t>.36||Math.abs(arc)>2.65){angle=0;steps=0;continue}
+    if(Math.abs(arc)<.18)continue
+    if(angle*arc<0){angle=0;steps=0}
+    angle+=arc;steps++
+   }
+   if(steps>=2&&Math.abs(angle)>=2.48){
+    e.code='circleReview';e.why='손 근처 곤봉의 방향이 연속으로 바뀌었습니다. 두 곤봉과 난도 기준을 확인하세요.'
+   }
+  }
+  const review=e.code.endsWith('Review')
+  const last=out.at(-1),prev=last?.code.endsWith('Review')
+  if(!last||p.t-last.t>(review&&prev?1.35:2.4))out.push(e)
+  else if(review&&!prev||review===prev&&e.score>last.score)out[out.length-1]=e
+ }
+ return out
 }
