@@ -1,7 +1,7 @@
-import {showScore,scorecard} from './score.mjs?v=261217h'
-import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217h'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217h'
-import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217h'
+import {showScore,scorecard} from './score.mjs?v=261217i'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217i'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217i'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217i'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -252,7 +252,7 @@ function endPanel(){
 function render(){
  endPanel()
  setupSkills()
- showScore(state,rule,save,e=>{tab=0;$('#category').value='';current=e;render();select(e)},checks,render,read())
+ showScore(state,rule,save,e=>{tab=0;$('#category').value='';current=e;render();select(e)},checks,render)
  $('#scoreEdit').onpointerdown=pause
  $('#coach').hidden=!state.events.length
  lastGuide=null
@@ -267,7 +267,7 @@ function render(){
  $('#end').textContent=clock(state.duration);$('#scrub').max=state.duration
  $('#filter span').textContent=$('#category').value.replace(/^skill:/,'')||'종류'
  all('#tabs button').forEach((b,i)=>{b.classList.toggle('on',tab===i);b.setAttribute('aria-pressed',tab===i)})
- let minus=0,plus=0,counted=0
+ let minus=0,plus=0
  for(const members of scenes){
   const box=make('div',members.length>1?'scene paired':'scene')
   box.members=members
@@ -276,7 +276,7 @@ function render(){
   for(const e of members){
   const [group,name,n,why]=rule(e),pos=n>0
   const included=card.taken.has(e)
-  if(included){if(pos)plus+=n;else minus+=n;counted++}
+  if(included){if(pos)plus+=n;else minus+=n}
   const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t)+(state.kind!=='demo'?'.'+String(Math.floor(e.t*100)%100).padStart(2,'0'):''))
   icon(tm,'time')
   const skill=skillOf(e)
@@ -299,8 +299,7 @@ function render(){
   list.append(review)
  }
  if(!events.length)list.append(make('p','empty',state.events.length?'이 종류의 장면이 없습니다.':'기록된 장면이 없습니다.'))
- const missing=state.kind!=='demo'&&!counted
- $('#totals .minus').textContent=missing?'—':score(minus);$('#totals .plus').textContent=missing?'—':score(plus)
+ $('#totals .minus').textContent=score(minus);$('#totals .plus').textContent=score(plus)
  $('#prev').disabled=$('#next').disabled=!events.length
  paint(time)
 }
@@ -558,7 +557,7 @@ function history(){
  for(const s of entries){
   let row=make('div','historyrow'),b=make('button','',s.title),del=make('button','','삭제')
   const ref=scorecard(s.events,e=>s.table?.[e.code]||rules[e.code]||observations[e.code],s.points)
-  b.append(make('small','',[new Date(s.uid).toLocaleDateString('ko-KR'),sceneGroups(reconcile(s.events).events).length+'개 장면',s.points?.series,ref.actual!=null?'실제 '+(ref.actual/1000).toFixed(3):''].filter(Boolean).join(' / ')))
+  b.append(make('small','',[new Date(s.uid).toLocaleDateString('ko-KR'),sceneGroups(reconcile(s.events).events).length+'개 장면',ref.has?'예상 TOTAL '+(ref.result.total/1000).toFixed(3):'집계 없음 TOTAL 0.000'].join(' / ')))
   b.onclick=async()=>{
    if(s.id){$('#info').close();reset(s);embed(s).catch(()=>status('YouTube 재생을 확인하세요.'));return}
    const f=$('#reopen');f.value='';f.onchange=async()=>{

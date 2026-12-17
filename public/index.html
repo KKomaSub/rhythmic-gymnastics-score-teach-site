@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217h">
-<script type="module" src="/app.mjs?v=261217h"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217i">
+<script type="module" src="/app.mjs?v=261217i"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -14,8 +14,12 @@
 <main class="wrap">
 <div class="heading"><div><h1 id="title">리본 연기 분석</h1><span id="badge">예시</span></div><button id="version" data-icon="book">FIG 2025–2028</button></div>
 <section id="board" hidden aria-label="예상 점수표">
-<div class="scoreHead"><div><span id="totalTxt">예상 최종 점수</span><strong id="totalVal"></strong></div><button id="scoreEdit">점수 상세</button></div>
-<div id="components"></div><small id="boardHint"></small><small id="scoreGap" hidden></small>
+<div id="components"></div>
+<div class="scoreHead">
+<div class="scoreTotal" aria-live="polite"><span id="totalTxt">예상 점수</span><b>TOTAL</b><strong id="totalVal"></strong></div>
+<button id="scoreEdit" aria-haspopup="dialog">채점 내역</button>
+</div>
+<small id="boardHint" hidden></small>
 </section>
 <div class="layout">
 <section class="left">
@@ -59,23 +63,16 @@
 <footer><span id="note">교육용 예시 이미지 4장</span><button id="add" data-icon="plus">장면 기록</button></footer>
 </main>
 <dialog id="scoreSheet" aria-labelledby="scoreTitle">
-<div class="dh"><h2 id="scoreTitle">점수 상세</h2><button data-icon="x" aria-label="닫기"></button></div>
-<form id="scoreForm">
+<div class="dh"><h2 id="scoreTitle">채점 내역</h2><button data-icon="x" aria-label="닫기"></button></div>
 <div id="scorePreview"></div>
-<p>직접 입력한 점수는 해당 항목의 자동 계산을 대체합니다. 벌점은 양수로 입력하세요.</p>
-<div id="scoreFields"></div>
-<label class="field" id="actualField">실제 총점 (비교용)<input name="actual" type="number" min="0" max="200" step=".001" placeholder="선택" inputmode="decimal"></label>
-<small id="difference" aria-live="polite"></small>
-<details id="judgeBox"><summary>심판 점수표와 항목별 비교</summary>
-<div id="judgeFields"></div><small id="judgeResult"></small></details>
-<details id="seriesBox"><summary>같은 연기의 심판 기록 활용</summary>
-<label class="field">연기 이름<input name="series" maxlength="40" placeholder="예) 후프 1번 작품"></label>
-<small>같은 이름으로 실제 총점을 저장한 다른 영상 3개부터 미평가 항목이 있을 때 참고합니다. 이 영상의 실제 점수는 비교에만 씁니다.</small>
-<small id="historyScore"></small></details>
-<div id="scoreRange"><b>연기 구간 (초)</b> <button id="toggleRange" type="button" hidden></button><div><label>시작<input name="from" type="number" min="0" step="any" inputmode="decimal"></label><label>종료<input name="to" type="number" min="0" step="any" inputmode="decimal"></label></div><label class="timing"><input type="checkbox" name="timing">전체 연기 구간으로 시간 벌점 계산</label><small id="timeInfo"></small></div>
-<div class="scoreButtons"><button type="button" id="scoreReset">자동 계산 복원</button><button class="primary" type="submit">적용</button></div>
 <div id="scoreEvidence"></div>
-</form></dialog>
+<details id="scoreRange"><summary>연기 구간</summary>
+<form id="scoreForm">
+<div class="rangeFields"><label>시작 (초)<input name="from" type="number" min="0" step="any" inputmode="decimal"></label><label>종료 (초)<input name="to" type="number" min="0" step="any" inputmode="decimal"></label></div>
+<label class="timing"><input type="checkbox" name="timing">선택한 구간으로 시간 벌점 계산</label><small id="timeInfo"></small>
+<div class="scoreButtons"><button id="toggleRange" type="button">영상 전체</button><button class="primary" type="submit">구간 적용</button></div>
+</form></details>
+</dialog>
 <dialog id="report" aria-labelledby="reportTitle">
 <div class="dh"><h2 id="reportTitle">연기 평가</h2><button data-icon="x" aria-label="닫기"></button></div>
 <div class="reportNav"><button data-view="part">신체 부위별</button><button data-view="action">동작별</button></div>

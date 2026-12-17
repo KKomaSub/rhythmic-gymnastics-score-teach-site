@@ -254,22 +254,21 @@ test('unsupported side extension, deep forward hinge and a passing kick stay dis
  assert.ok(!detect([features(p,1,0)]).length)
 })
 
-import {scorecard} from './public/score.mjs'
+import {scorecard,panelTotal} from './public/score.mjs'
 import {rotationSequences} from './public/core.mjs'
 test('scoreboard sums panels once, including an explicit zero penalty',()=>{
- const {result,unknown}=scorecard([],undefined,{body:6700,app:3400,a:7300,e:7100,p:0})
+ const result=panelTotal({body:6700,app:3400,a:7300,e:7100,p:0})
  assert.deepEqual(result,{body:6700,app:3400,d:10100,a:7300,e:7100,p:0,total:24500})
- assert.deepEqual(unknown,[])
 })
-test('automatic points go into exactly one panel and manual entries replace it',()=>{
+test('automatic points go into one panel and old inputs cannot replace them',()=>{
  const list=['split','daHoop','rhythm','knee','lineOut','passReview'].map((code,t)=>({code,t}))
  assert.deepEqual(scorecard(list).result,{body:300,app:200,d:500,a:9900,e:9900,p:300,total:20000})
  const trimmed=scorecard(list,undefined,{from:1,to:3,e:8125})
- assert.deepEqual(trimmed.result,{body:0,app:200,d:200,a:9900,e:8125,p:0,total:null})
- assert.equal(scorecard(list,undefined,{from:1,to:3,e:8125,body:0}).result.total,18225)
- assert.deepEqual(trimmed.unknown,['body','p'])
- assert.equal(scorecard([{code:'passReview',t:4}]).result.total,null)
- assert.equal(scorecard(list,undefined,{from:8}).result.total,null)
+ assert.deepEqual(trimmed.result,{body:0,app:200,d:200,a:9900,e:9900,p:0,total:20000})
+ assert.deepEqual(trimmed.result,scorecard(list,undefined,{from:1,to:3}).result)
+ assert.equal(trimmed.taken.size,3)
+ assert.equal(scorecard([{code:'passReview',t:4}]).result.total,0)
+ assert.equal(scorecard(list,undefined,{from:8}).result.total,0)
 })
 test('exclude repeated DB, select eight highest, count four risks and first fifteen DA',()=>{
  const names=['passe','passe','balance','turn','split','horizontal','pencheTurn','fouettePair','sideHold','splitPivotHeld',...Array(5).fill('risk'),...Array(15).fill('daHoop'),'daMill']
@@ -291,11 +290,11 @@ test('time penalties require an explicit exercise interval and replace per-secon
  for(const [length,p] of [[74,350],[75,300],[90.99,300],[91,350],[92,400]]){
   const s=scorecard(row,undefined,{from:2.32,to:2.32+length,timing:true})
   assert.equal(s.result.p,p)
-  assert.equal(s.result.total,null)
+  assert.equal(s.result.total,19900-p)
   assert.equal(scorecard(row,undefined,{body:0,app:0,a:10000,from:2.32,to:2.32+length,timing:true}).result.total,19900-p)
  }
- assert.equal(scorecard(row,undefined,{from:0,to:92,timing:true,p:0}).result.p,0)
- assert.equal(scorecard([],undefined,{from:0,to:90,timing:true}).result.total,null)
+ assert.equal(scorecard(row,undefined,{from:0,to:92,timing:true,p:0}).result.p,400)
+ assert.equal(scorecard([],undefined,{from:0,to:90,timing:true}).result.total,0)
 })
 test('sustained split deductions need agreement across both leg measurements',()=>{
  const line={upper:f.leg,base:f.base,tip:true,gap:.95,dir:1}
@@ -308,7 +307,7 @@ test('only a pause between moving poses is reviewable, never an automatic artist
  const seq=Array.from({length:100},(_,i)=>({...f,flat:false,t:i/10,ratio:1,wide:28,height:-.8,posture:[[i>=40&&i<=53?0:1,0]]}))
  const list=detect(seq)
  assert.deepEqual(list.map(e=>e.code),['flowReview'])
- assert.equal(scorecard(list).result.total,null)
+ assert.equal(scorecard(list).result.total,0)
  assert.equal(detect(seq.slice(40)).length,0)
 })
 test('occluded split uses upright endpoints for a time bound, never for difficulty credit',()=>{
@@ -324,9 +323,9 @@ test('one review can have several mutually exclusive impacts without changing th
  const event={t:3,code:'passReview'},list=[event]
  const calc=input=>reviewImpact(list,event,undefined,input,confirmations.passReview).map(a=>a.delta)
  assert.deepEqual(calc({}),[200,-300])
- assert.deepEqual(calc({app:3400}),[0,-300])
+ assert.deepEqual(calc({app:3400}),[200,-300])
  assert.deepEqual(calc({from:5}),[0,0])
- assert.equal(scorecard(list).result.total,null)
+ assert.equal(scorecard(list).result.total,0)
 })
 test('a short split may have a measured duration limit even if contact remains uncertain',()=>{
  const line={upper:f.leg,base:f.base,tip:true,gap:null,dir:1}
@@ -340,7 +339,7 @@ import {reconcile,sceneGroups} from './public/core.mjs'
 test('one apparatus loss, one shape deviation and one knee correction per action',()=>{
  const rows=[['drop0',3],['drop2',3.8],['splitSmall',5],['splitMedium',5.18],['knee',5.1],['supportKnee',5.21],['split',5.12],['split',5.22],['daHoop',5.14]].map(([code,t])=>({t,code,x:.4,y:.4}))
  const s=scorecard(rows)
- assert.deepEqual(s.result,{body:300,app:200,d:500,a:10000,e:9300,p:0,total:null})
+ assert.deepEqual(s.result,{body:300,app:200,d:500,a:10000,e:9300,p:0,total:19800})
  assert.equal(scorecard(rows,undefined,{a:10000}).result.total,19800)
  assert.equal(s.skipped.size,4)
  const kept=validEvents(rows,20)
@@ -421,7 +420,7 @@ test('turning splits do not earn credit from one change of direction',()=>{
  const rows=Array.from({length:6},(_,i)=>({...f,t:i/10,tilt:75,conf:.65,ratio:1,shoulders:f.knee,
   line:{dir:i<3?1:-1,tip:true,base:f.base,upper:f.leg},anchor:f.base,flat:false}))
  assert.deepEqual(detect(rows).map(e=>e.code),['inclineTurn'])
- assert.equal(scorecard(detect(rows)).result.total,null)
+ assert.equal(scorecard(detect(rows)).result.total,0)
  assert.equal(rotationSequences(rows.map(a=>({...a,line:{...a.line,base:null}}))).length,0)
 })
 
@@ -430,7 +429,7 @@ test('reaching down requires visible recovery and remains unscored until confirm
   ratio:1,reach:-1.1,wrist:{x:.3,y:.86},anchor:f.base,flat:false}))
  const review=detect(rows).filter(e=>e.code==='dropReview')
  assert.equal(review.length,1)
- assert.equal(scorecard(review).result.total,null)
+ assert.equal(scorecard(review).result.total,0)
  assert.deepEqual(reviewImpact(review,review[0],undefined,{},confirmations.dropReview).map(i=>i.delta),[-500,-700,-1000])
  assert.ok(!detect(rows.slice(0,7)).some(e=>e.code==='dropReview'))
  assert.ok(!detect(rows.map(a=>({...a,tilt:Math.max(135,a.tilt)}))).some(e=>e.code==='dropReview'))
@@ -460,25 +459,17 @@ test('same observation by reference and overlapping alternate balance names cann
 })
 
 import {rotationRule} from './public/core.mjs'
-import {gapText} from './public/score.mjs'
 import {endingCue,fallTracker} from './public/apparatus.mjs'
 import {rhythmEvents,envelope,accents} from './public/music.mjs'
-test('compare an incomplete score without fitting predictions to the entered total',()=>{
- const rows=[{code:'balance',t:3},{code:'knee',t:4},{code:'elbow',t:8}]
- const a=scorecard(rows,undefined,{actual:17100})
- assert.equal(a.result.total,null)
- assert.equal(a.gap,null)
- assert.equal(a.net,100)
- assert.match(gapText(a),/보류/)
- const complete={app:0,a:10000}
- assert.match(gapText(scorecard(rows,undefined,{...complete,actual:17100})),/3.000점 높음/)
- assert.deepEqual(a.unknown,['app','a','p'])
- assert.deepEqual(scorecard(rows).result,a.result)
- assert.equal(scorecard(rows,undefined,{...complete,actual:0}).gap,20100)
- assert.equal(scorecard(rows,undefined,{...complete,actual:20100}).gap,0)
- assert.equal(scorecard(rows,undefined,{...complete,actual:25000}).gap,-4900)
- assert.equal(scorecard([],undefined,{actual:17100}).gap,null)
- assert.equal(scorecard(rows).gap,null)
+test('reported 125 second hoop recording always has numeric panels and a total',()=>{
+ const rows=['split','knee','brief'].map((code,i)=>({code,t:i*5+20}))
+ const pending=Array.from({length:11},(_,i)=>({code:'passReview',t:35+i*6}))
+ const previous={a:4200,body:9100,e:700,app:1300,actual:17100,p:200,judged:{a:5000},series:'legacy'}
+ const c=scorecard([...rows,...pending],undefined,previous)
+ assert.deepEqual(c.result,{body:300,app:0,d:300,a:10000,e:9600,p:0,total:19900})
+ assert.equal(c.net,-100)
+ assert.equal(c.taken.size,3)
+ assert.deepEqual(scorecard(rows).result,c.result)
 })
 test('loss at the end has one E deduction. Separate boundary, fall and music penalties survive',()=>{
  const events=['dropEnd','drop1','dropOut','catch3','catchBody','lineOut','fall','endMusic','endMusic'].map((code,i)=>({code,t:89+i*.05}))
@@ -487,11 +478,10 @@ test('loss at the end has one E deduction. Separate boundary, fall and music pen
  assert.equal(s.result.p,300)
  assert.equal(s.result.a,9700)
  assert.deepEqual([...s.taken.keys()].map(a=>a.code),['dropEnd','lineOut','fall','endMusic'])
- assert.equal(s.result.total,null)
- assert.equal(scorecard(events,undefined,{body:0,app:0}).result.total,17700)
- assert.equal(scorecard([{code:'dropFinalReview',t:2}]).result.total,null)
- assert.equal(scorecard([{code:'dropLoose',t:2}]).result.total,null)
- assert.equal(scorecard([{code:'dropEnd',t:89}],undefined,{to:88}).result.total,null)
+ assert.equal(s.result.total,17700)
+ assert.equal(scorecard([{code:'dropFinalReview',t:2}]).result.total,0)
+ assert.equal(scorecard([{code:'dropLoose',t:2}]).result.total,0)
+ assert.equal(scorecard([{code:'dropEnd',t:89}],undefined,{to:88}).result.total,0)
  assert.equal(scorecard([{code:'dropEnd',t:89},{code:'drop0',t:70}]).result.e,8500)
  assert.deepEqual(['drop0','drop1','drop2','dropEnd','dropOut','dropSpare'].map(code=>scorecard([{code,t:2}]).result.e),[9500,9300,9000,9000,9000,9000])
 })
@@ -683,7 +673,6 @@ test('one occluded wrist during a descent preserves the track but never proves i
  assert.deepEqual(track([3]),[])
 })
 
-import {forecast,judgeComparison} from './public/score.mjs'
 import {sampleSize,recoveryTargets,jumpTargets,routineWindow,bridgeTargets,reviewJumps,checkedScenes} from './public/analyze.mjs'
 import {combineViews} from './public/pose.mjs'
 test('preserve high-resolution pixels in both orientations without upscaling',()=>{
@@ -746,33 +735,17 @@ test('an automatic window excludes replay while leaving the time penalty disable
  assert.equal(routineWindow(seq,{...cue,weight:1},203),undefined)
  assert.equal(routineWindow(seq,cue,116),undefined)
 })
-test('a judge sheet compares independent fields without altering the training marks',()=>{
- const judged={body:6700,app:3400,a:7300,e:7100,p:0}
- const automatic={body:5100,app:2400,a:6700,e:6700,p:300}
- const c=scorecard([],undefined,{...automatic,judged})
- assert.equal(c.actual,24500)
- assert.equal(c.result.total,20600)
- assert.equal(c.gap,-3900)
- assert.equal(c.judged.difference.d,-2600)
- assert.equal(judgeComparison({...judged,p:null}).total,null)
- assert.equal(scorecard([],undefined,{judged}).result.total,null)
- assert.equal(scorecard([],undefined,{judged,actual:17100}).actual,17100)
+test('empty, entirely pending or trimmed records have no unsupported 20 points',()=>{
+ for(const events of [[],[{code:'dropFinalReview',t:44}],[{code:'motion',t:1}],[{code:'knee',t:99}]]){
+  const c=scorecard(events,undefined,{to:80})
+  assert.equal(c.has,false)
+  assert.deepEqual(c.result,{body:0,app:0,d:0,a:0,e:0,p:0,total:0})
+ }
 })
-test('within-program calibration leaves out the current file, duplicates, different routines and unlabelled data',()=>{
- const events=[{t:8,code:'balance'},{t:35,code:'knee'},{t:53,code:'elbow'}]
- const entry=(id,actual,series='A')=>({uid:id,size:10000+id,duration:84,finished:true,events,pipeline:'pose',apparatus:'후프',points:{series,actual}})
- const now=entry(1,17100),calc=scorecard(events,undefined,now.points)
- const refs=[now,entry(2,18200),entry(3,18600),entry(4,8000,'B'),entry(5,null),{...entry(1,9000),uid:10},entry(2,11000)]
- assert.equal(forecast(now,refs,calc).projected,undefined)
- refs.push(entry(6,18000))
- const p=forecast(now,refs,calc)
- assert.equal(p.samples,3)
- assert.equal(p.projected,18200)
- assert.equal(p.gap,1100)
- assert.equal(p.result.total,null)
- assert.equal(forecast(entry(1,5000),refs,scorecard(events)).projected,p.projected)
- assert.equal(forecast(now,refs,scorecard([...events,{code:'dropEnd',t:84}])).projected,17200)
- assert.equal(forecast(now,[entry(2,9000),entry(3,18000),entry(4,29000)],calc).unstable,true)
+test('a single confirmed loss scores once without any other panel input',()=>{
+ const c=scorecard([{code:'dropEnd',t:89},{code:'dropEnd',t:89.1}])
+ assert.deepEqual(c.result,{body:0,app:0,d:0,a:10000,e:9000,p:0,total:19000})
+ assert.equal(c.taken.size,1)
 })
 test('whole-exercise artistry alternatives are exclusive and missing-element limits apply',()=>{
  const rows=['characterSome','characterFew','bodySome','bodyFew','faceFew','faceFew','danceMissing','danceMissing','danceMissing','dynamicMissing','dynamicMissing','dynamicMissing','continuity','continuity'].map((code,i)=>({code,t:i*4}))
@@ -808,7 +781,7 @@ test('a sub-second horizontal split requires a fixed support and both transition
 })
 test('known bonuses and deductions can lead to either side of 20 without bias from the judged sheet',()=>{
  for(const [a,e,total] of [[6900,7200,17100],[8750,8650,20400],[9300,9300,21600]]){
-  const c=scorecard([],undefined,{body:1900,app:1100,a,e,p:0,actual:24500})
-  assert.equal(c.result.total,total)
+  const c=panelTotal({body:1900,app:1100,a,e,p:0})
+  assert.equal(c.total,total)
  }
 })

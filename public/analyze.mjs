@@ -1,7 +1,7 @@
-import {rules,validEvents,detect,skillNames} from './core.mjs?v=261217h'
-import {audioTrack,bodyAccents,rhythmAnalysis} from './music.mjs?v=261217h'
-import {equipment,endingCue} from './apparatus.mjs?v=261217h'
-import {tracker} from './pose.mjs?v=261217h'
+import {rules,validEvents,detect,skillNames} from './core.mjs?v=261217i'
+import {audioTrack,bodyAccents,rhythmAnalysis} from './music.mjs?v=261217i'
+import {equipment,endingCue} from './apparatus.mjs?v=261217i'
+import {tracker} from './pose.mjs?v=261217i'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{

@@ -144,37 +144,6 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #filter span{max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #skillName{display:block;width:100%;margin:6px 0 14px}
 @media(max-width:420px){#filter span{max-width:98px}}
-#board{padding:16px 20px;border:1px solid var(--line);background:#fff;border-radius:17px;display:grid;grid-template-columns:minmax(188px,auto) 1fr;align-items:center;gap:7px 18px;margin-bottom:18px;font-variant-numeric:tabular-nums}
-#board[hidden]{display:none}
-.scoreHead{display:flex;align-items:center;gap:14px}
-.scoreHead span,.component span{display:block;font-size:13px;font-weight:600;color:#525968}
-.scoreHead strong{display:block;color:var(--red);font-size:29px;line-height:1.23;letter-spacing:-1px}
-#scoreEdit,#scoreReset{font-size:13px;border:1px solid var(--line);border-radius:9px;padding:8px 10px;white-space:nowrap}
-#components{display:grid;grid-template-columns:repeat(6,1fr)}
-.component{text-align:center;border-left:1px solid var(--line)}
-.component b{font-size:20px;letter-spacing:-.5px}
-.component:nth-child(3) b{color:#166856}
-.component.entered b{color:#385eaa}
-.component small{font:600 11px Arial;color:#727c8b;margin-left:5px}
-#boardHint{grid-column:1/-1;color:#667081;font-size:12px}
-#scorePreview{padding:13px 8px;color:#193d65;background:#eff5fa;border-radius:10px;font-weight:700;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
-#scoreFields .field{margin:8px 0;font-size:14px}
-#scoreFields input{padding:8px;width:52%;text-align:right}
-#scoreRange{font-size:13px;margin-top:14px}
-#scoreRange>div,.scoreButtons{display:flex;gap:12px;justify-content:space-between;margin-top:7px}
-#scoreRange .timing{display:flex;align-items:center;gap:7px;margin-top:12px}
-#scoreRange .timing input{width:17px;height:17px;accent-color:currentColor;margin:0}
-#timeInfo{display:block;margin-top:6px}
-#scoreRange input{padding:8px;margin-top:4px}
-#scoreForm p{font-size:13px;line-height:1.45}
-#scoreForm .scoreButtons{margin:13px 0}
-.scoreRows,.skipRow{font-size:13px;padding:10px 0;border-top:1px solid var(--line)}
-.scoreRows summary{cursor:pointer;font-weight:650}
-.scoreRows button,.skipRow{display:block;padding:9px 2px;text-align:left;white-space:pre-wrap;line-height:1.35}
-.skipRow{color:#7d5260}
-@media(max-width:860px){#board{grid-template-columns:1fr;padding:13px 15px;gap:10px}.scoreHead{justify-content:space-between}.scoreHead>div{display:flex;align-items:center;gap:12px}.scoreHead strong{font-size:24px}.component:first-child{border:none}}
-@media(max-width:560px){#components{grid-template-columns:repeat(3,1fr);row-gap:8px}.component:nth-child(4){border:none}.component b{font-size:17px}.component span{font-size:12px}.scoreHead>div{gap:7px}.scoreHead strong{font-size:22px}#scoreEdit{padding:7px}#scorePreview{font-size:12px}}
-
 .paired{border:1px solid var(--line);border-radius:13px;margin:5px 0;overflow:hidden}
 .paired .event{margin:0;border-radius:0;padding-block:10px}
 .paired .event+.event{border-top:1px solid var(--line)}
@@ -185,9 +154,6 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #tabs button{letter-spacing:-.45px;white-space:nowrap}
 @media(max-width:440px){#tabs{margin-inline:10px}#tabs button{font-size:13px;padding-inline:2px}}
 
-#scoreGap,#difference{grid-column:1/-1;color:#204974;font-size:13px;font-weight:600}
-#actualField{margin:12px 0 6px;font-size:14px;border-top:1px solid var(--line);padding-top:10px}
-#actualField input{width:52%;padding:8px;text-align:right}
 #ending{margin:10px 0 0;padding:11px 14px;background:#f3f6fb;border-radius:12px;font-size:13px;color:#294263}
 #ending summary{cursor:pointer;font-weight:650}
 #endTime{margin-left:6px;font-weight:500;font-variant-numeric:tabular-nums}
@@ -196,15 +162,74 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #endChoices button{padding:8px 10px;border:1px solid #d9e2f1;border-radius:9px;background:white;font-size:12px}
 #endChoices button:first-child{color:#b42442;font-weight:650}
 
-#seriesBox{margin:12px 0;color:#505b70;font-size:14px}
-#seriesBox summary{font-weight:600;cursor:pointer}
-#seriesBox input{width:58%;padding:8px}
-#seriesBox small{display:block;margin-top:6px;line-height:1.5}
-#historyScore{color:#245b85}
-
-#judgeBox{font-size:14px;color:#505b70;margin:12px 0}
-#judgeBox summary{cursor:pointer;font-weight:600}
-#judgeFields .field{display:grid;grid-template-columns:1fr minmax(68px,30%) minmax(57px,auto);align-items:center;gap:6px;font-size:13px;margin:9px 0}
-#judgeFields input{width:100%;padding:7px;text-align:right}
-.refGap{font-size:13px;text-align:right;color:#214c7a;font-variant-numeric:tabular-nums}
-#toggleRange{font-size:12px;color:#215c77;margin-left:8px}
+/* The competition board keeps Body and App together next to D, A, E and P. */
+#board{margin-bottom:18px;background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden;font-variant-numeric:tabular-nums}
+#components{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,1fr);margin:14px 0}
+.component{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px clamp(16px,3vw,34px)}
+.panel-body,.panel-app{grid-column:1}
+.panel-body{grid-row:1/3}
+.panel-app{grid-row:3/5}
+.component:nth-child(n+3){grid-column:2;border-left:1px solid var(--line)}
+.component span{display:flex;align-items:center;gap:9px;font:700 16px/1.35 Arial,sans-serif;color:#057766;letter-spacing:-.02em}
+.component small{font:500 13px/1.4 Pretendard,-apple-system,BlinkMacSystemFont,"Noto Sans CJK KR",sans-serif;color:#656b79;letter-spacing:-.035em}
+.component b,.scoreTotal strong{font:700 20px/1.22 Arial,sans-serif;color:#193f69;letter-spacing:-.025em}
+.panel-body b,.panel-app b{font-size:23px}
+.panel-p b,.panel-p span,.scoreTotal b,.scoreTotal strong{color:#db244a}
+.scoreHead,.scoreTotal{display:flex;align-items:center}
+.scoreHead{justify-content:space-between;border-top:1px solid var(--line);padding:10px clamp(16px,3vw,34px);background:#fffbfc}
+.scoreTotal{gap:10px}
+.scoreTotal b{order:-1;font:800 17px/1.1 Arial,sans-serif;letter-spacing:.02em}
+.scoreTotal strong{font-size:29px;margin-left:5px}
+#totalTxt{font-weight:550;color:#625e67;font-size:13px}
+#scoreEdit{min-height:32px;padding:6px 10px;background:white;font-size:13px;border:1px solid #e5dfe3;border-radius:9px;white-space:nowrap}
+#boardHint{display:block;padding:0 clamp(16px,3vw,34px) 10px;background:#fffbfc;font-size:12px;color:#656372}
+#scoreSheet{width:min(485px,94vw);font-variant-numeric:tabular-nums}
+#scorePreview{padding:13px 6px;color:#193d65;background:#eff5fa;border-radius:10px;font-weight:700;text-align:center;font-size:14px}
+#scoreEvidence{margin:12px 0}
+.scoreRows{font-size:14px;border-bottom:1px solid var(--line)}
+.scoreRowTitle,.scoreScene{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:12px 0;text-align:left}
+.scoreRowTitle>span{font-weight:650}
+.scoreRowTitle small{color:#606879;font-size:12px;font-weight:400}
+.scoreRowTitle>b{font-size:16px;letter-spacing:-.02em;text-align:right;min-width:60px;color:#193f69}
+#scoreEvidence summary,#scoreRange summary{cursor:pointer;font-weight:650}
+summary.scoreRowTitle>span:after{content:"";display:inline-block;width:5px;height:5px;border-right:1.5px solid var(--soft);border-bottom:1.5px solid var(--soft);transform:rotate(45deg);vertical-align:4px;margin-left:8px}
+details[open]>summary.scoreRowTitle>span:after{transform:rotate(225deg);vertical-align:1px}
+.scoreScene{width:100%;grid-template-columns:auto 1fr auto;font-size:13px;color:#2a4f72;padding:10px 4px}
+.scoreScene time{color:#626877;font-weight:500}
+.scoreScene:hover{background:#f7f8fa}
+.extraRows summary{padding:11px 0}
+#scoreRange{font-size:13px;color:#4b5868;margin-top:14px}
+#scoreRange .rangeFields,.scoreButtons{display:flex;gap:12px;justify-content:space-between;margin-top:12px}
+.rangeFields label{min-width:0;flex:1}
+#scoreRange .timing{display:flex;align-items:center;gap:7px;margin-top:12px}
+#scoreRange .timing input{width:17px;height:17px;accent-color:currentColor;margin:0}
+#timeInfo{display:block;margin-top:6px}
+#scoreRange input{padding:8px;margin-top:4px}
+#toggleRange{color:#215c77}
+@media(max-width:620px){
+ #board{margin-bottom:12px}
+ #components{margin:9px 0}
+ .component{padding:2px 13px}
+ .component span{font-size:14px;gap:6px}
+ .component small{font-size:11px}
+ .panel-body span,.panel-app span{flex-direction:column;align-items:flex-start;font-size:15px;gap:0}
+ .component b{font-size:17px}
+ .panel-body b,.panel-app b{font-size:19px}
+ .scoreHead{padding:8px 13px}
+ .scoreTotal{gap:7px}
+ .scoreTotal b{font-size:15px}
+ .scoreTotal strong{font-size:24px;margin-left:1px}
+ #scoreEdit,#totalTxt{font-size:12px}
+ #boardHint{font-size:11px;padding:0 13px 8px}
+ #scorePreview{font-size:12px}
+ .scoreRowTitle{grid-template-columns:1fr auto;gap:3px 6px;padding:8px 0}
+ .scoreRowTitle small{grid-column:1}
+ .scoreRowTitle b{grid-column:2;grid-row:1/3}
+}
+@media(max-width:360px){
+ .component{padding-inline:10px;gap:3px}
+ .component span{gap:4px}
+ .panel-body b,.panel-app b{font-size:17px}
+ .scoreTotal{gap:5px}
+ #scoreEdit{padding:5px 8px}
+}
