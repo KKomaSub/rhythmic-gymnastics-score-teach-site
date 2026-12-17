@@ -11,9 +11,9 @@ self.onmessage=async({data:file})=>{
   ff.FS.mkdir('/media')
   if(ff.FS.filesystems.WORKERFS)ff.FS.mount(ff.FS.filesystems.WORKERFS,{blobs:[{name:'source',data:file}]},'/media')
   else ff.FS.writeFile('/media/source',new Uint8Array(await file.arrayBuffer()))
-  const run=audio=>ff.exec('-i','/media/source','-map','0:v:0',
-   '-vf','fps=24,scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2',
-   '-c:v','libvpx','-deadline','realtime','-cpu-used','8','-b:v','1050k',
+  const run=audio=>ff.exec('-y','-i','/media/source','-map','0:v:0',
+   '-vf',"fps=30,scale='min(1440,iw)':'min(1440,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p",
+   '-c:v','libvpx','-deadline','realtime','-cpu-used','8','-b:v','3800k',
    ...audio,'/view.webm')
   run(['-map','0:a:0?','-c:a','libvorbis','-b:a','80k'])
   if(ff.ret){

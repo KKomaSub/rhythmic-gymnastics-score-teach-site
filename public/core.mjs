@@ -6,6 +6,23 @@ export const rules={
  legLow:['회전','회전 중 다리 수평 편차',-1,'수평 포에테에서 뻗은 다리가 수평에서 10° 이내로 벗어났습니다.',97],
  legLower:['회전','회전 중 다리 수평 편차',-3,'수평 포에테에서 뻗은 다리가 수평에서 11~20° 벗어났습니다.',97],
  fouettePair:['회전','포에테 피벗 2회',3,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
+ daThrow:['수구','높은 던지기 난도',2,'수구를 서 있는 키의 두 배보다 높게 던지고 해당 수구의 기준 두 가지를 충족합니다.',65],
+ daCatch:['수구','높은 던지기 후 받기 난도',3,'높게 던진 수구를 받는 동안 유효한 기준 두 가지를 확인하세요.',65],
+ daSmall:['수구','작은 던지기와 받기 난도',2,'작은 던지기와 받기에 적용되는 기준 두 가지를 확인하세요.',65],
+ daTransfer:['수구','손을 쓰지 않는 전달 난도',2,'손을 쓰지 않고 다른 신체 부위로 수구를 전달하며 별도 기준을 충족합니다.',65],
+ daPush:['수구','신체로 수구 튕기기 난도',2,'손과 팔을 제외한 신체 부위로 밀거나 튕기고 추가 기준 두 가지를 확인하세요.',65],
+ daSpinThrow:['수구','후프 축 회전 던지기 난도',3,'높이 던진 후프가 비행 중 축 회전을 하며 기준 두 가지가 확인됩니다.',65],
+ daOrbit:['수구','신체 주위 후프 회전 난도',2,'손과 곧게 편 팔을 제외한 부위 주위로 한 바퀴 이상 돌리며 기준 두 가지를 충족합니다.',65],
+ daFloorSpin:['수구','후프 바닥 축 회전 난도',2,'후프가 바닥에서 한 바퀴 이상 축 회전하며 기준 두 가지를 충족합니다.',65],
+ daSlide:['수구','후프 또는 곤봉 미끄러뜨리기 난도',2,'두 개 이상의 큰 신체 부위를 따라 미끄러뜨리며 기준 두 가지를 충족합니다.',65],
+ daBounce:['수구','볼 바운드 난도',2,'바닥에서 무릎 이상으로 한 번 또는 작게 연속 세 번 이상 튕기며 두 기준을 충족합니다.',66],
+ daBallRebound:['수구','볼 바닥 반동 후 회수 난도',3,'높은 던지기 후 바닥에서 튀어 오른 볼을 손이나 팔 없이 바로 회수하며 두 기준을 충족합니다.',66],
+ daTwinThrow:['수구','두 곤봉 높은 던지기 난도',3,'결합하지 않은 두 곤봉을 높이 던지고 두 기준을 확인하세요.',67],
+ daTwinSmall:['수구','두 곤봉 작은 던지기 난도',3,'결합하지 않은 두 곤봉의 작은 던지기와 받기에서 두 기준을 확인하세요.',67],
+ daSpiral:['수구','리본 나선 난도',3,'리본의 연속 나선과 유효한 기준 두 가지를 확인하세요.',68],
+ daSnake:['수구','리본 물결 난도',3,'리본의 물결 모양과 유효한 기준 두 가지를 확인하세요.',68],
+ daAirBoomerang:['수구','리본 공중 부메랑 난도',4,'리본을 공중으로 보낸 뒤 당겨 회수하는 과정과 두 기준을 확인하세요.',68],
+ daFloorBoomerang:['수구','리본 바닥 부메랑 난도',3,'리본을 바닥으로 보내거나 바닥을 따라 당겨 회수하며 두 기준을 충족합니다.',68],
  daFloorRoll:['수구','후프 바닥 구르기 난도',2,'후프를 바닥에 굴리면서 인정되는 별도의 기준 두 가지를 수행합니다.',64],
  daHoop:['수구','후프 통과 난도',2,'신체의 큰 두 부분 이상이 후프를 통과하고 유효한 기준 두 가지를 충족해야 합니다.',64],
  daClub:['수구','곤봉 작은 원 난도',2,'두 곤봉으로 작은 원을 그리면서 유효한 기준 두 가지를 충족해야 합니다.',67],
@@ -13,6 +30,17 @@ export const rules={
  daRoll:['수구','수구 큰 구르기 난도',3,'신체의 큰 두 부분 이상을 따라 수구를 굴리고 유효한 기준 두 가지를 충족해야 합니다.',64],
  daBall:['수구','볼 한 손 받기 난도',3,'높이 던진 볼을 한 손으로 받고 유효한 기준 두 가지를 충족해야 합니다.',66],
  daRibbon:['수구','리본 에샤페 난도',2,'스틱을 놓아 회전시킨 뒤 다시 잡고 유효한 기준 두 가지를 충족해야 합니다.',68],
+ characterMost:['예술','동작의 개성이 대부분에서만 드러남',-3,'주제와 개성, 신체 부위와 동작의 다양성이 연기 대부분에서 확인됩니다.',114],
+ characterSome:['예술','동작의 개성이 일부에만 드러남',-6,'음악과 세부 표현이 어우러지고 적어도 네 구간에 개성이 보입니다.',114],
+ characterFew:['예술','동작의 개성 부족',-10,'개성이 드러나는 구간이 네 곳 미만입니다.',114],
+ bodySome:['예술','신체 표현이 일부에만 드러남',-3,'신체 전체로 표현한 구간이 두 곳 이상이고 표현이 없는 순간은 네 번 미만입니다.',114],
+ bodyFew:['예술','신체 표현 부족',-6,'충분한 전신 표현이 두 구간 미만이거나 표현이 없는 순간이 네 번 이상입니다.',114],
+ faceFew:['예술','표정 표현 부족',-3,'표정 표현이 두 구간 미만이거나 무표정 또는 집중한 표정이 네 번 이상입니다.',114],
+ dynamicMissing:['예술','강약 변화와 효과 부족',-3,'필요한 강약 변화 또는 효과 두 개 중 한 개가 부족합니다.',114],
+ floorUse:['예술','경기장 활용 부족',-3,'연기 전체에서 경기장 공간을 충분히 활용하지 못했습니다.',115],
+ continuity:['예술','연기 흐름 중단',-6,'큰 기술 실수로 연기 흐름이 4초 이상 끊겼습니다.',115],
+ introLong:['예술','음악 전주 초과',-3,'동작 전 음악 전주가 4초 이상입니다.',115],
+ musicNorm:['예술','음악 규정 위반',-3,'사용한 음악이 경기 음악 규정을 충족하지 않습니다.',115],
  rhythm:['예술','음악과 동작 불일치',-1,'동작이 음악의 강세나 구절, 템포에서 분리되었습니다.',111],
  connection:['예술','동작 연결 단절',-1,'두 동작 사이에 동작의 흐름을 끊는 불필요한 준비나 정지가 있습니다.',111],
  danceMissing:['예술','댄스 스텝 조합 부족',-3,'연기 전체에서 필요한 댄스 스텝 조합이 한 번 부족합니다.',109],
@@ -20,6 +48,10 @@ export const rules={
  timeFault:['벌점','시간 초과 또는 미달 1초',-.5,'연기 시간이 75~90초에서 벗어난 온전한 1초마다 적용합니다.',7],
  frontFree:['밸런스','프런트 밸런스 무보조',6,'앞으로 올린 다리를 잡지 않고 스플릿과 뒤로 기울인 수평 상체를 유지하며 수구 기술을 수행합니다.',88],
  frontHeld:['밸런스','프런트 밸런스 보조',4,'앞으로 올린 다리를 잡고 스플릿과 뒤로 기울인 수평 상체를 유지하며 수구 기술을 수행합니다.',88],
+ uprightFree:['밸런스','직립 스플릿 밸런스 무보조',5,'발꿈치를 들고 상체를 세운 채 다리를 앞이나 옆으로 180° 올립니다. 손으로 잡지 않고 자세와 수구 기술을 유지합니다.',89],
+ backHeld:['밸런스','백 스플릿 밸런스 보조',4,'상체를 앞으로 수평까지 기울이고 뒤로 올린 다리를 잡은 채 스플릿과 수구 기술을 유지합니다.',89],
+ backFree:['밸런스','백 스플릿 밸런스 무보조',6,'뒤로 올린 다리를 잡지 않고 스플릿을 유지합니다. 상체를 앞으로 수평 또는 그 아래로 숙이며 수구 기술을 수행합니다.',89],
+ ringFree:['밸런스','링 밸런스 무보조',6,'상체 수평과 스플릿을 유지하고 손으로 잡지 않은 뒷다리가 머리에 닿도록 구부린 채 수구 기술을 수행합니다.',89],
  balanceSmall:['밸런스','스플릿 각도 부족',-1,'균형을 잡은 동안 다리 벌림이 180°에서 10° 이내로 부족합니다.',121],
  balanceMedium:['밸런스','스플릿 각도 부족',-3,'균형을 잡은 동안 다리 벌림이 180°에서 11~20° 부족합니다.',121],
  torsoSmall:['밸런스','상체 수평 편차',-1,'수평이 필요한 자세에서 상체의 작은 편차가 보입니다.',121],
@@ -100,6 +132,8 @@ export function youtube(s){
 export const skillNames=['사이드 밸런스','누워엇자','파세 밸런스','파세 피벗','스플릿 립','아라베스크','아티튀드','팡셰','링 밸런스','프런트 밸런스','사이드 스케일','바닥 스플릿','카트휠','팡셰 피벗','스플릿 피벗','포에테 피벗','시저스 립','코사크 점프','링 점프','일루전','데벨로페','샤세']
 export const losses=['drop0','drop1','drop2','dropEnd','dropOut','dropSpare']
 export const observations={
+ jumpReview:['점프','도약 정점 확인',0,'도약 전후와 공중 자세를 확인하세요.'],
+ flightReview:['수구','던지기와 받기 확인',0,'수구의 비행과 받기 위치를 확인하세요.'],
  dropPath:['수구','수구 낙하 확인',0,'손에서 바닥 쪽으로 이동한 물체가 수구인지 확인하세요.'],
  dropLoose:['수구','후프 이탈 확인',0,'손에서 멀어진 후프가 바닥 쪽으로 내려왔습니다. 의도적인 굴리기인지 확인하세요.'],
  dropFinalReview:['수구','마지막 수구 확인',0,'마지막 동작에서 수구가 몸에서 벗어난 뒤 다시 잡았는지 확인하세요.'],
@@ -142,6 +176,8 @@ export const observations={
 }
 // Codes in the same row describe alternatives for one decision, not cumulative points.
 const alternatives=[
+ ['characterMost','characterSome','characterFew'],['bodySome','bodyFew'],
+ ['split','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound'],['daAirBoomerang','daFloorBoomerang'],
  ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
@@ -149,7 +185,7 @@ const alternatives=[
  ['sway','step','support','fall'],[...losses,'dropPath','dropReview','dropLoose','dropFinalReview'],['catch1','catch2','catch3'],['catchHelp','catchBody'],
  ['tail','drag'],['connection','flowReview'],
  ['daClub','daMill','circleReview'],['daHoop','passReview'],
- ['balance','sideHold','sideHelp','frontHeld','frontFree','sideReview','inclineReview','highSide'],
+ ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
  ['horizontal','levelReview','arabesque'],['passe','passeForm'],
  ['fouetteSpin','fouettePair'],['pencheSpin','pencheTurn'],
  ['splitSpin','splitPivotHeld','splitPivotFree','inclineTurn']
@@ -178,7 +214,7 @@ function conflicts(a,b){
   if(a.flight&&b.flight)return false
   if(overlap>=-.34&&['balance','horizontal','passe','brief','knee','torsoSmall','armReview','fouetteSpin','pencheSpin'].includes(key))return true
  }else if(bounded(a)&&b.t>=a.start&&b.t<=a.end||bounded(b)&&a.t>=b.start&&a.t<=b.end)return true
- const gap=key==='endMusic'?Infinity:key==='timeFault'?.25:key==='lineOut'||key==='rhythm'||key==='connection'?.42:
+ const gap=['endMusic','characterMost','bodySome','faceFew','floorUse','continuity','introLong','musicNorm'].includes(key)?Infinity:key==='timeFault'?.25:key==='lineOut'||key==='rhythm'||key==='connection'?.42:
   ['drop0','sway','tail','torsoSmall','balanceSmall','brief','balance','fouetteSpin','pencheSpin'].includes(key)?1.25:
   ['split','splitSmall','daHoop','daClub','knee','armReview','catch1','turn','splitSpin'].includes(key)?.96:.75
  return dt<gap
@@ -197,7 +233,7 @@ export function reconcile(list){
   else kept.push(e)
  }
  const rows=kept.sort(byTime).filter(e=>{
-  if(!['split','splitSmall','splitMedium','sideHold','sideHelp','frontHeld','frontFree','inclineReview'].includes(e.code))return true
+  if(!['split','splitSmall','splitMedium','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','inclineReview'].includes(e.code))return true
   const invalid=kept.find(a=>a.code===(e.code.startsWith('split')?'splitLarge':'torsoLarge')&&
    (Math.abs(e.t-a.t)<.38||bounded(a)&&bounded(e)&&Math.min(a.end,e.end)>Math.max(a.start,e.start)))
   if(invalid)duplicates.set(e,invalid)
@@ -295,8 +331,13 @@ export function features(p,ratio,t){
   const foot=ok(low,.3)&&q[low].y>hips.y+size*1.09&&Math.abs(q[low].x-hips.x)<.9*size
   const tip=ok(top,.3)&&q[top].y<hips.y-1.08*size
   const hands=[15,16].filter(i=>ok(i,.29)&&dist(q[i],shoulders)<size*2.35)
-  const gap=tip&&hands.length===2?Math.min(...hands.map(i=>dist(q[i],q[top])))/size:null
+  // A closed ring bends the free knee intentionally. In this shape the
+  // raised ankle is beside the head, not vertically above the knee.
+  const ring=[0,top,raisedKnee,raisedKnee-2].every(i=>ok(i,.45))&&
+   dist(q[0],q[top])<.53*size&&q[top].y>q[raisedKnee].y+.2*size&&angle(q[raisedKnee-2],q[raisedKnee],q[top])<110
+  const gap=(tip||ring)&&hands.length===2?Math.min(...hands.map(i=>dist(q[i],q[top])))/size:null
   out.line={upper:p[raisedKnee],base:foot?p[low]:null,tip,gap,dir:Math.sign(shoulders.x-hips.x)}
+  if(ring)out.line.ring=true
  }
  if(![27,28].every(i=>ok(i,.32)&&ok(i-4)&&dist(q[i],q[i-2])<size*1.75&&dist(q[i],q[i-2])>size*.2))return out
  // Separate floor work from standing tilts using ankle depth, torso angle and knee motion.
@@ -310,12 +351,15 @@ export function features(p,ratio,t){
  const flat=Math.abs(q[27].y-q[28].y)<size*.82
  const standing=tilt<43&&Math.abs(q[low].x-hips.x)<size*.6&&q[low].y>hips.y+size*1.16
  const held=standing&&l>=137
- const raised=held&&out.wide>153&&h>150&&q[high].y<shoulders.y&&arms.some(i=>dist(q[i],q[high])<size*.65)
+ const raised=held&&out.wide>153&&h>150&&q[high].y<shoulders.y
+ const supported=raised&&arms.some(i=>dist(q[i],q[high])<size*.65)
  const passe=held&&Math.abs(q[high-2].y-hips.y)<.31*size&&h<85&&dist(q[high],q[low-2])<size*.55
  const elevation=Math.atan2(hips.y-q[high].y,Math.abs(q[high].x-hips.x))*180/Math.PI
  const level=held&&tilt<29&&Math.abs(elevation)<17&&Math.abs(q[high-2].y-hips.y)<size*.39&&h>=151&&Math.abs(q[high].x-hips.x)>size*1.17
  const extension=angle(q[27],hips,q[28])
  const reliable=[23,24,25,26,27,28].every(i=>ok(i,.42))
+ const unassisted=raised&&tilt<24&&out.wide>=160&&extension>=155&&arms.length===2&&
+  arms.every(i=>ok(i,.45)&&dist(q[i],q[high])>size*.92&&dist(q[i],q[high-2])>size*.65)
  if(reliable){
   const back=(q[high-2].x-hips.x)*(shoulders.x-hips.x)<0&&Math.abs(q[high-2].x-hips.x)>size*.45
   const planted=q[low].y>hips.y+size*1.12&&Math.abs(q[low].x-hips.x)<size*.75&&l>=140
@@ -329,7 +373,7 @@ export function features(p,ratio,t){
   else if(held&&out.wide>131&&h>=140&&q[high].y<shoulders.y+.22*size&&Math.abs(facing)>.29)out.form='highSide'
   if(tilt>123&&out.wide>75&&Math.min(q[27].y,q[28].y)<hips.y-.65*size&&arms.some(i=>q[i].y>shoulders.y+.56*size))out.form='cartwheel'
  }
- return {...out,extension,weak,elevation,supportAngle:l,supportKnee:p[low-2],supportSide:low===27?'왼쪽':'오른쪽',leftBend:leg(27),rightBend:leg(28),feet:q[low].y,flat,bend:Math.min(l,h),knee:p[weak-2],leg:p[high-2],base:p[low],reliable,shape:reliable?(raised?'balance':passe?'passe':level?'horizontal':''):''}
+ return {...out,extension,weak,elevation,supportAngle:l,supportKnee:p[low-2],supportSide:low===27?'왼쪽':'오른쪽',leftBend:leg(27),rightBend:leg(28),feet:q[low].y,flat,bend:Math.min(l,h),knee:p[weak-2],leg:p[high-2],base:p[low],reliable,shape:reliable?(supported?'balance':unassisted?'uprightFree':passe?'passe':level?'horizontal':''):''}
 }
 const same=(a,b)=>a&&b&&Math.abs(a.size/b.size-1)<.43&&Math.abs(a.hips.x-b.hips.x)*(b.ratio||1)<b.size*2.35&&Math.abs(a.hips.y-b.hips.y)<b.size*1.6
 function turns(group){
@@ -447,7 +491,7 @@ export function detect(frames){
  let interval={}
  const add=(f,code,point,why,extra={})=>events.push({t:f.t,code,x:point.x,y:point.y,why,...interval,...extra})
  const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)]
- const label={balance:'다리 잡고 균형',passe:'파세 균형',horizontal:'수평 다리 균형'}
+ const label={balance:'다리 잡고 균형',uprightFree:'직립 스플릿 밸런스',passe:'파세 균형',horizontal:'수평 다리 균형'}
  function splitErrors(rows,mid,action){
   const clear=rows.filter(a=>a.reliable&&a.supportSide===mid.supportSide&&a.wide>=155&&a.extension>142)
   if(clear.length<4||clear.length<rows.length*.55||clear.at(-1).t-clear[0].t<.34)return
@@ -480,10 +524,11 @@ export function detect(frames){
     else add(mid,'axisReview',mid.base,'어깨 방향이 바뀌는 동안 지지발 위치도 움직였습니다.',{action:'파세 피벗'})
    }else if(!flips&&stable){
     if(certain&&(duration>=1||short&&duration>=.55&&hold.length>=5&&hold.every(a=>a.reliable))){
-     if(mid.shape==='balance')splitErrors(hold,mid,action)
+     if(mid.shape==='balance'||mid.shape==='uprightFree')splitErrors(hold,mid,action)
      add(mid,mid.shape,mid.leg,seconds+' 고정했습니다. '+(level?'옆이나 뒤로 든 자세인지, ':'')+'발꿈치와 수구 기술을 확인하세요.',{action,metric})
     }else if(level&&duration>=.32)add(mid,'levelReview',mid.leg,'다리와 수평선의 차이 약 '+Math.round(Math.abs(mid.elevation))+'°',{action,metric})
-    if(short&&certain)add(mid,'brief',mid.leg,'관찰된 고정 시간은 '+seconds+'입니다. 1초까지 '+(1-duration).toFixed(2)+'초 남았습니다.',{action,metric})
+    if(short&&certain&&(mid.shape!=='uprightFree'||duration>=.55&&hold.length>=5))
+     add(mid,'brief',mid.leg,'관찰된 고정 시간은 '+seconds+'입니다. 1초까지 '+(1-duration).toFixed(2)+'초 남았습니다.',{action,metric})
     if(duration>=.42&&bent.length>=3&&bent.length>=hold.length*.56){
      const f=bent[Math.floor(bent.length/2)],n=Math.round(median(bent.map(a=>a.supportAngle)))
      add(f,'supportKnee',f.supportKnee,f.supportSide+' 지지 무릎이 약 '+n+'°로 굽은 상태가 이어졌습니다.',{action,side:f.supportSide,metric:'지지 무릎 '+n+'° / 고정 '+seconds})
@@ -498,24 +543,42 @@ export function detect(frames){
  function checkLine(){
   if(line.length<4)return
   const duration=line.at(-1).t-line[0].t
-  if(duration<.36)return
+  const shortView=duration<.36
+  if(shortView&&(duration<.245||line.length<5||line.filter(a=>a.line.tip&&a.line.base&&a.wide>=160&&a.conf>=.43).length<4))return
   if(line.filter(a=>a.form==='penche').length>=line.length*.55)return
   const mid=line[Math.floor(line.length/2)],feet=line.filter(f=>f.line.base),total=line.length
   const peak=line.filter(f=>f.wide>=160)
   const shape=peak.length>=3?peak:line
   const width=median(shape.map(f=>f.wide)),tilt=median(shape.map(f=>f.tilt))
-  const tipCount=line.filter(f=>f.line.tip).length
+  const bent=line.filter(f=>f.line.ring)
+  const ring=bent.length>=3&&bent.length>=total*.55
+  const tipCount=line.filter(f=>ring?f.line.ring:f.line.tip).length
   const x=median(feet.map(f=>f.line.base.x)),y=median(feet.map(f=>f.line.base.y))
   const fixed=feet.filter(f=>Math.hypot((f.line.base.x-x)*f.ratio,f.line.base.y-y)<mid.size*.48).length
+  if(shortView){
+   const outside=f=>same(f,mid)&&(f.tilt<52||f.thighVisible&&f.wide<125)
+   const before=seq.findLast(a=>a.t<line[0].t&&outside(a)),after=seq.find(a=>a.t>line.at(-1).t&&outside(a))
+   if(!before||!after||after.t-before.t>=1||fixed<4||Math.abs(90-tilt)>24||
+      line.filter(a=>Math.abs(a.tilt-tilt)<8).length<total*.75)return
+   const span={start:line[0].t,end:line.at(-1).t,action:'수평 스플릿'}
+   const seconds=(after.t-before.t).toFixed(2)
+   add(mid,'inclineReview',mid.line.upper,'상체를 기울이고 다리를 벌렸습니다. 방향과 손의 보조를 확인하세요.',span)
+   add(mid,'brief',mid.shoulders,'자세에 들어가기 전부터 풀린 뒤까지 '+seconds+'초입니다.',{...span,metric:'고정 가능 시간 '+seconds+'초 미만'})
+   return
+  }
   const held=total>=5&&duration>=.54&&width>=160&&Math.abs(90-tilt)<=20&&fixed>=Math.max(3,total*.55)&&tipCount>=total*.45
   const free=line.filter(f=>f.line.gap!=null&&f.line.gap>.68).length
   const helped=line.filter(f=>f.line.gap!=null&&f.line.gap<.44).length
-  const code=held&&free>=Math.max(3,total*.45)&&!helped?'sideHold':held&&helped>=Math.max(3,total*.5)?'sideHelp':'sideReview'
+  const ringSupported=bent.filter(a=>a.line.gap>.68&&a.reliable&&a.line.base&&a.wide>=160&&a.supportAngle>=150)
+  const code=ring?held&&!helped&&ringSupported.length>=Math.max(4,total*.65)?'ringFree':'inclineReview':
+   held&&free>=Math.max(3,total*.45)&&!helped?'sideHold':held&&helped>=Math.max(3,total*.5)?'sideHelp':'sideReview'
   const metric='다리 '+Math.round(width)+'° / 수평 편차 '+Math.round(Math.abs(90-tilt))+'° / 관찰 '+duration.toFixed(2)+'초'
   interval={start:line[0].t,end:line.at(-1).t}
-  const extra={action:'상체 수평 스플릿',metric}
-  add(mid,code,mid.line.upper,code==='sideReview'?'상체를 기울인 스플릿입니다. 지지발과 손 위치를 확인하세요.':(code==='sideHelp'?'손이 발목에 가깝습니다. ':'손과 발목이 떨어져 있습니다. ')+'옆으로 든 다리와 발꿈치, 수구 기술을 확인하세요.',extra)
-  if(held)splitErrors(shape,mid,extra.action)
+  const extra={action:ring?'링 밸런스':'상체 수평 스플릿',metric}
+  const at=ring?bent[Math.floor(bent.length/2)]:mid
+  add(at,code,at.line.upper,ring?'뒷다리가 굽고 발목이 머리에 가깝습니다. 머리 접촉과 손 보조, 수구 기술을 확인하세요.':
+   code==='sideReview'?'상체를 기울인 스플릿입니다. 지지발과 손 위치를 확인하세요.':(code==='sideHelp'?'손이 발목에 가깝습니다. ':'손과 발목이 떨어져 있습니다. ')+'옆으로 든 다리와 발꿈치, 수구 기술을 확인하세요.',extra)
+  if(held&&!ring)splitErrors(shape,mid,extra.action)
   const dev=Math.round(Math.abs(90-tilt))
   const large=dev>20&&dev<=30&&fixed>=total*.7&&tipCount>=3&&peak.length>=5&&
     peak.filter(f=>Math.abs(f.tilt-90)>20).length>=Math.ceil(peak.length*.6)
@@ -552,11 +615,13 @@ export function detect(frames){
   const near=seq.slice(Math.max(0,i-18),i+19).filter(a=>Math.abs(a.t-f.t)<.82&&same(a,f))
   const ground=a=>!a.form?.startsWith('floor')&&a.feet-a.hips.y>.86*a.size&&a.feet>f.feet+f.size*.52&&a.hips.y>f.hips.y+.09*f.size
   const spread=a=>Math.min(a.wide,a.extension+12)
-  const aloft=(a,depth=.68)=>!a.anchor&&a.feet<a.hips.y+depth*a.size&&a.tilt<35&&a.bend>=150&&
+  const aloft=(a,depth=.82)=>!a.anchor&&a.feet<a.hips.y+depth*a.size&&a.tilt<35&&a.bend>=150&&
    a.extension>=148&&a.wide>=150&&Math.abs(a.wide-a.extension)<13
   const tilted=aloft(f)&&f.reliable&&f.thighVisible
   const jump=(f.flat||tilted)&&f.reliable!==false&&near.some(a=>a.t<f.t&&ground(a))&&near.some(a=>a.t>f.t&&ground(a))&&!(f.tilt>65)
-  const flight=near.filter(a=>(a.flat||aloft(a))&&a.reliable!==false&&a.bend>=125&&Math.abs(a.t-f.t)<.29&&!(a.tilt>65))
+  // A neighbouring view just before landing may show the foot lower.
+  // This can corroborate a clear apex but cannot establish flight by itself.
+  const flight=near.filter(a=>(a.flat||aloft(a)||tilted&&Math.abs(f.t-a.t)<.08&&aloft(a,1.24)&&a.wide>=156&&a.conf>.48)&&a.reliable!==false&&a.bend>=125&&Math.abs(a.t-f.t)<.29&&!(a.tilt>65))
   if(jump&&f.wide>=145&&f.bend>=125&&!flight.some(a=>spread(a)>spread(f))){
    const launch=near.findLast(a=>a.t<f.t&&ground(a)),land=near.find(a=>a.t>f.t&&ground(a))
    interval={start:launch.t,end:land.t,flight:true}
@@ -632,6 +697,20 @@ export function detect(frames){
     offer(f.form,f.form==='floorSplit'?f.hips:f.leg,8+span,observations[f.form][3])
    }
   }
+  // At a cartwheel's apex one ankle often disappears behind the trunk.
+  // Require the shoulders to pass across the hips, repeated wrist support,
+  // and an independently visible split before naming the inversion.
+  if(f.tilt>=134&&f.wide>=125&&f.reach<-.55&&f.wrist&&f.conf>=.38){
+   const zone=near.filter(a=>a.shoulders&&a.conf>=.31)
+   const entry=zone.findLast(a=>a.t<f.t&&a.tilt<110),exit=zone.find(a=>a.t>f.t&&a.tilt<110)
+   if(entry&&exit&&(entry.shoulders.x-entry.hips.x)*(exit.shoulders.x-exit.hips.x)<0){
+    const span=zone.filter(a=>a.t>=entry.t&&a.t<=exit.t)
+    const support=span.filter(a=>a.tilt>=127&&a.wrist&&a.reach<-.55)
+    if(support.length>=3&&support.at(-1).t-support[0].t>=.17&&support.some(a=>a.tilt>=154)&&
+       span.every((a,i)=>!i||a.t-span[i-1].t<=.27))
+     offer('cartwheel',f.hips,10+f.wide/180,'손목이 아래에 있는 동안 골반 위로 다리가 넘어갑니다. 손 지지 순서를 확인하세요.')
+   }
+  }
   if(f.tilt>123&&peers.some(a=>a.tilt>100))offer('inverted',f.hips,6+f.tilt/180,'골반이 어깨보다 높아졌습니다.')
   else if(jump&&f.wide>60&&f.bend>105&&peers.some(a=>a.wide>45))offer('air',f.hips,5+f.wide/180,'두 발이 올라갔다가 내려왔습니다. 다리 각도 약 '+Math.round(f.wide)+'°')
   else if(f.wide>94&&peers.some(a=>a.wide>64))offer('spread',f.leg,4+f.wide/100,'허벅지 사이 각도 약 '+Math.round(f.wide)+'°')
@@ -649,7 +728,15 @@ export function detect(frames){
   const start=folded[0].t,end=folded.at(-1).t
   if(end-start<.21||turns(folded)||events.some(e=>e.t>=start-.22&&e.t<=end+.22&&['turn','passe','axisReview'].includes(e.code)))return
   const seen=folded.filter(a=>a.bend<82&&a.extension<29&&a.supportAngle>=138&&a.leg)
-  if(seen.length<3||seen.at(-1).t-seen[0].t<.21||!seen.every(a=>a.supportSide===seen[0].supportSide))return
+  if(seen.length<3||seen.at(-1).t-seen[0].t<.21||!seen.every(a=>a.supportSide===seen[0].supportSide)){
+   const weak=folded.filter(a=>a.bend<82&&a.extension<38&&a.supportAngle>=135&&a.leg)
+   if(seen.length&&weak.length>=2&&weak.at(-1).t-weak[0].t>=.45&&folded.length>=6&&
+     weak.every(a=>a.supportSide===weak[0].supportSide)&&folded.every(a=>a.conf>=.32&&a.tilt<18)){
+    const at=folded[Math.floor(folded.length/2)]
+    if(at.leg)add(at,'passeForm',at.leg,'든 무릎과 지지발은 이어지지만 중간에 발목이 가려졌습니다.',{start,end,action:'파세 균형'})
+   }
+   return
+  }
   const mid=seen[Math.floor(seen.length/2)]
   const offsets=folded.map(a=>(a.anchor.x-a.hips.x)*a.ratio/a.size)
   if(Math.max(...offsets)-Math.min(...offsets)>.86)return
@@ -677,7 +764,7 @@ export function detect(frames){
   if(events.some(e=>within(e)&&['turn','split','passe'].includes(e.code)))continue
   for(let j=events.length-1;j>=0;j--){
    if(within(events[j])&&(['balanceSmall','balanceMedium'].includes(events[j].code)||['supportKnee','knee'].includes(events[j].code)&&events[j].action!=='스플릿 도약')){events.splice(j,1);continue}
-   if(within(events[j])&&['sideHold','sideHelp','sideReview','torsoSmall','torsoMedium','torsoLarge','brief','horizontal','levelReview','balance'].includes(events[j].code))events.splice(j,1)
+   if(within(events[j])&&['sideHold','sideHelp','ringFree','sideReview','inclineReview','torsoSmall','torsoMedium','torsoLarge','brief','horizontal','levelReview','balance','uprightFree'].includes(events[j].code))events.splice(j,1)
   }
   events.push(spin)
   if(spin.code==='fouettePair'){
@@ -761,6 +848,32 @@ export function detect(frames){
      Math.hypot((high[0].line.base.x-high.at(-1).line.base.x)*f.ratio,high[0].line.base.y-high.at(-1).line.base.y)<f.size*.4)
    add(peak,'brief',peak.shoulders,'자세 진입 전부터 해제 후까지 '+(after.t-before.t).toFixed(2)+'초입니다. 고정 시간을 확인하세요.',{action:'수평 스플릿',metric})
   interval={}
+ }
+ // A leg in line with the face may be visible only at the entry or exit.
+ // Connect a real split to nearby knee and supporting-foot measurements.
+ // They identify a review scene only, never the value or the hold duration.
+ for(const [i,f] of seq.entries()){
+  if(!f.line?.tip||f.wide<158||f.tilt<60||f.tilt>103||!(f.conf>=.34)||!f.shoulders||
+     events.some(e=>Math.abs(e.t-f.t)<1.1||f.t>=e.start-.25&&f.t<=e.end+.25))continue
+  const zone=seq.slice(Math.max(0,i-32),i+33).filter(a=>a.shoulders&&Math.abs(a.t-f.t)<.83&&
+   Math.abs(a.tilt-f.tilt)<17&&a.tilt>=58&&Math.sign(a.shoulders.x-a.hips.x)===f.line.dir&&same(a,f)&&
+   Math.hypot((a.hips.x-f.hips.x)*f.ratio,a.hips.y-f.hips.y)<f.size*.68)
+  const adjacent=(a,b)=>a.t-b.t<=.25&&!(a.thighVisible&&a.wide<110)&&!(b.thighVisible&&b.wide<110)
+  let lo=zone.indexOf(f),hi=lo
+  if(lo<0)continue
+  while(lo>0&&adjacent(zone[lo],zone[lo-1]))lo--
+  while(hi+1<zone.length&&adjacent(zone[hi+1],zone[hi]))hi++
+  const rows=zone.slice(lo,hi+1),start=rows[0].t,end=rows.at(-1).t
+  if(rows.length<5||end-start<.42)continue
+  const high=rows.filter(a=>a.height>=.62&&a.leg&&a.conf>=.29)
+  const legs=rows.filter(a=>a.wide>=148&&a.anchor&&a.extension>=150)
+  const fixed=rows.filter(a=>a.anchor&&f.anchor&&Math.hypot((a.anchor.x-f.anchor.x)*f.ratio,a.anchor.y-f.anchor.y)<.45*f.size)
+  const continuous=high.length>=4&&high.at(-1).t-high[0].t>=.3&&high.some(a=>a.anchor)
+  const supported=legs.length>=2&&legs.at(-1).t-legs[0].t>=.14&&fixed.length>=4&&fixed.at(-1).t-fixed[0].t>=.35
+  if(!continuous&&!supported)continue
+  const metric='다리 '+Math.round(f.wide)+'° / 상체 관찰 '+(end-start).toFixed(2)+'초'
+  add(f,'inclineReview',f.line.upper,continuous?'높이 든 무릎이 이어지지만 발목이 가려집니다. 다리 방향과 링 자세, 손 보조를 확인하세요.':
+   '지지발이 고정된 상태에서 다리 벌림이 보입니다. 손 보조와 스플릿 유지 시간을 확인하세요.',{start,end,metric})
  }
  for(const c of candidates.sort((a,b)=>b.weight-a.weight)){
   if(!events.some(a=>a.start!=null&&c.t>=a.start-.28&&c.t<=a.end+.28||Math.abs(a.t-c.t)<(a.code===c.code?2.3:1.05)))events.push(c)

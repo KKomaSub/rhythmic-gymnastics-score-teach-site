@@ -8,7 +8,7 @@ function pixels(gray,w,h){
 function ridge(a,b,c){
  return (a-b)*(c-b)>0?Math.min(Math.abs(a-b),Math.abs(c-b)):0
 }
-export function hoop(gray,w,h,size,hands){
+export function hoop(gray,w,h,size,hands,blocked){
  if(size<7||size>85)return
  const edges=[]
  for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){
@@ -29,52 +29,97 @@ export function hoop(gray,w,h,size,hands){
     if(x>=r-1&&x<w-r+1&&y>=r-1&&y<h-r+1)cells[Math.floor(y/3)*cols+Math.floor(x/3)]++
    }
   }
-  let max=Math.max(6,r*.29),winner=-1
-  for(let i=0;i<cells.length;i++)if(cells[i]>max){winner=i;max=cells[i]}
-  if(winner<0)continue
-  const x=3*(winner%cols)+1,y=3*Math.floor(winner/cols)+1
-  if(!hands.some(p=>distance({x,y},p)<r+size*1.65))continue
-  let count=0,sections=[0,0,0,0],contrast=0
-  for(let i=0;i<48;i++){
-   const [dx,dy]=directions[i],width=Math.max(2,r*.11)
-   let value=0
-   for(let dr=-2;dr<=2;dr++){
-    const u=x+dx*(r+dr),v=y+dy*(r+dr)
-    const response=ridge(at(u-dx*width,v-dy*width),at(u,v),at(u+dx*width,v+dy*width))
-    if(response>value)value=response
-   }
-   if(value>=14){count++;sections[Math.floor(i/12)]++;contrast+=Math.min(60,value)}
+  // Search several local centres. A sign, face or other ring in the
+  // stands can win the global vote before the athlete's hoop is tested.
+  const peaks=[]
+  for(let i=0;i<cells.length;i++){
+   const max=cells[i]
+   if(max<=Math.max(6,r*.29)||peaks.length>=3&&max<=peaks.at(-1).max)continue
+   if(max<cells[i-1]||max<cells[i+1]||max<cells[i-cols]||max<cells[i+cols])continue
+   const x=3*(i%cols)+1,y=3*Math.floor(i/cols)+1
+   if(!hands.some(p=>(x-p.x)**2+(y-p.y)**2<(r+size*1.65)**2)||blocked?.({x,y},r))continue
+   peaks.push({x,y,max})
+   peaks.sort((a,b)=>b.max-a.max)
+   if(peaks.length>3)peaks.pop()
   }
-  if(count<28||Math.min(...sections)<4)continue
-  const score=count+contrast/160+Math.min(12,max/r*4)
-  if(!best||score>best.score)best={x,y,r,score,count}
+  for(const {x,y,max} of peaks){
+   let count=0,sections=[0,0,0,0],contrast=0
+   for(let i=0;i<48;i++){
+    const [dx,dy]=directions[i],width=Math.max(2,r*.11)
+    let value=0
+    for(let dr=-2;dr<=2;dr++){
+     const u=x+dx*(r+dr),v=y+dy*(r+dr)
+     const response=ridge(at(u-dx*width,v-dy*width),at(u,v),at(u+dx*width,v+dy*width))
+     if(response>value)value=response
+    }
+    if(value>=14){count++;sections[Math.floor(i/12)]++;contrast+=Math.min(60,value)}
+    if(i%12===11&&sections[Math.floor(i/12)]<4)break
+   }
+   if(count<28||Math.min(...sections)<4)continue
+   // Reject crowds and advertising text with equally strong "rims"
+   // at neighbouring radii instead of tracing them as a moving hoop.
+   let noise=0
+   for(let i=0;i<48;i+=2){
+    const [dx,dy]=directions[i],width=Math.max(2,r*.11)
+    for(const off of [-1,1]){
+     let peak=0
+     for(let dr=-2;dr<=2;dr++){
+      const rad=r+off*Math.max(6,.25*r)+dr,u=x+dx*rad,v=y+dy*rad
+      const response=ridge(at(u-dx*width,v-dy*width),at(u,v),at(u+dx*width,v+dy*width))
+      if(response>peak)peak=response
+     }
+     if(peak>=14)noise++
+    }
+   }
+   if(count-noise<13||noise>count*.53)continue
+   const score=count+contrast/160+Math.min(12,max/r*4)-noise*.22
+   if(!best||score>best.score)best={x,y,r,score,count}
+  }
  }
  return best
 }
-export function club(gray,w,h,size,hands){
- if(size<13)return
- const at=pixels(gray,w,h)
- let best
+// A shaft may be only one pixel wide. Use finer angular samples than
+// the rim test and track each wrist independently, including a weaker club.
+const shaftAngles=Array.from({length:96},(_,i)=>[Math.cos(i*Math.PI/48),Math.sin(i*Math.PI/48)])
+export function clubPair(gray,w,h,size,hands){
+ if(size<13)return []
+ const at=pixels(gray,w,h),shafts=[]
+ const width=Math.max(2.5,.073*size)
  for(const hand of hands){
   if(!hand.elbow)continue
-  const ux=hand.elbow.x-hand.x,uy=hand.elbow.y-hand.y
-  for(const [dx,dy] of directions){
-   if(ux*dx+uy*dy>Math.hypot(ux,uy)*.48)continue
+  const ux=hand.elbow.x-hand.x,uy=hand.elbow.y-hand.y,elbow=Math.hypot(ux,uy)
+  if(elbow<size*.12)continue
+  let best
+  for(const [dx,dy] of shaftAngles){
+   if(ux*dx+uy*dy>elbow*.48)continue
    for(const shift of [0,-1.5,1.5,-3,3]){
-    const width=Math.max(2.5,.073*size)
     let count=0,score=0,sign=0
-    for(let i=0;i<14;i++){
-     const d=size*(.16+.046*i),x=hand.x+d*dx-dy*shift,y=hand.y+d*dy+dx*shift
+    const ridgeAt=d=>{
+     const x=hand.x+d*size*dx-dy*shift,y=hand.y+d*size*dy+dx*shift
      const l=at(x-width*dy,y+width*dx),r=at(x+width*dy,y-width*dx),v=at(x,y)
-     const amount=ridge(l,v,r)
-     if(amount>14){count++;score+=Math.min(amount,80);sign+=Math.sign(v-l)}
+     return Math.sign(v-l)*ridge(l,v,r)||0
     }
-    if(count<9||Math.abs(sign)<8||score<345)continue
-    if(!best||score>best.score)best={x:hand.x+size*.6*dx,y:hand.y+size*.6*dy,dx,dy,score,hand:hand.index}
+    for(let i=0;i<14;i++){
+     const v=ridgeAt(.16+.046*i),amount=Math.abs(v)
+     if(amount>11){count++;score+=Math.min(amount,80);sign+=Math.sign(v)}
+    }
+    if(count<9||Math.abs(sign)<8||score<265||score<345&&(count<10||Math.abs(sign)<9))continue
+    if(best&&score<=best.score)continue
+    // An arena stripe or ledge continues well past the end of a club.
+    let beyond=0
+    for(let j=0;j<5;j++)if(ridgeAt(1.2+j*.085)*Math.sign(sign)>13)beyond++
+    if(beyond>=4)continue
+    best={x:hand.x+size*.6*dx-dy*shift,y:hand.y+size*.6*dy+dx*shift,dx,dy,score,hand:hand.index}
    }
   }
+  if(best)shafts.push(best)
  }
- return best
+ shafts.sort((a,b)=>b.score-a.score)
+ // Nearby wrists can vote for the same object. Keep one such ray.
+ return shafts.filter((p,i)=>!i||distance(p,shafts[0])>size*.24)
+}
+export function club(gray,w,h,size,hands){
+ return clubPair(gray,w,h,size,hands)[0]
 }
 export function overlapsHead(center,r,head,shoulders,hips){
  if(head&&distance(head,center)<r*.84)return true
@@ -87,11 +132,11 @@ export function equipment(type){
  canvas.width=canvas.height=side
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
  const tracks=[]
- let last=-1,lastRing=-1
+ let last=-1,lastRing=-1,recentRing=-1
  return {
   tracks,falls:falling?.events||[],
   read(src,f,joints){
-   if(!f||!joints||f.t-last<(type==='후프' ? .145 : .09)||f.conf<.36)return
+   if(!f||!joints||f.t-last<.085||f.conf<.36)return
    last=f.t
    const size=f.size*src.height,span=Math.min(Math.max(src.width,src.height),Math.max(120,size*8))
    const x0=f.hips.x*src.width-span/2,y0=(f.hips.y+f.shoulders.y)*src.height/2-span/2
@@ -109,42 +154,50 @@ export function equipment(type){
     falling.read(gray,side,size*side/span,hands,feet,body,f,p=>({sx:(x0+p.x*span/side)/src.width,sy:(y0+p.y*span/side)/src.height}))
     if(!['곤봉','자동'].includes(type))return
    }
-   let p
-   if(type!=='곤봉'&&f.t-lastRing>=.145){
+   let ring
+   // Sample an observed rim more often, as a release can reach the
+   // floor within two ordinary ring searches.
+   if(type!=='곤봉'&&f.t-lastRing>=(f.t-recentRing<=.37 ? .085 : .145)){
     lastRing=f.t
-    p=hoop(gray,side,side,size*side/span,hands)
-    if(type==='자동'&&p?.count<35)p=null
+    const shoulders=point([f.shoulders.x,f.shoulders.y]),hips=point([f.hips.x,f.hips.y]),head=f.head&&point([f.head.x,f.head.y])
+    ring=hoop(gray,side,side,size*side/span,hands,(p,r)=>overlapsHead(p,r,head,shoulders,hips))
+    if(type==='자동'&&ring?.count<31)ring=null
    }
-   if(!p&&type!=='후프'){
-    p=club(gray,side,side,size*side/span,hands)
-    if(type==='자동'&&p?.score<500)return
+   if(ring)record(ring)
+   else if(type!=='후프'){
+    for(const p of clubPair(gray,side,side,size*side/span,hands))record(p)
    }
-   if(!p)return
-   if(p.r){
-    const shoulders=point([f.shoulders.x,f.shoulders.y]),hips=point([f.hips.x,f.hips.y])
-    if(overlapsHead(p,p.r,f.head&&point([f.head.x,f.head.y]),shoulders,hips))return
-    // Retain an observed rim after release. An absent rim is never a loss.
-    const gap=Math.min(...hands.map(hand=>Math.abs(distance(p,hand)-p.r)))/p.r
-    const last=tracks.findLast(v=>v.r)
-    if(gap>.64&&(!last||f.t-last.t>.44||p.count<32))return
-    p.gap=gap
-    p.free=hands.length===2&&gap>.52
-    const ankle=f.anchor?.y??f.feet
-    if(Number.isFinite(ankle))p.ground=(y0+(p.y+p.r)*span/side-ankle*src.height)/size
+   function record(p){
+    if(p.r){
+     // Retain an observed rim after release. An absent rim is never a loss.
+     const offsets=hands.map(hand=>distance(p,hand)/p.r-1)
+     const gap=Math.min(...offsets.map(Math.abs))
+     if(gap>.64&&(f.t-recentRing>.44||p.count<32))return
+     recentRing=f.t
+     p.gap=gap
+     p.free=hands.length===2&&Math.min(...offsets)>.52
+     const ankle=f.anchor?.y??f.feet
+     if(Number.isFinite(ankle))p.ground=(y0+(p.y+p.r)*span/side-ankle*src.height)/size
+    }
+    const x=(x0+p.x*span/side)/src.width,y=(y0+p.y*span/side)/src.height
+    if(x<0||x>1||y<0||y>1)return
+    const inside=p.r?[0,1,6,7,8,9,10,11].filter(i=>joints[i]&&distance(point(joints[i]),p)<.91*p.r).length:0
+    tracks.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
    }
-   const x=(x0+p.x*span/side)/src.width,y=(y0+p.y*span/side)/src.height
-   if(x<0||x>1||y<0||y>1)return
-   const inside=p.r?[0,1,6,7,8,9,10,11].filter(i=>joints[i]&&distance(point(joints[i]),p)<.91*p.r).length:0
-   tracks.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
   },
   events(){
    if(type!=='자동')return equipmentEvents(tracks)
-   const rings=equipmentEvents(tracks.filter(a=>a.r))
-   if(rings.length>=2||rings.some(e=>e.code.endsWith('Review')||e.code==='dropLoose'))return rings
-   const shafts=equipmentEvents(tracks.filter(a=>!a.r))
-   return shafts.length>=3||shafts.some(e=>e.code==='circleReview')?shafts:rings
+   return autoEquipmentEvents(tracks)
   }
  }
+}
+export function autoEquipmentEvents(tracks){
+ const rings=equipmentEvents(tracks.filter(a=>a.r))
+ const shafts=equipmentEvents(tracks.filter(a=>!a.r))
+ // Decide from independent motion sequences, not the first two round objects.
+ const confidence=events=>events.reduce((n,e)=>n+(e.code.endsWith('Review')||e.code==='dropLoose'?3:1),0)
+ if((shafts.length>=3||shafts.some(e=>e.code==='circleReview'))&&confidence(shafts)>confidence(rings)*1.7)return shafts
+ return rings
 }
 export function equipmentEvents(tracks){
  const out=[]
@@ -152,10 +205,10 @@ export function equipmentEvents(tracks){
   const trace=[]
   for(let i=index-1;i>=0;i--){
    const q=tracks[i],dt=p.t-q.t
-   if(dt>.68)break
+   if(dt>(p.r ? .68 : .82))break
    if(dt<.055||!!p.r!==!!q.r||Math.abs(p.size/q.size-1)>.4)continue
    const d=Math.hypot((p.x-q.x)*p.ratio,p.y-q.y)/p.size
-   if(d>2.4||d<.085)continue
+   if(d>(p.r?2.4:3.65)||d<.085)continue
    if(p.r){
     if(Math.abs(p.r/q.r-1)>.26||Math.hypot(p.bx-q.bx,p.by-q.by)<.14)continue
    }else if(p.hand!=null&&q.hand!==p.hand)continue
@@ -171,10 +224,20 @@ export function equipmentEvents(tracks){
      Math.hypot((v.x-path[i-1].x)*p.ratio,v.y-path[i-1].y)<1.38*p.r)
    const roll=linked&&path.every(v=>v.inside===0&&Math.abs(v.ground)<.4&&Math.abs(v.y-p.y)<p.r*.34)
     &&Math.abs(dx)>1.16*p.r&&Math.abs(p.bx-a.bx)>.72&&(b.x-a.x)*(p.x-b.x)>0
-   const loose=linked&&a.gap<.31&&a.ground<-.58&&b.free&&p.free&&b.inside===0&&
-    b.y>a.y+.22*p.r&&p.y>b.y+.1*p.r&&p.by-a.by>.5&&p.gap>=b.gap-.1
+   // A dense scan may have several free frames before impact. Trace
+   // back to the last actual contact instead of assuming it was two
+   // samples ago. A hand inside the rim is not a detached hoop.
+   const held=trace.findLastIndex(v=>v.gap<.31)
+   const origin=trace[held]
+   const loose=linked&&origin?.ground<-.58&&origin.inside===0&&b.free&&p.free&&p.gap>=b.gap-.1&&
+    b.y>origin.y+.22*p.r&&p.y>b.y+.07*p.r&&p.by-origin.by>.5&&
+    trace.slice(held+1).every((v,k)=>{
+     const prev=trace[held+k]
+     return v.inside===0&&v.t-prev.t<=.38&&v.y>=prev.y-.05*p.r&&v.gap>=prev.gap-.12&&
+      Math.hypot((v.x-prev.x)*p.ratio,v.y-prev.y)<1.38*p.r
+    })
    if(roll||loose){
-    const event={t:p.t,start:a.t,end:p.t,x:p.x,y:p.y,radius:p.r,score:p.score,code:loose?'dropLoose':'floorRollReview'}
+    const event={t:p.t,start:loose?origin.t:a.t,end:p.t,x:p.x,y:p.y,radius:p.r,score:p.score,code:loose?'dropLoose':'floorRollReview'}
     const prev=out.at(-1)
     if(!prev||p.t-prev.t>1.25)out.push(event)
     else if(loose||prev.code==='hoopTrace')out[out.length-1]=event
@@ -195,7 +258,12 @@ export function equipmentEvents(tracks){
    for(let j=1;j<path.length;j++){
     const a=path[j-1],b=path[j]
     const arc=Math.atan2(b.dy*a.dx-b.dx*a.dy,b.dx*a.dx+b.dy*a.dy)
-    if(b.t-a.t>.36||Math.abs(arc)>2.65){angle=0;steps=0;continue}
+    // Compare adjacent wrist displacements. The athlete can travel
+    // substantially between the first and last points of a real arc.
+    const wrist=Number.isFinite(a.bx+b.bx+a.by+b.by)
+     ?Math.hypot(b.bx-a.bx-.6*(b.dx-a.dx),b.by-a.by-.6*(b.dy-a.dy))
+     :Math.hypot((b.x-a.x)*p.ratio,b.y-a.y)/p.size
+    if(b.t-a.t>.41||Math.abs(arc)>2.65||wrist>.55+(b.t-a.t)*6){angle=0;steps=0;continue}
     if(Math.abs(arc)<.18)continue
     if(angle*arc<0){angle=0;steps=0}
     angle+=arc;steps++
@@ -253,7 +321,13 @@ export function fallTracker(type){
  return {events,read(gray,side,scale,hands,feet,body,f,map){
   if(f.t-last>.24||f.t<=last)paths=[]
   last=f.t
-  if(hands.length!==2||!Number.isFinite(feet)||scale<14){paths=[];return}
+  if(scale<14){paths=[];return}
+  // A blurred wrist can disappear briefly between valid detections.
+  // Neither add a point nor infer a landing from an incomplete sample.
+  if(hands.length!==2||!Number.isFinite(feet)){
+   paths=paths.filter(path=>f.t-path.at(-1).t<=.14)
+   return
+  }
   const at=pixels(gray,side,side),next=[]
   const radii=type==='볼'?[.20]:type==='자동'?[.09,.20]:[.09]
   function spot(x,y,r){

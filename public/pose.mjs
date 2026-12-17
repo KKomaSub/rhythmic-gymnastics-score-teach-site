@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261217g'
+import {features} from './core.mjs?v=261217h'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -14,8 +14,8 @@ async function blaze(){
  const pose=await PoseLandmarker.createFromOptions(files,{baseOptions:{delegate:'GPU',modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'},runningMode:'IMAGE',numPoses:1,minPoseDetectionConfidence:.30,minPosePresenceConfidence:.34})
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
-async function tensor(){
- const worker=new Worker('/inference.mjs?v=3')
+async function tensor(detail=true){
+ const worker=new Worker('/inference.mjs?v=261217h')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -29,10 +29,10 @@ async function tensor(){
   return job
  }
  try{
-  const {name}=await ask({})
-  return {name,close:()=>worker.terminate(),async run(c){
+  const {name}=await ask({detail})
+  return {name,close:()=>worker.terminate(),async run(c,retry=false){
    const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data
-   return (await ask({rgba,w:c.width,h:c.height})).points
+   return (await ask({rgba,retry,w:c.width,h:c.height})).points
   }}
  }catch(err){worker.terminate();throw err}
 }
@@ -45,7 +45,7 @@ async function engine(precision){
    try{return await blaze()}catch(e){console.warn('BlazePose',e.message)}
   }
  }
- try{return await tensor()}catch(err){
+ try{return await tensor(precision!=='fast')}catch(err){
   if(!gl||precision==='fine')throw err
   return blaze()
  }
@@ -86,30 +86,68 @@ export function movement(prev,gray,w,h){
  }
  return point?.strength>.045?point:undefined
 }
+// An alternate crop may see the foot hidden in the original crop. Match
+// torso and leg identities first, never borrow coordinates from other times.
+export function combineViews(a,b,ratio){
+ if(!a||!b)return a||b
+ if(a.f.t!==b.f.t)return a
+ const gap=(p,q)=>p&&q?Math.hypot((p.x-q.x)*ratio,p.y-q.y)/a.f.size:Infinity
+ if(Math.abs(b.f.size/a.f.size-1)>.27||gap(a.f.hips,b.f.hips)>.32||gap(a.f.shoulders,b.f.shoulders)>.37)return a
+ const weight=v=>v.f.conf+.04*[25,26,27,28].filter(i=>v.p[i]?.visibility>=.42).length+.03*Number(!!v.f.line?.tip)
+ const [primary,other]=weight(b)>weight(a)?[b,a]:[a,b]
+ const p=primary.p.slice()
+ let changed=false
+ for(const i of [13,14,25,26,15,16,27,28]){
+  const v=other.p[i],old=p[i]
+  if(!(v?.visibility>=.50)||(old?.visibility||0)>=.42||v.visibility<(old?.visibility||0)+.12)continue
+  const parent=i-2
+  if(!(p[parent]?.visibility>=.36&&other.p[parent]?.visibility>=.36)||gap(p[parent],other.p[parent])>.29)continue
+  const opposite=parent%2?parent+1:parent-1
+  if(gap(p[opposite],other.p[parent])+.10<gap(p[parent],other.p[parent]))continue
+  const limb=gap(v,p[parent])
+  if(limb<.22||limb>(i>=25?1.66:1.13))continue
+  if(old?.visibility>=.30&&gap(old,v)>.6)continue
+  p[i]=v;changed=true
+ }
+ if(!changed)return primary
+ const f=features(p,ratio,a.f.t)
+ return f?{p,f}:primary
+}
+// A global retry can see a spectator more clearly than the athlete.
+// Compare displacement to torso length and elapsed time before switching.
+export function jumpedTrack(last,f,ratio){
+ const dt=f.t-last.t
+ return dt>0&&dt<=.95&&Math.hypot((f.hips.x-last.hips.x)*ratio,f.hips.y-last.hips.y)>
+  last.size*(1.9+dt*4.5)
+}
 export async function tracker(w,h,precision){
  const ratio=w/h,edge=Math.max(w,h)
- const tiny=canvas(Math.round(w/edge*144),Math.round(h/edge*144)),tc=tiny.getContext('2d',{willReadFrequently:true})
+ const dim=precision==='fast'?144:192
+ const tiny=canvas(Math.round(w/edge*dim),Math.round(h/edge*dim)),tc=tiny.getContext('2d',{willReadFrequently:true})
  const crop=canvas(384,384),ctx=crop.getContext('2d',{willReadFrequently:true})
- let model,prev,box,misses=0,index=0
+ let model,prev,box,misses=0,index=0,lastSeen,orientation=0
  const fine=precision==='fine'
- if(cached&&quality!==fine){cached.then(m=>m.close()).catch(()=>{});cached=null}
- quality=fine
+ let previous
+ if(cached&&quality!==precision){cached.then(m=>m.close()).catch(()=>{});cached=null}
+ quality=precision
  try{model=await(cached??=engine(precision))}catch(e){cached=null;console.warn('Pose',e.message)}
  function square(x,y,side){
-  side=Math.min(edge,Math.max(side,Math.min(w,h)*.28))
+  side=Math.min(edge,Math.max(side,Math.min(w,h)*.19))
   return {x:w<side?(w-side)/2:clamp(x-side/2,0,w-side),y:h<side?(h-side)/2:clamp(y-side/2,0,h-side),side}
  }
  const full=square(w/2,h/2,edge)
- async function infer(src,b,t,rotation=0){
+ async function infer(src,b,t,rotation=0,retry=false){
   const sn=Math.sin(rotation),cs=Math.cos(rotation)
   if(rotation){
    ctx.save()
    ctx.translate(192,192);ctx.rotate(rotation);ctx.translate(-192,-192)
   }
   ctx.fillStyle='#161616';ctx.fillRect(0,0,crop.width,crop.height)
-  ctx.drawImage(src,0,0,src.width,src.height,-b.x*384/b.side,-b.y*384/b.side,w*384/b.side,h*384/b.side)
+  if(retry&&'filter' in ctx)ctx.filter='contrast(135%) saturate(125%)'
+  ctx.drawImage(src,0,0,src.videoWidth||src.width,src.videoHeight||src.height,-b.x*384/b.side,-b.y*384/b.side,w*384/b.side,h*384/b.side)
+  if(retry&&'filter' in ctx)ctx.filter='none'
   if(rotation)ctx.restore()
-  const raw=await model.run(crop)
+  const raw=await model.run(crop,retry)
   if(!raw)return
   const p=raw.map(k=>k&&({
    x:((.5+cs*(k.x-.5)+sn*(k.y-.5))*b.side+b.x)/w,
@@ -123,7 +161,29 @@ export async function tracker(w,h,precision){
   get name(){return model?.name||'움직임만 분석'},
   center(f){
    box=square(f.hips.x*w,f.hips.y*h,f.size*h*5.8)
-   prev=null;misses=0
+   prev=null;misses=0;previous=null;lastSeen=null;orientation=0
+  },
+  async recover(src,t,a,b){
+   if(!model)return
+   const mix=(t-a.t)/(b.t-a.t),lerp=(v,w)=>v+(w-v)*mix
+   // Only interpolate the search area. The joints must come from this image.
+   const cx=lerp(a.hips.x,b.hips.x),cy=lerp(a.hips.y,b.hips.y),size=lerp(a.size,b.size)
+   const box=square(cx*w,cy*h,size*h*6.1)
+   const near=mix<.5?a:b
+   const side=near.shoulders.x>near.hips.x?-Math.PI/2:Math.PI/2
+   let best
+   try{
+    for(const angle of [side,-side,0]){
+     const v=await infer(src,box,t,angle,angle===0)
+     if(!v)continue
+     const f=v.f
+     if(f.conf<.31||Math.abs(f.size/size-1)>.47||angle&&f.tilt<51||
+       Math.hypot((f.hips.x-cx)*ratio,f.hips.y-cy)>size*1.75)continue
+     if(!best||f.conf>best.f.conf)best=v
+     if(best.f.conf>.5)break
+    }
+   }catch(err){console.warn('Recovery',err.message)}
+   if(best)return {f:best.f,joints:coco.slice(5).map(i=>best.p[i]?.visibility>=.32?[best.p[i].x,best.p[i].y]:null)}
   },
   async frame(src,t){
    tc.drawImage(src,0,0,tiny.width,tiny.height)
@@ -135,20 +195,64 @@ export async function tracker(w,h,precision){
    let found
    try{
     const first=box||((focus&&motion.strength>.23&&index%3)?focus:full)
-    found=await infer(src,first,t)
-    if(!found||found.f.conf<.39||!box&&found.f.size*h<edge*.09){
-     const alt=found?square(found.f.hips.x*w,found.f.hips.y*h,found.f.size*h*5.6)
+    // A prone gymnast may be invisible to an upright-only pass. Keep a
+    // short-lived search window anchored to the last credible athlete.
+    const recent=lastSeen&&t>lastSeen.t&&t-lastSeen.t<=1.25
+    if(orientation&&recent&&index%4!==0){
+     found=await infer(src,first,t,orientation)
+     if(!found||found.f.tilt<50||found.f.conf<.34){found=null;orientation=0}
+    }
+    if(!found)found=await infer(src,first,t)
+    const close=previous&&t>previous.t&&t-previous.t<.32
+    const jumpScore=a=>close?Math.hypot((a.hips.x-previous.hips.x)*ratio,a.hips.y-previous.hips.y)/previous.size:0
+    const drift=found&&jumpScore(found.f)>2.25
+    const hard=found&&(found.f.wide>82||found.f.height>-.16||found.f.tilt>47)
+    const missingLeg=found&&found.f.wide==null&&found.f.size<.11&&found.f.conf<.49
+    const incomplete=missingLeg||hard&&!found.f.reliable&&(fine||index%2===0)
+    if(!found||found.f.conf<.39||!box&&found.f.size*h<edge*.09||drift||incomplete){
+     const alt=drift?square(previous.hips.x*w,previous.hips.y*h,previous.size*h*6.9):
+      found?square(found.f.hips.x*w,found.f.hips.y*h,found.f.size*h*(incomplete?4.95:5.6))
       :first===full?(focus||square(w/2,h*.64,Math.min(w,h)*.83)):full
      if(precision!=='fast'||!found&&index%2===0){
-      const other=await infer(src,alt,t)
-      if(other&&(!found||other.f.conf>found.f.conf))found=other
+      const other=await infer(src,alt,t,0,!found||incomplete)
+      if(other&&(!found||drift&&jumpScore(other.f)<1.35&&other.f.conf>.38))found=other
+      else if(other&&found){
+       const far=Math.hypot((found.f.hips.x-other.f.hips.x)*ratio,found.f.hips.y-other.f.hips.y)>found.f.size*.32
+       if(!far)found=combineViews(found,other,ratio)
+       else if(other.f.conf>found.f.conf+.08&&jumpScore(other.f)<1.5&&!hard)found=other
+      }
+      if(found&&recent&&jumpedTrack(lastSeen,found.f,ratio))found=null
+      if(!found&&recent&&misses<=8){
+       // Retry at the last athlete position before a global background hit
+       // can overwrite the tracking window.
+       found=await infer(src,square(lastSeen.hips.x*w,lastSeen.hips.y*h,lastSeen.size*h*5.25),t,0,true)
+      }
+      if(!found&&motion&&first!==focus&&motion.strength>.14){
+       found=await infer(src,square(motion.x*w,motion.y*h,Math.min(w,h)*.43),t)
+      }
+     }
+    }
+    if(found&&recent&&jumpedTrack(lastSeen,found.f,ratio))found=null
+    if(!found&&precision!=='fast'&&recent&&lastSeen.conf>=.3&&
+      (lastSeen.tilt>=42||lastSeen.height>-.36||lastSeen.floor||misses>=1)){
+     const shift=motion&&motion.strength>.13&&Math.hypot((motion.x-lastSeen.hips.x)*ratio,motion.y-lastSeen.hips.y)<lastSeen.size*2
+     const x=shift?(motion.x+lastSeen.hips.x)/2:lastSeen.hips.x
+     const y=shift?(motion.y+lastSeen.hips.y)/2:lastSeen.hips.y
+     const search=square(x*w,y*h,lastSeen.size*h*6.35)
+     const sign=lastSeen.shoulders.x>lastSeen.hips.x?-1:1
+     const angle=lastSeen.tilt>135&&misses%2===0?Math.PI:sign*(misses%2?-1:1)*Math.PI/2
+     const rotated=await infer(src,search,t,angle,misses%3!==0)
+     const g=rotated?.f
+     if(g&&g.conf>=.34&&g.tilt>=51&&Math.abs(g.size/lastSeen.size-1)<.45&&
+       Math.hypot((g.hips.x-x)*ratio,g.hips.y-y)<lastSeen.size*1.44){
+      found=rotated;orientation=angle
      }
     }
     // Check the competing lower-centre crop when tracking has drifted to the stands.
     if(found&&precision!=='fast'&&found.f.size<.14&&
        (found.f.hips.y<.43||found.f.hips.y<.55&&Math.abs(found.f.hips.x-.5)>.32)){
      const other=await infer(src,square(w*.5,h*.70,Math.min(w,h)*.8),t)
-     if(other&&other.f.hips.y>found.f.hips.y+.1&&other.f.size>found.f.size*.85&&other.f.conf>.34)found=other
+     if(other&&(!recent||!jumpedTrack(lastSeen,other.f,ratio))&&other.f.hips.y>found.f.hips.y+.1&&other.f.size>found.f.size*.85&&other.f.conf>.34)found=other
     }
     // A horizontal torso can occlude the raised leg in the ordinary crop.
     // Rotate into the model's upright frame, then map landmarks back before comparing.
@@ -163,9 +267,9 @@ export async function tracker(w,h,precision){
     }
    }catch(e){
     console.warn('Pose inference',e.message)
-    const gpu=model.name==='BlazePose'
+    const gpu=model.name==='BlazePose'||model.name.includes('Thunder')
     model.close();cached=null;model=null
-    if(gpu)try{model=await(cached=tensor());found=await infer(src,full,t)}catch{cached=null;model=null}
+    if(gpu)try{model=await(cached=tensor(false));found=await infer(src,full,t)}catch{cached=null;model=null}
    }
    if(!found&&model?.name==='BlazePose'&&misses>=4){
     try{
@@ -174,8 +278,11 @@ export async function tracker(w,h,precision){
      found=await infer(src,focus||full,t)
     }catch{misses=0}
    }
-   if(!found){if(++misses>=2)box=null;return {motion}}
+   if(!found){if(++misses>=2){box=null;previous=null}return {motion}}
    const {f,p}=found
+   if(f.conf>=.30)lastSeen=f
+   if(f.tilt<50)orientation=0
+   previous=f
    misses=0
    const cx=f.hips.x*w,cy=f.hips.y*h
    const drift=box?clamp(cx-(box.x+box.side/2),-.25*f.size*h,.25*f.size*h):0

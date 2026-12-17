@@ -195,3 +195,16 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #endChoices{display:flex;flex-wrap:wrap;gap:6px}
 #endChoices button{padding:8px 10px;border:1px solid #d9e2f1;border-radius:9px;background:white;font-size:12px}
 #endChoices button:first-child{color:#b42442;font-weight:650}
+
+#seriesBox{margin:12px 0;color:#505b70;font-size:14px}
+#seriesBox summary{font-weight:600;cursor:pointer}
+#seriesBox input{width:58%;padding:8px}
+#seriesBox small{display:block;margin-top:6px;line-height:1.5}
+#historyScore{color:#245b85}
+
+#judgeBox{font-size:14px;color:#505b70;margin:12px 0}
+#judgeBox summary{cursor:pointer;font-weight:600}
+#judgeFields .field{display:grid;grid-template-columns:1fr minmax(68px,30%) minmax(57px,auto);align-items:center;gap:6px;font-size:13px;margin:9px 0}
+#judgeFields input{width:100%;padding:7px;text-align:right}
+.refGap{font-size:13px;text-align:right;color:#214c7a;font-variant-numeric:tabular-nums}
+#toggleRange{font-size:12px;color:#215c77;margin-left:8px}

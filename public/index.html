@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217g">
-<script type="module" src="/app.mjs?v=261217g"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217h">
+<script type="module" src="/app.mjs?v=261217h"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -66,7 +66,13 @@
 <div id="scoreFields"></div>
 <label class="field" id="actualField">실제 총점 (비교용)<input name="actual" type="number" min="0" max="200" step=".001" placeholder="선택" inputmode="decimal"></label>
 <small id="difference" aria-live="polite"></small>
-<div id="scoreRange"><b>연기 구간 (초)</b><div><label>시작<input name="from" type="number" min="0" step="any" inputmode="decimal"></label><label>종료<input name="to" type="number" min="0" step="any" inputmode="decimal"></label></div><label class="timing"><input type="checkbox" name="timing">전체 연기 구간으로 시간 벌점 계산</label><small id="timeInfo"></small></div>
+<details id="judgeBox"><summary>심판 점수표와 항목별 비교</summary>
+<div id="judgeFields"></div><small id="judgeResult"></small></details>
+<details id="seriesBox"><summary>같은 연기의 심판 기록 활용</summary>
+<label class="field">연기 이름<input name="series" maxlength="40" placeholder="예) 후프 1번 작품"></label>
+<small>같은 이름으로 실제 총점을 저장한 다른 영상 3개부터 미평가 항목이 있을 때 참고합니다. 이 영상의 실제 점수는 비교에만 씁니다.</small>
+<small id="historyScore"></small></details>
+<div id="scoreRange"><b>연기 구간 (초)</b> <button id="toggleRange" type="button" hidden></button><div><label>시작<input name="from" type="number" min="0" step="any" inputmode="decimal"></label><label>종료<input name="to" type="number" min="0" step="any" inputmode="decimal"></label></div><label class="timing"><input type="checkbox" name="timing">전체 연기 구간으로 시간 벌점 계산</label><small id="timeInfo"></small></div>
 <div class="scoreButtons"><button type="button" id="scoreReset">자동 계산 복원</button><button class="primary" type="submit">적용</button></div>
 <div id="scoreEvidence"></div>
 </form></dialog>

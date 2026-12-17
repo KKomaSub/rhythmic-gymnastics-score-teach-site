@@ -1,7 +1,7 @@
-import {showScore,scorecard} from './score.mjs?v=261217g'
-import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217g'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217g'
-import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217g'
+import {showScore,scorecard} from './score.mjs?v=261217h'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217h'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217h'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217h'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -217,7 +217,7 @@ function endTarget(){
  const end=Math.min(state.points?.to??state.duration,state.duration)
  const from=state.points?.from??0
  const cue=state.ending
- const at=state.points?.to!=null?end:cue?.t>=from&&cue.t<=end?cue.t:end
+ const at=state.points?.to!=null&&state.points.to!==state.autoRange?.to?end:cue?.t>=from&&cue.t<=end?cue.t:end
  const found=state.events.findLast(e=>e.t>=from&&e.t<=end&&(e.code==='dropEnd'||e.code==='dropFinalReview'||e.code.startsWith('drop')&&Math.abs(e.t-at)<2.4))
  return {at:found?.t??Math.max(from,at-(cue?.t===at?0:1)),found}
 }
@@ -252,7 +252,7 @@ function endPanel(){
 function render(){
  endPanel()
  setupSkills()
- showScore(state,rule,save,e=>{tab=0;$('#category').value='';current=e;render();select(e)},checks,render)
+ showScore(state,rule,save,e=>{tab=0;$('#category').value='';current=e;render();select(e)},checks,render,read())
  $('#scoreEdit').onpointerdown=pause
  $('#coach').hidden=!state.events.length
  lastGuide=null
@@ -423,17 +423,22 @@ function finish(s,result){
  if(state!==s)return
  s.finished=true
  const measured=Number.isInteger(result.total)
- s.events=validEvents(result.events,s.duration,measured).filter(e=>Object.hasOwn(s.table,e.code)||measured&&Object.hasOwn(observations,e.code))
+ const checked=measured||result.validated===true
+ s.events=validEvents(result.events,s.duration,checked).filter(e=>Object.hasOwn(s.table,e.code)||checked&&Object.hasOwn(observations,e.code))
  if(measured){
   s.music=result.music
   s.ending=result.ending
+  if(result.range){s.autoRange=result.range;s.points={...s.points,...s.autoRange}}
   s.measurements=result.measurements
   s.skeleton=result.skeleton
   s.readings=result.readings
-  s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'+(s.music?.beats>=8?'  /  음악 강세 '+s.music.beats+'개':'')
+  s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'+(s.music?.beats>=8?'  /  음악 강세 '+s.music.beats+'개'+(s.music.compared?' / 박자 대조 '+s.music.compared+'건':''):'')
   $('#note').textContent=s.mode+'  /  점수는 추정값입니다.'
  }
- if(['볼','리본','줄','곤봉','후프'].includes(result.apparatus)&&s.kind==='file')$('#title').textContent=s.title=result.apparatus+' 연기 분석'
+ if(['볼','리본','줄','곤봉','후프'].includes(result.apparatus)){
+  if(s.apparatus==='자동')s.apparatus=result.apparatus
+  if(s.kind==='file')$('#title').textContent=s.title=s.apparatus+' 연기 분석'
+ }
  tab=0;$('#category').value='';current=s.events[0];render();select(s.events[0],false);save();thumbs(s)
  if(result.visible===0)status(result.engine==='움직임만 분석'?'자세 모델을 불러오지 못했습니다.':'선수를 구분하지 못했습니다.'+(s.events.length?' 움직임만 표시합니다.':''),'다시 열기',openInput)
  else if(!s.events.length)status('확실한 장면을 찾지 못했습니다. 감점이 없다는 뜻은 아닙니다.','장면 기록',manual)
@@ -447,7 +452,7 @@ function analyze(s,fn){
  }).finally(()=>{if(job?.signal===signal)stop()})
 }
 async function transcode(file,signal){
- const worker=new Worker('/convert.mjs?v=2')
+ const worker=new Worker('/convert.mjs?v=3')
  try{
   return await new Promise((resolve,reject)=>{
    signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
@@ -528,7 +533,7 @@ $('#start').onsubmit=async event=>{
  const apparatus=$('#apparatus').value,file=$('#file').files[0],id=online?youtube($('#url').value.trim()):null,key=$('#key').value.trim(),method=mode()
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-2-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  let sourceFile=file
  const precision=$('#precision').value
  input.close();reset(s)
@@ -552,7 +557,8 @@ function history(){
  if(!entries.length)body.append(make('p','','이 기기에 저장한 기록이 없습니다.'))
  for(const s of entries){
   let row=make('div','historyrow'),b=make('button','',s.title),del=make('button','','삭제')
-  b.append(make('small','',new Date(s.uid).toLocaleDateString('ko-KR')+' / '+sceneGroups(reconcile(s.events).events).length+'개 장면'))
+  const ref=scorecard(s.events,e=>s.table?.[e.code]||rules[e.code]||observations[e.code],s.points)
+  b.append(make('small','',[new Date(s.uid).toLocaleDateString('ko-KR'),sceneGroups(reconcile(s.events).events).length+'개 장면',s.points?.series,ref.actual!=null?'실제 '+(ref.actual/1000).toFixed(3):''].filter(Boolean).join(' / ')))
   b.onclick=async()=>{
    if(s.id){$('#info').close();reset(s);embed(s).catch(()=>status('YouTube 재생을 확인하세요.'));return}
    const f=$('#reopen');f.value='';f.onchange=async()=>{

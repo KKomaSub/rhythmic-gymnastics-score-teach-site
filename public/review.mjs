@@ -1,7 +1,10 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217g'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217h'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
+const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
 export const confirmations={
+ jumpReview:[['split','스플릿 립'],['knee','무릎 굽힘'],['landing','무거운 착지']],
+ flightReview:[['daThrow','높은 던지기'],['daCatch','높은 던지기 후 받기'],['daSmall','작은 던지기'],['risk','비행 중 2회전'],['catch1','받기 위치 조정'],['catchHelp','불안정한 받기']],
  dropFinalReview:[['dropEnd','끝까지 미회수'],...recover,['dropOut','장외 놓침'],['catchHelp','불안정한 받기'],['catchBody','몸에 닿음']],
  dropPath:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침']],
  dropLoose:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침'],['daFloorRoll','구르기 기준 2개 충족']],
@@ -9,28 +12,34 @@ export const confirmations={
  floorRollReview:[['daFloorRoll','기준 2개 충족']],
  dropReview:recover,
  inclineTurn:[['splitPivotHeld','스플릿 보조 1회전'],['splitPivotFree','스플릿 무보조 1회전']],
- inclineReview:[['frontFree','앞 무보조'],['frontHeld','앞 보조'],['sideHold','옆 무보조'],['sideHelp','옆 보조']],
+ inclineReview:[['frontFree','앞 무보조'],['frontHeld','앞 보조'],['sideHold','옆 무보조'],['sideHelp','옆 보조'],...backChoices],
  splitSpin:[['splitPivotHeld','다리 잡고 1회전'],['splitPivotFree','무보조 1회전']],
  pencheSpin:[['pencheTurn','무보조 1회전']],
  fouetteSpin:[['fouettePair','수평 포에테 2회']],
  passReview:[['daHoop','통과 난도'],['hoopFoot','발 걸림']],
  circleReview:[['daClub','작은 원'],['daMill','풍차'],['clubsMill','손목 간격 오류']],
  flowReview:[['connection','연결 단절']],
- highSide:[['balance','다리 잡기']],
+ highSide:[['balance','다리 잡기'],['uprightFree','다리를 잡지 않음']],
  passeForm:[['passe','파세 유지']],
  arabesque:[['horizontal','뒤로 수평 유지']],
  splitReview:[['splitSmall','10° 이내 부족'],['splitMedium','11~20° 부족']],
- sideReview:[['sideHelp','다리를 잡음'],['sideHold','잡지 않음']],
+ sideReview:[['sideHelp','다리를 잡음'],['sideHold','잡지 않음'],...backChoices],
  levelReview:[['horizontal','옆이나 뒤로 수평 유지']],
  axisReview:[['slide','미끄러짐']],
  armReview:[['elbow','팔꿈치 굽힘']]
 }
 const coaching={
+ jumpReview:['골반과 다리','도약 후보','두 발이 바닥을 떠난 순간과 정점의 무릎, 다리 벌림을 확인하세요.'],
+ flightReview:['손목과 수구','던지기와 받기','손에서 놓은 순간부터 받기까지 높이, 이동 걸음과 두 가지 난도 기준을 확인하세요.'],
+ backHeld:['몸통과 중심','백 스플릿 밸런스','다리를 뒤로 잡고 상체가 수평일 때 지지발을 고정하세요.'],
+ backFree:['몸통과 중심','백 스플릿 밸런스','손으로 잡지 않고 뒷다리를 높인 동안 골반과 어깨를 안정시키세요.'],
+ ringFree:['몸통과 중심','링 밸런스','지지 무릎을 펴고 뒷다리의 링 모양과 상체 수평을 유지하세요.'],
+ uprightFree:['골반과 다리','직립 스플릿 밸런스','상체를 세우고 다리를 잡지 않은 채 높이와 균형을 유지하세요.'],
  rhythmReview:['전신','음악 강세 확인','음악을 들으며 동작의 정점과 박자를 비교하세요. 의도적인 엇박일 수 있습니다.'],
  legLow:['골반과 다리','포에테 피벗','첫 회전 이후에도 다리를 펼 때마다 발목을 골반 높이까지 올리세요.'],
  legLower:['골반과 다리','포에테 피벗','지지발을 딛고 다시 돌 때 골반이 기울거나 든 다리가 내려가는지 확인하세요.'],
  inclineTurn:['골반과 다리','다리를 든 회전','자세를 갖춘 순간부터 다리가 내려가기 전까지 지지발을 중심으로 몇 바퀴를 마쳤는지 확인하세요.'],
- inclineReview:['골반과 다리','수평 스플릿 후보','앞으로 든 다리인지 옆으로 든 다리인지 확인하고 상체 수평과 지지발을 함께 보세요.'],
+ inclineReview:['골반과 다리','수평 스플릿 후보','다리 방향과 손의 보조 여부, 상체 수평과 지지발을 확인하세요.'],
  frontFree:['몸통과 중심','프런트 밸런스','다리를 앞으로 들어 발끝과 골반, 지지발의 선을 유지하세요.'],
  frontHeld:['몸통과 중심','프런트 밸런스','다리를 잡을 때 상체가 따라 올라가지 않는지 확인하세요.'],
  splitSpin:['골반과 다리','스플릿 피벗 후보','다리를 높이 든 순간부터 한 바퀴를 마칠 때까지 지지발과 무릎을 확인하세요.'],
@@ -110,7 +119,7 @@ export function feedback(e){
    '도약 정점에서 앞다리와 뒷다리가 동시에 가장 멀리 뻗도록 타이밍을 맞춰 보세요.'
  }else if(rule[0]==='수구'&&(code.startsWith('da')||['passReview','circleReview','floorRollReview'].includes(code))){
   part='손목과 수구';action=rule[1];tip=code==='passReview'?'후프 안으로 두 신체 부분이 지나가는지, 발이 테두리에 걸리는지 확인하세요.':code==='circleReview'?'두 손목의 간격과 원의 크기, 교차 시점을 비교하세요.':rule[3]
- }else if(rule[0]==='수구'){
+ }else if(rule[0]==='수구'&&code!=='flightReview'){
   part='손목과 수구'
   const key=Object.keys(apparatus).find(k=>code.startsWith(k))||'ribbon'
   action=({hoop:'후프 조작',club:'곤봉 조작',ball:'볼 조작',ribbon:'리본 조작',catch:'수구 받기',drop:'수구 회수'})[key]
