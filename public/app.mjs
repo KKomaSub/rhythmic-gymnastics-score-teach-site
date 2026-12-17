@@ -1,7 +1,7 @@
-import {showScore,scorecard} from './score.mjs?v=261217i'
-import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217i'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217i'
-import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217i'
+import {showScore,scorecard} from './score.mjs?v=261217j'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217j'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217j'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217j'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -532,7 +532,7 @@ $('#start').onsubmit=async event=>{
  const apparatus=$('#apparatus').value,file=$('#file').files[0],id=online?youtube($('#url').value.trim()):null,key=$('#key').value.trim(),method=mode()
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-2-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-3-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  let sourceFile=file
  const precision=$('#precision').value
  input.close();reset(s)

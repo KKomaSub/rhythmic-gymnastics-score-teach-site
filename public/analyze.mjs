@@ -1,7 +1,7 @@
-import {rules,validEvents,detect,skillNames} from './core.mjs?v=261217i'
-import {audioTrack,bodyAccents,rhythmAnalysis} from './music.mjs?v=261217i'
-import {equipment,endingCue} from './apparatus.mjs?v=261217i'
-import {tracker} from './pose.mjs?v=261217i'
+import {rules,validEvents,detect,skillNames} from './core.mjs?v=261217j'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261217j'
+import {equipment,endingCue,hoopDifficulty,finishLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261217j'
+import {tracker} from './pose.mjs?v=261217j'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -89,7 +89,7 @@ export function detailTargets(frames,fps,peaks=[]){
    .filter(a=>(a?.anchor||inclined&&(a?.line?.tip||a?.height>.58&&a.conf>=.38&&Math.abs(a.tilt-f.tilt)<27))&&Math.abs(a.t-f.t)<.52&&Math.abs(a.size/f.size-1)<.44&&
     Math.hypot((a.hips.x-f.hips.x)*f.ratio,a.hips.y-f.hips.y)<f.size*1.2&&
     (inclined?a.tilt>50:a.tilt<40))
-  const obscured=group.filter(a=>inclined?!a.line?.tip||!a.line?.base:tall?a.wide==null:a.bend==null&&a.wide>53)
+  const obscured=group.filter(a=>inclined?!a.line?.tip||!a.line?.base:tall?a.wide==null||a.extension==null||a.wide>145&&!a.reliable:a.bend==null&&a.wide>53)
   if(!f.anchor&&!group.some(a=>a.anchor)&&!(inclined&&group.length>=4&&group.some(a=>a.line?.tip)))continue
   if(group.length<3||obscured.length<2||group.length-obscured.length>=5)continue
   choices.push({f,weight:obscured.length/group.length+(inclined?2:tall?1:0)+f.conf*.3})
@@ -114,10 +114,19 @@ export function recoveryTargets(frames,fps,scheduled=[]){
   if(!a||!gap||b.t<=a.t||b.t-a.t>.62||Math.min(a.conf,b.conf)<.35)continue
   const distance=Math.hypot((a.hips.x-b.hips.x)*a.ratio,a.hips.y-b.hips.y)/a.size
   if(distance>1.8||Math.abs(b.size/a.size-1)>.38)continue
-  if(![a,b].some(g=>g.tilt>42||g.wide>72||g.height>-.12||g.reach>1.1))continue
+  // Sometimes both airborne legs disappear at once. A rise into the
+  // gap and descent after it can schedule new reads, never direct credit.
+  const scale=Math.max(a.size,b.size)
+  const ground=(f,g)=>g?.anchor&&g.conf>=.32&&Math.abs(g.t-f.t)<.42&&g.tilt<39&&
+    Math.abs(g.size/scale-1)<.36&&g.hips.y>f.hips.y+.29*scale&&
+    Math.abs(f.hips.x-g.hips.x)*f.ratio<1.85*scale
+  const flight=b.t-a.t<=.41&&Math.max(a.tilt,b.tilt)<34&&Math.abs(a.hips.y-b.hips.y)<.3*scale&&
+   frames.slice(Math.max(0,i-gap-Math.ceil(fps*.45)-1),i-gap-1).some(g=>ground(a,g))&&
+   frames.slice(i+1,i+1+Math.ceil(fps*.45)).some(g=>ground(b,g))
+  if(!flight&&![a,b].some(g=>g.tilt>42||g.wide>72||g.height>-.12||g.reach>1.1))continue
   const t=(a.t+b.t)/2
   if(scheduled.some(g=>Math.abs(g.t-t)<.21))continue
-  choices.push({t,seed:a.conf>b.conf?a:b,weight:Math.abs(b.tilt-a.tilt)+distance*40+Math.min(gap,3)*10})
+  choices.push({t,seed:flight?(a.size>b.size?a:b):(a.conf>b.conf?a:b),flight,weight:(flight?90:0)+Math.abs(b.tilt-a.tilt)+distance*40+Math.min(gap,3)*10})
  }
  const selected=[]
  for(const item of choices.sort((a,b)=>b.weight-a.weight)){
@@ -271,7 +280,8 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
     const f=target.seed||target
     progress('동작 정밀 확인 '+(i+1)+' / '+work.length,i/work.length)
     engine.center(f)
-    const times=extra.includes(target)?[-3,-2,-1,0,1,2,3].map(k=>k/30):
+    const probe=target.flight||extra.includes(target)||peaks.includes(target)?'air':details.includes(target)?'hold':null
+    const times=target.flight||extra.includes(target)?[-4,-3,-2,-1,0,1,2,3,4].map(k=>k/30):
      target.seed?[-1/fps,-.5/fps,0,.5/fps,1/fps]:offsets
     for(const dt of times){
      signal.throwIfAborted()
@@ -280,7 +290,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
      visited.add(slot)
      try{await seek(v,t,signal)}catch{signal.throwIfAborted();break}
      ctx.drawImage(v,0,0,w,h)
-     const next=await engine.frame(c,t)
+     const next=await engine.frame(c,t,probe)
      if(!next.f||Math.hypot((next.f.hips.x-f.hips.x)*ratio,next.f.hips.y-f.hips.y)>f.size*2.35)continue
      frames.push(next.f)
      if(next.joints)skeleton.push({t,joints:next.joints})
@@ -290,33 +300,17 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
     frames.sort((a,b)=>(a?.t??Infinity)-(b?.t??Infinity));skeleton.sort((a,b)=>a.t-b.t)
    }
   }
-  const events=detect(frames)
-  for(const jump of reviewJumps(events,frames,fps)){
-   const i=events.findIndex(e=>['air','spread','pivot','lift'].includes(e.code)&&Math.abs(e.t-jump.t)<.38)
-   if(i>=0)events.splice(i,1)
-   events.push(jump)
-  }
-  if(gear)events.push(...gear.events(),...gear.falls)
-  let music
+  let onsets,stop
   if(file&&!stream&&precision!=='fast'){
    progress('음악 강세와 동작 비교 중',.99)
    const beats=await audioTrack(file,duration,signal)
-   const hits=bodyAccents(frames)
-   const {events:rhythm,compared,aligned}=rhythmAnalysis(hits,beats)
-   music={beats:beats.length,hits:hits.length,compared,aligned}
-   for(const e of rhythm){
-    if(events.some(a=>['dropReview','dropLoose','dropPath','fall','drop0','drop1','drop2'].includes(a.code)&&Math.abs(a.t-e.t)<1))continue
-    events.push(e)
-   }
+   stop=beats.stop
+   onsets=beats.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])
   }
+  const data={w,h,fps,duration,precision,type:apparatus,onsets,stop,frames:frames.filter(Boolean),
+   apparatus:gear?.tracks||[],falls:gear?.falls||[]}
+  const {events,music,ending,range}=assessRecording(data)
   const readings=frames.filter(Boolean).map(f=>({t:f.t,tilt:f.tilt,wide:f.wide,left:f.leftBend,right:f.rightBend,arm:f.elbowAngle,side:f.wristSide,foot:!!f.line?.base,top:!!f.line?.tip,gap:f.line?.gap}))
-  const ending=endingCue(frames,duration)
-  const range=routineWindow(frames,ending,duration)
-  const nearEnd=ending?.t??duration
-  for(const e of events)if(['dropLoose','dropReview','dropPath'].includes(e.code)&&e.t>=nearEnd-2.4&&e.t<=nearEnd+.65){
-   e.code='dropFinalReview'
-   e.why='마지막 자세 근처에서 수구를 다시 잡았는지 확인하세요.'
-  }
   if(!events.length){
    for(const m of motions.sort((a,b)=>b.energy-a.energy)){
     if(m.strength<.13||m.energy<430||events.some(a=>Math.abs(a.t-m.t)<3))continue
@@ -324,8 +318,54 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
     if(events.length>=30)break
    }
   }
-  return {events,readings,music,ending,range,measurements:{w,h,fps,music,ending,range,frames:frames.filter(Boolean),apparatus:gear?.tracks||[]},visible:skeleton.length,total:frames.length,skeleton,engine:engine.name}
+  return {events,readings,music,ending,range,measurements:{...data,music,ending,range},
+   visible:skeleton.length,total:frames.length,skeleton,engine:engine.name}
  }finally{stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.removeAttribute('src');v.load()}
+}
+// The same scoring pass runs on live observations and exported measurements.
+// Older recordings have beat counts only. Never reconstruct missing timestamps.
+export function assessRecording(data){
+ const {frames,apparatus:tracks=[],type='자동',fps=10,onsets,stop,falls=[]}=data
+ const duration=data.duration??((frames.at(-1)?.t??0)+1/fps)
+ const events=detect(frames)
+ for(const jump of reviewJumps(events,frames,fps)){
+  const i=events.findIndex(e=>['air','spread','pivot','lift'].includes(e.code)&&Math.abs(e.t-jump.t)<.38)
+  if(i>=0)events.splice(i,1)
+  events.push(jump)
+ }
+ const traces=type==='자동'?autoEquipmentEvents(tracks):equipmentEvents(tracks)
+ if(type==='후프'||type==='자동'&&traces.some(e=>e.radius))
+  events.push(...hoopDifficulty(tracks,events))
+ events.push(...traces,...falls.map(e=>({...e})))
+ const ending=endingCue(frames,duration)
+ let music=data.music
+ if(onsets){
+  const beats=onsets.map(([t,strength,low,power])=>({t,strength,lowOnly:strength==null,
+   low:low==null?undefined:{t:low,strength:power}}))
+  beats.stop=stop
+  const hits=motionBeats(frames,events)
+  const final=endTiming(ending,beats.stop,beats,duration)
+  if(final)events.push(final)
+  const {events:rhythm,compared,aligned}=rhythmAnalysis(hits,beats)
+  music={beats:beats.length,hits:hits.length,compared,aligned,stop:beats.stop}
+  for(const e of rhythm){
+   if(final&&Math.abs(e.t-final.t)<.65)continue
+   if(events.some(a=>['dropReview','dropLoose','dropPath','fall','drop0','drop1','drop2'].includes(a.code)&&Math.abs(a.t-e.t)<1))continue
+   events.push(e)
+  }
+ }
+ const range=routineWindow(frames,ending,duration)
+ const nearEnd=ending?.t??duration
+ for(const e of events)if(['dropLoose','dropReview','dropPath'].includes(e.code)&&e.t>=nearEnd-2.4&&e.t<=nearEnd+.65){
+  if(finishLoss(e,tracks,ending,duration)){
+   e.code='dropEnd'
+   e.why='손을 벗어난 후프가 마무리 자세까지 몸과 떨어진 채 바닥에 남았습니다.'
+   continue
+  }
+  e.code='dropFinalReview'
+  e.why='마지막 자세 근처에서 수구를 다시 잡았는지 확인하세요.'
+ }
+ return {events:validEvents(events,duration,true),music,ending,range}
 }
 async function generate(key,parts,signal){
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}}),signal})

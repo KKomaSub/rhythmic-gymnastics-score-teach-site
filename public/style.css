@@ -185,7 +185,8 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #boardHint{display:block;padding:0 clamp(16px,3vw,34px) 10px;background:#fffbfc;font-size:12px;color:#656372}
 #scoreSheet{width:min(485px,94vw);font-variant-numeric:tabular-nums}
 #scorePreview{padding:13px 6px;color:#193d65;background:#eff5fa;border-radius:10px;font-weight:700;text-align:center;font-size:14px}
-#scoreEvidence{margin:12px 0}
+#scoreCounts{text-align:center;color:#545c70;font-size:13px;font-variant-numeric:tabular-nums;margin:10px 0 4px}
+#scoreEvidence{margin:5px 0 12px}
 .scoreRows{font-size:14px;border-bottom:1px solid var(--line)}
 .scoreRowTitle,.scoreScene{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:12px 0;text-align:left}
 .scoreRowTitle>span{font-weight:650}

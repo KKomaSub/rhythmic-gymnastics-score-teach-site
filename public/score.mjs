@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261217i'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261217j'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -18,15 +18,15 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  // Only the video interval and the timing option carry over from older settings.
  const base={body:0,app:0,a:10000,e:10000,p:0},taken=new Map(),skipped=new Map()
  const entries={body:[],app:[],a:[],e:[],p:[]},prior=new Map(),counts=new Map()
- const from=input.from??0,to=input.to??Infinity
- const timed=input.timing===true&&from>=0&&Number.isFinite(to)&&to>from
+ const from=input?.from??0,to=input?.to??Infinity
+ const timed=input?.timing===true&&from>=0&&Number.isFinite(to)&&to>from
  const seconds=timed?Math.round((to-from)*1000)/1000:null
  const timeCost=timed?Math.floor(Math.max(0,75-seconds,seconds-90))*50:0
  base.p=timeCost
  const {events:ordered,duplicates}=reconcile(events.filter(e=>e.t>=from&&e.t<=to))
  for(const e of duplicates.keys())if(component(e,lookup(e)))skipped.set(e,'같은 장면 중복')
  const lost=ordered.filter(e=>losses.includes(e.code))
- const body=[],risk=[]
+ const body=[],risk=[],apparatus=[]
  for(const e of ordered){
   const r=rotationRule(e,lookup(e)),key=component(e,r)
   if(!key)continue
@@ -51,7 +51,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   }
   prior.set(box,e)
   if(key==='body'){(e.code==='risk'?risk:body).push({e,val});continue}
-  if(key==='app'&&entries.app.length>=15){skipped.set(e,'수구난도 한도');continue}
+  if(key==='app'){apparatus.push({e,val});continue}
   const count=counts.get(e.code)||0
   if((e.code==='rhythm'||e.code==='connection')&&count>=20){skipped.set(e,'항목별 감점 한도');continue}
   if(['danceMissing','dynamicMissing'].includes(e.code)&&count>=2){skipped.set(e,'구성 요소 2개 한도');continue}
@@ -64,6 +64,16 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    if(i>=limit){skipped.set(e,'인정 개수 초과');continue}
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
+ }
+ const used=new Set()
+ for(const {e,val} of apparatus){
+  if(Number.isFinite(e.dbAt)){
+   const parent=entries.body.find(a=>a.t===e.dbAt&&e.start>=a.start&&e.end<=a.end&&a.code!=='risk')
+   if(!parent||used.has(parent)){skipped.set(e,'연결된 신체난도 미인정 또는 중복');continue}
+   used.add(parent)
+  }
+  if(entries.app.length>=15){skipped.set(e,'수구난도 한도');continue}
+  entries.app.push(e);base.app+=val;taken.set(e,val)
  }
  base.a=Math.max(0,base.a);base.e=Math.max(0,base.e)
  const has=taken.size>0
@@ -87,11 +97,16 @@ export function reviewImpact(events,event,lookup,input,choices){
 const q=id=>document.getElementById(id)
 const build=(tag,content,cls='')=>{const el=document.createElement(tag);el.className=cls;el.textContent=content;return el}
 const panelOrder=['body','app','d','a','e','p']
-function evidence(s,lookup,go,dialog,pending){
+function evidence(s,lookup,go,dialog,pending,music){
  const v=s.result,details=q('scoreEvidence')
  q('scorePreview').textContent=s.has?
   'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):
   '채점 가능한 장면이 없어 합계를 0점으로 표시합니다.'
+ const n=s.entries
+ const summary=['난도 '+(n.body.length+n.app.length)+'건','감점 '+(n.e.length+n.a.length)+'건']
+ if(n.p.length||s.timeCost)summary.push('벌점 '+fmt(v.p))
+ if(music?.hits)summary.push('박자 대조 '+music.compared+'/'+music.hits+'건')
+ q('scoreCounts').textContent=summary.join(' / ')
  details.replaceChildren()
  function scene(e,label){
   const b=build('button','','scoreScene')
@@ -200,7 +215,7 @@ export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScor
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
  q('scoreEdit').onclick=()=>{
-  evidence(s,lookup,go,dialog,pending)
+  evidence(s,lookup,go,dialog,pending,state.music)
   rangeControls(state,lookup,save,render,dialog)
   dialog.showModal();dialog.scrollTop=0
  }

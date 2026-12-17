@@ -368,12 +368,13 @@ test('two flights with a real landing survive even 0.65 s apart',()=>{
  assert.deepEqual(events.map(e=>e.code),['split','split'])
  assert.equal(scorecard(events).result.body,600)
 })
-test('two sides, independent corrections, and separate apparatus work are preserved',()=>{
+test('both knees in one action share one deduction while feet, arms and apparatus stay independent',()=>{
  const list=['knee','knee','foot','elbow','split','daHoop'].map((code,i)=>({t:2,code,side:i?'오른쪽':'왼쪽'}))
  const s=scorecard(list)
- assert.equal(s.taken.size,6)
- assert.equal(s.net,100)
- assert.equal(scorecard(list,undefined,{a:10000}).result.total,20100)
+ assert.equal(s.taken.size,5)
+ assert.equal(s.skipped.size,1)
+ assert.equal(s.net,200)
+ assert.equal(scorecard(list,undefined,{a:10000}).result.total,20200)
  assert.equal(sceneGroups(list).length,1)
 })
 test('late scoring survives a dense timeline',()=>{
@@ -784,4 +785,167 @@ test('known bonuses and deductions can lead to either side of 20 without bias fr
   const c=panelTotal({body:1900,app:1100,a,e,p:0})
   assert.equal(c.total,total)
  }
+})
+
+import {executionChecks} from './public/core.mjs'
+import {hoopDifficulty,ringEvidence,finishLoss} from './public/apparatus.mjs'
+import {endTiming,musicStop,motionBeats} from './public/music.mjs'
+import {assessRecording} from './public/analyze.mjs'
+import {preferDetail} from './public/pose.mjs'
+const highHold=()=>Array.from({length:9},(_,i)=>{
+ const frame={...f,t:i/10+1,size:.1,ratio:1,hips:{x:.5,y:.5},shoulders:{x:.5,y:.4},
+  leg:{x:.53,y:.42,visibility:.7},wrist:{x:.54,y:.32},reach:1.2,anchor:{x:.49,y:.67},base:{x:.49,y:.67},
+  flat:false,height:.84,tilt:6,conf:.61,thighVisible:true,wide:i===0||i===8?154:166,shape:'',
+  supportSide:'왼쪽',bend:169,extension:i===0||i===8?157:168,supportAngle:172,reliable:true}
+ if(i===4)frame.posture=[[.5,-1.9],[.41,-1.77],[0,.8],[.3,-.8],[-.1,1.7],[.4,-1.8]]
+ if(i>0&&i<8&&i!==4)for(const k of ['extension','supportAngle','supportSide','bend','base','feet','reliable'])delete frame[k]
+ return frame
+})
+test('a planted upright balance survives ankle occlusion with independent shape and duration checks',()=>{
+ const held=highHold()
+ const e=detect(held)
+ assert.deepEqual(e.map(a=>a.code),['balance','balanceMedium','brief'])
+ assert.equal(scorecard(e).net,-300)
+ assert.deepEqual(assessRecording({frames:held,fps:10}).events,e)
+ assert.equal(detect(held.slice(0,-1)).some(a=>a.code==='brief'),false)
+ const long=held.map(f=>({...f,t:f.t*1.4}))
+ assert.ok(detect(long).some(a=>a.code==='balance'))
+ assert.ok(!detect(long).some(a=>a.code==='brief'))
+ assert.ok(!detect(held.map(a=>({...a,posture:null}))).some(a=>rules[a.code]))
+ assert.ok(!detect(held.map((a,i)=>({...a,anchor:{x:.41+.018*i,y:.67}}))).some(a=>rules[a.code]))
+ assert.ok(!detect(held.filter(a=>a.t<1.4||a.t>1.7)).some(a=>rules[a.code]))
+})
+test('split series can begin with a diagonal, partially occluded leap only with both ground contacts',()=>{
+ const peak={...f,t:1,wide:169,extension:149,bend:151,conf:.66,reliable:true,thighVisible:true,tilt:6,flat:true}
+ const a={...ground,t:.7,anchor:f.base},b={...ground,t:1.31,anchor:f.base}
+ const inside={...peak,t:1.03,wide:164,extension:undefined,bend:undefined,flat:false,reliable:false}
+ const last={...peak,t:1.07,wide:166,extension:152,bend:164,flat:false}
+ const first=[a,peak,inside,last,b]
+ const list=detect([...first,{...f,t:1.78},{...f,t:1.83,wide:162},{...b,t:2.1}])
+ assert.deepEqual(list.map(e=>e.code),['split','splitMedium','split'])
+ for(const missing of [a,b,inside,peak,last])assert.ok(!detect(first.filter(a=>a!==missing)).some(e=>rules[e.code]))
+ assert.ok(!detect(first.map(a=>({...a,anchor:f.base}))).some(e=>rules[e.code]))
+})
+test('one segment penalty per action, even on both sides, but two distinct flights are independent',()=>{
+ const rows=[{t:1,code:'knee',start:.7,end:1.28,flight:true,side:'왼쪽'},
+  {t:1.08,code:'knee',start:.7,end:1.28,flight:true,side:'오른쪽'},
+  {t:1.61,code:'knee',start:1.31,end:1.9,flight:true,side:'왼쪽'}]
+ assert.equal(scorecard(rows).result.e,9800)
+})
+test('a pivot can have visible execution evidence without inventing a complete turn',()=>{
+ const e={t:1.3,start:1,end:2,code:'pencheSpin'}
+ const a={...highHold()[4],t:1.3,tilt:108,wide:164,extension:176}
+ const b={...a,t:1.4,wide:163,reliable:false,extension:null}
+ const checks=rows=>executionChecks(rows,[e])
+ assert.deepEqual(checks([a,b]).map(a=>a.code),['pivotMedium'])
+ assert.equal(scorecard([e,...checks([a,b])]).result.d,0)
+ assert.deepEqual(checks([a]),[])
+ assert.deepEqual(checks([a,{...b,wide:178}]),[])
+ assert.deepEqual(checks([a,{...b,thighVisible:false}]),[])
+})
+test('lateral elbow correction survives one occlusion but needs corroboration by both arms',()=>{
+ const seq=Array.from({length:7},(_,i)=>({...features(pose(),1,i/10),conf:.7,wristSide:'오른쪽',
+  elbowAngle:143,reach:.12,arm:[1,5].includes(i)?{min:143,max:179,up:false,side:'오른쪽',point:{x:.4,y:.5,visibility:.8}}:null}))
+ assert.deepEqual(executionChecks(seq,[]).map(a=>a.code),['elbow'])
+ assert.deepEqual(executionChecks(seq.slice(0,-2),[]),[])
+ assert.deepEqual(executionChecks(seq.map((a,i)=>i===3?{...a,elbowAngle:180}:a),[]),[])
+})
+test('toe deductions need measured toe and heel on the same extended leg',()=>{
+ const e={code:'split',flight:true,t:1,start:.72,end:1.3}
+ const row={...f,conf:.7,ratio:1,reliable:true,foot:{side:'왼쪽',point:f.base,angle:119}}
+ const checks=rows=>executionChecks(rows,[e]).map(a=>a.code)
+ assert.deepEqual(checks([row,{...row,t:1.07}]),['foot'])
+ assert.deepEqual(checks([row,{...row,t:1.07,foot:null}]),[])
+ assert.deepEqual(checks([row,{...row,t:1.07,anchor:f.base}]),[])
+ assert.equal(features(pose(),1,0).foot,undefined)
+})
+test('a hoop needs two distinct segments, a valid DB and an independent second criterion',()=>{
+ const path=[0,1,2].map(i=>({x:.4+.06*i,y:.35,r:.1,ratio:1,size:.1,bx:.6*i,by:0,t:.9+.1*i,
+  count:36,free:true,gap:.72,inMask:[0,1,5][i],outMask:[5,4,0][i]}))
+ const db={code:'split',flight:true,t:1,start:.8,end:1.2,x:.5,y:.4}
+ const da=hoopDifficulty(path,[db])
+ assert.equal(da.length,1)
+ const events=validEvents([db,...da],2,true)
+ assert.equal(scorecard(events).result.d,500)
+ assert.equal(scorecard(events.filter(e=>e.code==='daHoop')).result.d,0)
+ assert.equal(scorecard([...events,{code:'drop0',t:1.12}]).result.d,0)
+ assert.deepEqual(hoopDifficulty(path,[]),[])
+ assert.deepEqual(hoopDifficulty(path.map(p=>({...p,inMask:p.inMask&1})),[db]),[])
+ assert.deepEqual(hoopDifficulty(path.map(p=>({...p,free:false})),[db]),[])
+ assert.deepEqual(hoopDifficulty(path.map(p=>({...p,inMask:undefined})),[db]),[])
+ assert.equal(hoopDifficulty(path.map(p=>({...p,free:false,under:true,gap:.14})),[db]).length,1)
+ const blank=ringEvidence({x:0,y:0,r:1},Array(12).fill(null),null)
+ assert.ok(!blank.under&&!blank.inMask&&!blank.outMask&&!blank.clear)
+})
+test('hoop at the end needs a sustained, free and detached rim after the fall',()=>{
+ const loss={t:80,code:'dropLoose'},end={t:80.2,weight:2.42}
+ const path=Array.from({length:12},(_,i)=>({t:80+i/10,x:.42,y:.76,r:.07,ratio:1.5,ground:.05,free:true,clear:true,count:36}))
+ assert.ok(finishLoss(loss,path,end,84))
+ for(const key of ['free','clear'])assert.ok(!finishLoss(loss,path.map((a,i)=>i===6?{...a,[key]:false}:a),end,84))
+ assert.ok(!finishLoss(loss,path.slice(0,6),end,84))
+ assert.ok(!finishLoss(loss,path.map((p,i)=>({...p,x:p.x+i*.03})),end,84))
+ assert.ok(!finishLoss({...loss,code:'floorRollReview'},path,end,84))
+})
+test('end of music requires a sustained silence and a separate, confident stop',()=>{
+ const full=new Float32Array(4101).fill(.28)
+ full.fill(0,4000)
+ const end=musicStop({full}),beats=[77.5,78,78.5,79,79.5].map(t=>({t}))
+ assert.equal(end,80)
+ const pose={x:.5,y:.3,t:79.2,weight:2.6}
+ assert.equal(endTiming(pose,end,beats,82).code,'endMusic')
+ assert.equal(endTiming({...pose,t:79.9},end,beats,82),undefined)
+ assert.equal(endTiming({...pose,weight:1},end,beats,82),undefined)
+ full.fill(.09,4090)
+ assert.equal(musicStop({full}),undefined)
+})
+test('one continuous arm sweep is a musical accent and multiple hits cannot be made from a single landing',()=>{
+ const frames=[.42,.62,.96,1.37,.9,.65,.34].map((x,i)=>({t:i/10,ratio:1,size:.1,conf:.72,tilt:4,
+  shoulders:{x:.4,y:.3},hips:{x:.4,y:.4},wrist:{x:.4+.1*x,y:.28,visibility:.8},wristSide:'왼쪽',reach:.2}))
+ assert.equal(motionBeats(frames,[]).length,1)
+ assert.equal(motionBeats(frames.slice(2,5),[]).length,0)
+})
+test('a second crop cannot move the gymnast or reuse another timestamp',()=>{
+ const a={f:{...f,ratio:1,shoulders:{x:.4,y:.2},tilt:8,reliable:false,conf:.48}}
+ const b={f:{...a.f,reliable:true,conf:.6}}
+ assert.equal(preferDetail(a,b,1,true),b)
+ for(const bad of [{t:5},{anchor:f.base},{hips:{x:.9,y:.5}},{tilt:85},{bend:100}]){
+  assert.equal(preferDetail(a,{f:{...b.f,...bad}},1,true),a)
+ }
+})
+test('a short gap at the apex is reread only when both hips visibly rise above ground',()=>{
+ const frame=t=>({...features(pose(),1,t),t,reach:.3,wide:12,tilt:5,height:-.7})
+ const left=frame(.1),right=frame(.4)
+ const grounded=t=>({...frame(t),hips:{x:left.hips.x,y:left.hips.y+left.size*.4}})
+ const seq=[grounded(0),left,null,null,right,grounded(.5)]
+ const targets=recoveryTargets(seq,10)
+ assert.equal(targets.length,1)
+ assert.equal(targets[0].flight,true)
+ assert.equal(targets[0].t,.25)
+ assert.equal(recoveryTargets(seq.slice(1),10).length,0)
+ assert.equal(recoveryTargets([frame(0),left,null,null,right,frame(.5)],10).length,0)
+ assert.equal(detect(seq).some(e=>rules[e.code]),false)
+})
+test('a saved summary alone cannot add a music penalty, and sparse timing never means automatic faults',()=>{
+ const seq=highHold()
+ const music={beats:250,compared:5,aligned:0,hits:17}
+ const replay=assessRecording({frames:seq,music})
+ assert.deepEqual(replay.music,music)
+ assert.equal(scorecard(replay.events).result.a,10000)
+ const onsets=Array.from({length:10},(_,i)=>[i/2,1,null,null])
+ const r=assessRecording({frames:seq,onsets,music})
+ assert.equal(r.music.beats,10)
+ assert.equal(scorecard(r.events).result.a,10000)
+})
+test('a sudden change of camera scale cannot prove a pivot error',()=>{
+ const a={...highHold()[4],t:1.4,tilt:111,wide:169}
+ const b={...a,t:1.5,size:a.size*2}
+ assert.deepEqual(executionChecks([a,b],[{code:'pencheSpin',t:1.4,start:1,end:2}]),[])
+})
+test('a fully reconstructed hold supersedes an apparent short hold over a visible fragment',()=>{
+ const sample=highHold()[4]
+ const rows=Array.from({length:13},(_,i)=>({...sample,t:1+i/10,shape:i>=2&&i<=8?'balance':''}))
+ const events=detect(rows)
+ assert.equal(events.filter(e=>e.code==='balance').length,1)
+ assert.equal(events.filter(e=>e.code==='brief').length,0)
+ assert.ok(events.some(e=>e.code==='balanceMedium'))
 })

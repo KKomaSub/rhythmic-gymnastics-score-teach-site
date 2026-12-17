@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261217i'
+import {features} from './core.mjs?v=261217j'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -15,7 +15,7 @@ async function blaze(){
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
 async function tensor(detail=true){
- const worker=new Worker('/inference.mjs?v=261217i')
+ const worker=new Worker('/inference.mjs?v=261217j')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -120,6 +120,23 @@ export function jumpedTrack(last,f,ratio){
  return dt>0&&dt<=.95&&Math.hypot((f.hips.x-last.hips.x)*ratio,f.hips.y-last.hips.y)>
   last.size*(1.9+dt*4.5)
 }
+// Target a second, differently oriented crop at a *measured* instant.
+// Never splice neighbouring timestamps together or change the tracked subject.
+export function preferDetail(a,b,ratio,flight=false){
+ if(!a||!b||a.f.t!==b.f.t)return a
+ const f=a.f,g=b.f
+ const move=(p,q)=>Math.hypot((p.x-q.x)*ratio,p.y-q.y)/f.size
+ if(!g.reliable||g.conf<.42||g.conf<f.conf-.14||g.bend<130||f.reliable||
+    Math.abs(g.size/f.size-1)>.43||move(f.hips,g.hips)>.61||move(f.shoulders,g.shoulders)>.78||
+    Math.abs(g.tilt-f.tilt)>29||f.line?.tip&&!g.line?.tip||f.shape&&!g.shape)return a
+ if(flight){
+  if(g.anchor||g.feet>g.hips.y+.92*g.size||g.wide<122||g.extension<116)return a
+ }else{
+  if(!g.anchor||!f.anchor||move(g.anchor,f.anchor)>.38||g.wide<123||f.wide>145&&Math.abs(g.wide-f.wide)>26)return a
+ }
+ return b
+}
+
 export async function tracker(w,h,precision){
  const ratio=w/h,edge=Math.max(w,h)
  const dim=precision==='fast'?144:192
@@ -185,7 +202,7 @@ export async function tracker(w,h,precision){
    }catch(err){console.warn('Recovery',err.message)}
    if(best)return {f:best.f,joints:coco.slice(5).map(i=>best.p[i]?.visibility>=.32?[best.p[i].x,best.p[i].y]:null)}
   },
-  async frame(src,t){
+  async frame(src,t,probe){
    tc.drawImage(src,0,0,tiny.width,tiny.height)
    const data=tc.getImageData(0,0,tiny.width,tiny.height).data,gray=new Uint8Array(data.length/4)
    for(let i=0;i<gray.length;i++)gray[i]=(data[4*i]+2*data[4*i+1]+data[4*i+2])>>2
@@ -264,6 +281,15 @@ export async function tracker(w,h,precision){
         Math.hypot((alt.f.hips.x-a.hips.x)*ratio,alt.f.hips.y-a.hips.y)<a.size*.74&&
         (!a.line?.tip||alt.f.line?.tip&&alt.f.line?.base&&alt.f.conf>=a.conf-.08)&&
         (alt.f.line?.tip||alt.f.floor&&!a.floor&&alt.f.conf>=a.conf-.03||alt.f.conf>a.conf+.045))found=alt
+    }
+    // A modest turn of the input separates overlapping legs in a second
+    // sample of the same pixels. Limit this to planned detail shots.
+    if(found&&probe&&!found.f.reliable&&found.f.tilt<52&&found.f.conf>=.29&&
+       (probe==='air'||found.f.anchor&&found.f.wide>115)){
+     const a=found.f
+     const angle=(a.shoulders.x>a.hips.x?-1:1)*(probe==='air'?.64:.36)
+     const alt=await infer(src,square(a.hips.x*w,a.hips.y*h,a.size*h*6.4),t,angle)
+     found=preferDetail(found,alt,ratio,probe==='air')
     }
    }catch(e){
     console.warn('Pose inference',e.message)

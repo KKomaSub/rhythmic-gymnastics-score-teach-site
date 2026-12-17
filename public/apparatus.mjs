@@ -1,4 +1,4 @@
-// Local geometric evidence for review only. No score depends on this module.
+// Geometric tracks stay unscored unless separate body and apparatus checks agree.
 const directions=Array.from({length:48},(_,i)=>[Math.cos(i*Math.PI/24),Math.sin(i*Math.PI/24)])
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 function pixels(gray,w,h){
@@ -126,6 +126,72 @@ export function overlapsHead(center,r,head,shoulders,hips){
  const projected={x:shoulders.x+.38*(shoulders.x-hips.x),y:shoulders.y+.38*(shoulders.y-hips.y)}
  return distance(projected,center)<r*.8
 }
+// Inside/outside is tracked by segment, not by the number of landmarks.
+// Opposite legs count as one segment. Unseen segments cannot cross the rim.
+export function ringEvidence(ring,points,head){
+ const mid=(a,b)=>a&&b&&{x:(a.x+b.x)/2,y:(a.y+b.y)/2}
+ const shoulder=mid(points[0],points[1]),hips=mid(points[6],points[7])
+ const centre=mid(shoulder,hips),legL=mid(points[6],points[8]),legR=mid(points[7],points[9])
+ const radius=p=>p?distance(p,ring)/ring.r:NaN
+ const within=points=>points.reduce((bits,p,i)=>bits|(radius(p)<.78?1<<i:0),0)
+ const outside=points=>points.reduce((bits,p,i)=>bits|(radius(p)>1.14?1<<i:0),0)
+ const marks=[centre,head,legL,legR]
+ const hands=points.slice(4,6)
+ const under=hands.length===2&&hands.every(Boolean)&&hands.some(hand=>Math.abs(radius(hand)-1)<.28&&
+  [8,9].some(k=>{
+   const knee=points[k],ankle=points[k+2],hip=points[k-2]
+   if(!knee||!ankle||!hip||knee.y>hip.y+.12*ring.r)return false
+   // Require a wrist directly below a visible leg segment.
+   return [[hip,knee],[knee,ankle]].some(([a,b])=>{
+    if(Math.abs(b.x-a.x)<.32*ring.r)return false
+    const u=(hand.x-a.x)/(b.x-a.x)
+    return u>=0&&u<=1&&hand.y>a.y+u*(b.y-a.y)+.13*ring.r
+   })
+  }))
+ const clear=points.length===12&&points.every(p=>p&&radius(p)>1.18)&&
+  [centre,shoulder,hips,legL,legR].every(p=>radius(p)>1.2)
+ return {inMask:within(marks),outMask:outside(marks),under,clear}
+}
+// Qualify a hoop passage only inside an observed body difficulty and
+// with a second independently supported criterion (FIG 5.4.3 and 5.8).
+export function hoopDifficulty(tracks,body){
+ const credits=[]
+ const multiple=mask=>!!(mask&1&&mask&14||mask&2&&mask&12)
+ for(const db of body){
+  if(!(db.end>db.start)||!['split','balance','sideHold','sideHelp','uprightFree','horizontal','passe','turn','pencheTurn','fouettePair'].includes(db.code))continue
+  const rows=tracks.filter(p=>p.r&&p.t>=db.start&&p.t<=db.end&&p.count>=31&&p.inMask!=null&&
+    (db.code!=='split'||Math.abs(db.t-p.t)<.205))
+  for(let i=2;i<rows.length;i++){
+   const path=rows.slice(i-2,i+1),[a,b,c]=path
+   if(c.t-a.t<.14||path.some((p,k)=>k&&(p.t-path[k-1].t>.235||
+    Math.abs(p.r/a.r-1)>.21||Math.abs(p.size/a.size-1)>.3||
+    Math.hypot((p.x-path[k-1].x)*p.ratio,p.y-path[k-1].y)>1.48*p.r)))continue
+   const enter=a.outMask&c.inMask,exit=a.inMask&c.outMask
+   const mask=multiple(enter)?enter:exit
+   if(!multiple(mask)||!(b.inMask&mask)||Math.hypot(a.bx-c.bx,a.by-c.by)<.9)continue
+   const free=path.every(p=>p.free&&p.gap>.54)&&Math.hypot((c.x-a.x)*a.ratio,c.y-a.y)>.75*a.r
+   const under=!free&&path.filter(p=>p.under).length>=2&&path.every(p=>p.gap<.4)
+   if(!free&&!under)continue
+   const basis=free?'양손 분리':'다리 아래 손목'
+   credits.push({code:'daHoop',x:b.x,y:b.y,t:b.t,radius:b.r,start:a.t,end:c.t,dbAt:db.t,
+    metric:'신체난도 / '+basis,why:'두 신체 구간의 후프 통과와 신체난도, '+basis+' 조건이 함께 보입니다.'})
+   break
+  }
+ }
+ return credits
+}
+// An observed release plus a detached, grounded rim through the finish.
+// Failure to track the hoop, a floor roll, or a cut cannot prove a loss.
+export function finishLoss(loss,tracks,ending,duration){
+ if(loss.code!=='dropLoose'||!(ending?.weight>=2.3)||loss.t<ending.t-1.6||
+   loss.t>ending.t+.35||duration-ending.t<1.15)return false
+ const trail=tracks.filter(p=>p.r&&p.t>=loss.t&&p.t<=ending.t+1.1)
+ const a=trail[0],b=trail.at(-1)
+ if(trail.length<5||a.t!==loss.t||b.t<ending.t+.83||b.t-a.t<.58)return false
+ return trail.every((p,i)=>p.free&&p.clear&&Math.abs(p.ground)<.31&&p.count>=31&&
+  Math.abs(p.r/a.r-1)<.23&&Math.hypot((p.x-a.x)*a.ratio,p.y-a.y)<.75*a.r&&(!i||p.t-trail[i-1].t<.25))
+}
+
 export function equipment(type){
  const falling=type==='후프'?null:fallTracker(type)
  const canvas=document.createElement('canvas'),side=240
@@ -157,7 +223,7 @@ export function equipment(type){
    let ring
    // Sample an observed rim more often, as a release can reach the
    // floor within two ordinary ring searches.
-   if(type!=='곤봉'&&f.t-lastRing>=(f.t-recentRing<=.37 ? .085 : .145)){
+   if(type!=='곤봉'&&f.t-lastRing>=(f.t-recentRing<=.37||f.wide>110||f.tilt>72 ? .085 : .145)){
     lastRing=f.t
     const shoulders=point([f.shoulders.x,f.shoulders.y]),hips=point([f.hips.x,f.hips.y]),head=f.head&&point([f.head.x,f.head.y])
     ring=hoop(gray,side,side,size*side/span,hands,(p,r)=>overlapsHead(p,r,head,shoulders,hips))
@@ -176,6 +242,8 @@ export function equipment(type){
      recentRing=f.t
      p.gap=gap
      p.free=hands.length===2&&Math.min(...offsets)>.52
+     const head=f.head&&point([f.head.x,f.head.y])
+     Object.assign(p,ringEvidence(p,joints.map(point),head))
      const ankle=f.anchor?.y??f.feet
      if(Number.isFinite(ankle))p.ground=(y0+(p.y+p.r)*span/side-ankle*src.height)/size
     }
@@ -184,10 +252,6 @@ export function equipment(type){
     const inside=p.r?[0,1,6,7,8,9,10,11].filter(i=>joints[i]&&distance(point(joints[i]),p)<.91*p.r).length:0
     tracks.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
    }
-  },
-  events(){
-   if(type!=='자동')return equipmentEvents(tracks)
-   return autoEquipmentEvents(tracks)
   }
  }
 }
