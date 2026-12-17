@@ -111,7 +111,8 @@ export function equipment(type){
    }
    const x=(x0+p.x*span/side)/src.width,y=(y0+p.y*span/side)/src.height
    if(x<0||x>1||y<0||y>1)return
-   tracks.push({...p,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
+   const inside=p.r?[0,1,6,7,8,9,10,11].filter(i=>joints[i]&&distance(point(joints[i]),p)<.91*p.r).length:0
+   tracks.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
   },
   events(){
    const out=[]
@@ -126,6 +127,17 @@ export function equipment(type){
     })
     if(!previous.length)continue
     const e={t:p.t,x:p.x,y:p.y,code:p.r?'hoopTrace':'clubTrace',why:p.r?'이동하는 원형 윤곽을 확인하세요.':'손목 근처에서 가느다란 물체의 방향이 바뀌었습니다.',radius:p.r,score:p.score}
+    const trace=previous.slice(-5)
+    if(p.r&&trace.some(a=>a.inside===0&&p.inside>=2||a.inside>=2&&p.inside===0)){
+     e.code='passReview';e.why='후프 안쪽에 보이는 관절이 바뀌었습니다. 실제 통과와 기준 두 가지를 확인하세요.'
+    }else if(!p.r&&trace.length>=2){
+     const path=[...trace,p]
+     const arc=path.slice(1).map((a,i)=>Math.atan2(a.dy*path[i].dx-a.dx*path[i].dy,a.dx*path[i].dx+a.dy*path[i].dy))
+     if(Math.abs(arc.reduce((s,a)=>s+a,0))>2.6&&arc.every(a=>Math.abs(a)<2.85)){
+      e.code='circleReview';e.why='손 근처 곤봉의 방향이 연속으로 바뀌었습니다. 두 곤봉과 난도 기준을 확인하세요.'
+     }
+    }
+    if(e.code.endsWith('Review'))e.score+=100
     const last=out.at(-1)
     if(!last||p.t-last.t>2.4)out.push(e)
     else if(p.score>last.score)out[out.length-1]=e

@@ -253,3 +253,83 @@ test('unsupported side extension, deep forward hinge and a passing kick stay dis
  assert.equal(run()[0].code,'penche')
  assert.ok(!detect([features(p,1,0)]).length)
 })
+
+import {scorecard} from './public/score.mjs'
+import {rotationSequences} from './public/core.mjs'
+test('scoreboard sums panels once, including an explicit zero penalty',()=>{
+ const {result,unknown}=scorecard([],undefined,{body:6700,app:3400,a:7300,e:7100,p:0})
+ assert.deepEqual(result,{body:6700,app:3400,d:10100,a:7300,e:7100,p:0,total:24500})
+ assert.deepEqual(unknown,[])
+})
+test('automatic points go into exactly one panel and manual entries replace it',()=>{
+ const list=['split','daHoop','rhythm','knee','lineOut','passReview'].map((code,t)=>({code,t}))
+ assert.deepEqual(scorecard(list).result,{body:300,app:200,d:500,a:9900,e:9900,p:300,total:20000})
+ const trimmed=scorecard(list,undefined,{from:1,to:3,e:8125})
+ assert.deepEqual(trimmed.result,{body:0,app:200,d:200,a:9900,e:8125,p:0,total:18225})
+ assert.deepEqual(trimmed.unknown,['body','p'])
+ assert.equal(scorecard([{code:'passReview',t:4}]).result.total,null)
+ assert.equal(scorecard(list,undefined,{from:8}).result.total,null)
+})
+test('exclude repeated DB, select eight highest, count four risks and first fifteen DA',()=>{
+ const names=['passe','passe','balance','turn','split','horizontal','pencheTurn','fouettePair','sideHold','splitPivotHeld',...Array(5).fill('risk'),...Array(15).fill('daHoop'),'daMill']
+ const list=names.map((code,i)=>({code,t:i*4}))
+ const s=scorecard(list)
+ assert.equal(s.entries.body.length,12)
+ assert.equal(s.result.body,3500)
+ assert.equal(s.result.app,3000)
+ assert.equal(s.skipped.size,4)
+})
+test('repeated leg sweeps need shoulder reversals, extension and a planted foot',()=>{
+ const seq=Array.from({length:36},(_,i)=>({...f,t:i/10,shoulders:f.knee,anchor:f.base,tilt:5,ratio:1,conf:.82,swing:i%8<4?-1:1,facing:i%8<4?.51:-.51,stretched:true,wide:87}))
+ assert.deepEqual(rotationSequences(seq).map(a=>a.code),['fouettePair'])
+ for(const patch of [{swing:1},{facing:.6},{stretched:false},{anchor:null}])assert.deepEqual(rotationSequences(seq.map(a=>({...a,...patch}))),[])
+})
+test('time penalties require an explicit exercise interval and replace per-second events',()=>{
+ const row=[{code:'knee',t:15},{code:'lineOut',t:20},{code:'timeFault',t:25}]
+ assert.equal(scorecard(row).result.p,350)
+ for(const [length,p] of [[74,350],[75,300],[90.99,300],[91,350],[92,400]]){
+  const s=scorecard(row,undefined,{from:2.32,to:2.32+length,timing:true})
+  assert.equal(s.result.p,p)
+  assert.equal(s.result.total,19900-p)
+ }
+ assert.equal(scorecard(row,undefined,{from:0,to:92,timing:true,p:0}).result.p,0)
+ assert.equal(scorecard([],undefined,{from:0,to:90,timing:true}).result.total,null)
+})
+test('sustained split deductions need agreement across both leg measurements',()=>{
+ const line={upper:f.leg,base:f.base,tip:true,gap:.95,dir:1}
+ const seq=Array.from({length:11},(_,i)=>({...f,t:i/9,shoulders:f.knee,ratio:1,wide:167,extension:166,tilt:90,line,reliable:true,flat:false,supportSide:'오른쪽'}))
+ assert.deepEqual(detect(seq).map(e=>e.code),['sideHold','balanceMedium'])
+ assert.deepEqual(detect(seq.map(a=>({...a,extension:144}))).map(e=>e.code),['sideHold'])
+ assert.deepEqual(detect(seq.map(a=>({...a,bend:151}))).map(e=>e.code),['sideHold','balanceMedium','knee'])
+})
+test('only a pause between moving poses is reviewable, never an automatic artistry fault',()=>{
+ const seq=Array.from({length:100},(_,i)=>({...f,flat:false,t:i/10,ratio:1,wide:28,height:-.8,posture:[[i>=40&&i<=53?0:1,0]]}))
+ const list=detect(seq)
+ assert.deepEqual(list.map(e=>e.code),['flowReview'])
+ assert.equal(scorecard(list).result.total,null)
+ assert.equal(detect(seq.slice(40)).length,0)
+})
+test('occluded split uses upright endpoints for a time bound, never for difficulty credit',()=>{
+ const line={upper:f.leg,base:f.base,tip:true,gap:.95,dir:1}
+ const frames=Array.from({length:9},(_,i)=>({...f,t:i/10,tilt:i===0||i===8?35:80,wide:i===5||i===6?172:undefined,flat:false,shoulders:f.knee,ratio:1,line:i===5||i===6?line:null}))
+ assert.deepEqual(detect(frames).map(e=>e.code),['inclineReview','brief'])
+ assert.deepEqual(detect(frames.slice(1)).map(e=>e.code),['inclineReview'])
+ assert.ok(!detect(frames.map(a=>({...a,line:null}))).some(e=>rules[e.code]))
+})
+import {reviewImpact} from './public/score.mjs'
+import {confirmations} from './public/review.mjs'
+test('one review can have several mutually exclusive impacts without changing the original',()=>{
+ const event={t:3,code:'passReview'},list=[event]
+ const calc=input=>reviewImpact(list,event,undefined,input,confirmations.passReview).map(a=>a.delta)
+ assert.deepEqual(calc({}),[200,-300])
+ assert.deepEqual(calc({app:3400}),[0,-300])
+ assert.deepEqual(calc({from:5}),[0,0])
+ assert.equal(scorecard(list).result.total,null)
+})
+test('a short split may have a measured duration limit even if contact remains uncertain',()=>{
+ const line={upper:f.leg,base:f.base,tip:true,gap:null,dir:1}
+ const seq=Array.from({length:5},(_,i)=>({...f,t:1+i/9,ratio:1,shoulders:f.knee,tilt:85,line,flat:false}))
+ const edge=t=>({...seq[0],line:null,t,tilt:36,wide:25})
+ assert.deepEqual(detect([edge(.88),...seq,edge(1.64)]).map(e=>e.code),['sideReview','brief'])
+ assert.deepEqual(detect([edge(.88),...seq]).map(e=>e.code),['sideReview'])
+})

@@ -1,6 +1,7 @@
-import {feedback,openReview,confirmations,normalizeName} from './review.mjs'
-import {skillNames,observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs'
-import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs'
+import {showScore,scorecard} from './score.mjs?v=261217c'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217c'
+import {skillNames,observations,rules,score,clock,pdf,youtube,validEvents} from './core.mjs?v=261217c'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217c'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -82,7 +83,9 @@ function guide(e){
  $('#advice').textContent=f.tip
  const verify=$('#verify')
  verify.replaceChildren()
- for(const [code,text] of checks(e)){
+ const traces={clubTrace:confirmations.circleReview,hoopTrace:confirmations.passReview}
+ const actions=traces[e.code]?.filter(([code])=>Object.hasOwn(state.table||rules,code))||checks(e)
+ for(const [code,text] of actions){
   const btn=make('button','',text+' '+score(rule({code})[2]))
   btn.onclick=()=>manual(e,code)
   verify.append(btn)
@@ -188,6 +191,8 @@ function filtered(){
 }
 function render(){
  setupSkills()
+ showScore(state,rule,save,e=>{tab=0;$('#category').value='';current=e;render();select(e)},checks,render)
+ $('#scoreEdit').onpointerdown=pause
  $('#coach').hidden=!state.events.length
  lastGuide=null
  $('#observed').hidden=tab!==3&&!state.events.some(e=>!rule(e)[2])
@@ -196,15 +201,17 @@ function render(){
  $('#end').textContent=clock(state.duration);$('#scrub').max=state.duration
  $('#filter span').textContent=$('#category').value.replace(/^skill:/,'')||'종류'
  all('#tabs button').forEach((b,i)=>{b.classList.toggle('on',tab===i);b.setAttribute('aria-pressed',tab===i)})
- let minus=0,plus=0
+ const card=scorecard(state.events,rule,state.points)
+ let minus=0,plus=0,counted=0
  for(let e of events){
   const [group,name,n,why]=rule(e),pos=n>0
-  if(pos)plus+=n;else minus+=n
+  const included=card.taken.has(e)
+  if(included){if(pos)plus+=n;else minus+=n;counted++}
   const b=make('button','event'+(pos?' positive':n?'':' neutral')),meta=make('span','meta'),tm=make('time','',clock(e.t))
   icon(tm,'time')
   const skill=skillOf(e)
   meta.append(tm,skill&&!name.includes(skill)?skill:group)
-  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?score(n):checks(e).length?'검토':'동작'),make('small','',e.why||why))
+  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?(included?'':'제외 ')+score(n):checks(e).length?'검토':'동작'),make('small','',e.why||why))
   b.title=why;b.onclick=()=>select(e);b.event=e;list.append(b)
   const m=make('b',pos?'positive':n?'':'neutral');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
   const thumb=make('button','thumb');thumb.event=e;thumb.title=name;thumb.onclick=b.onclick
@@ -219,7 +226,7 @@ function render(){
   list.append(review)
  }
  if(!events.length)list.append(make('p','empty',state.events.length?'이 종류의 장면이 없습니다.':'기록된 장면이 없습니다.'))
- const missing=state.kind!=='demo'&&!events.some(e=>rule(e)[2])
+ const missing=state.kind!=='demo'&&!counted
  $('#totals .minus').textContent=missing?'—':score(minus);$('#totals .plus').textContent=missing?'—':score(plus)
  $('#prev').disabled=$('#next').disabled=!events.length
  paint(time)
@@ -336,6 +343,7 @@ async function thumbs(s){
 }
 function finish(s,result){
  if(state!==s)return
+ s.finished=true
  const measured=Number.isInteger(result.total)
  s.events=validEvents(result.events,s.duration,measured).filter(e=>Object.hasOwn(s.table,e.code)||measured&&Object.hasOwn(observations,e.code))
  if(measured){
@@ -515,7 +523,7 @@ async function ruleInfo(){
     if(!rows.length)throw Error('대응 항목이 없습니다.')
     const next={}
     for(const a of rows){
-     const r=rules[a.code];next[a.code]=[...r.slice(0,2),Math.round(a.points*10),r[3],a.page]
+     const r=rules[a.code];next[a.code]=[...r.slice(0,2),Math.round(a.points*20)/2,r[3],a.page]
     }
     block.replaceChildren(link('원문 대조',apiInfo.url),make('p','','확인한 항목만 다음 분석에 적용하세요.'))
     for(const [code,r] of Object.entries(next)){

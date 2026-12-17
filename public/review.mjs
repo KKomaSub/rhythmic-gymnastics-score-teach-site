@@ -1,6 +1,16 @@
-import {rules,observations,score,clock} from './core.mjs'
+import {rules,observations,score,clock} from './core.mjs?v=261217c'
 
 export const confirmations={
+ inclineReview:[['frontFree','앞 무보조'],['frontHeld','앞 보조'],['sideHold','옆 무보조'],['sideHelp','옆 보조']],
+ splitSpin:[['splitPivotHeld','다리 잡고 1회전'],['splitPivotFree','무보조 1회전']],
+ pencheSpin:[['pencheTurn','무보조 1회전']],
+ fouetteSpin:[['fouettePair','수평 포에테 2회']],
+ passReview:[['daHoop','통과 난도'],['hoopFoot','발 걸림']],
+ circleReview:[['daClub','작은 원'],['daMill','풍차'],['clubsMill','손목 간격 오류']],
+ flowReview:[['connection','연결 단절']],
+ highSide:[['balance','다리 잡기']],
+ passeForm:[['passe','파세 유지']],
+ arabesque:[['horizontal','뒤로 수평 유지']],
  splitReview:[['splitSmall','10° 이내 부족'],['splitMedium','11~20° 부족']],
  sideReview:[['sideHelp','다리를 잡음'],['sideHold','잡지 않음']],
  levelReview:[['horizontal','옆이나 뒤로 수평 유지']],
@@ -8,6 +18,20 @@ export const confirmations={
  armReview:[['elbow','팔꿈치 굽힘']]
 }
 const coaching={
+ inclineReview:['골반과 다리','수평 스플릿 후보','앞으로 든 다리인지 옆으로 든 다리인지 확인하고 상체 수평과 지지발을 함께 보세요.'],
+ frontFree:['몸통과 중심','프런트 밸런스','다리를 앞으로 들어 발끝과 골반, 지지발의 선을 유지하세요.'],
+ frontHeld:['몸통과 중심','프런트 밸런스','다리를 잡을 때 상체가 따라 올라가지 않는지 확인하세요.'],
+ splitSpin:['골반과 다리','스플릿 피벗 후보','다리를 높이 든 순간부터 한 바퀴를 마칠 때까지 지지발과 무릎을 확인하세요.'],
+ splitPivotFree:['골반과 다리','스플릿 피벗','손을 쓰지 않고 다리 각도를 유지하며 회전을 마치는지 확인하세요.'],
+ splitPivotHeld:['골반과 다리','스플릿 피벗','다리를 잡은 팔이 회전 중에 몸을 옆으로 끌어당기는지 확인하세요.'],
+ pencheSpin:['몸통과 중심','팡셰 피벗 후보','상체가 수평 아래로 내려갈 때 지지발이 밀리거나 뒷다리가 낮아지는지 확인하세요.'],
+ pencheTurn:['몸통과 중심','팡셰 피벗','첫 회전과 마지막 회전에서 뒷다리 높이와 지지발 위치를 비교하세요.'],
+ fouetteSpin:['발목과 발끝','포에테 피벗 후보','발꿈치를 딛고 다시 올라설 때마다 뻗은 다리가 같은 높이로 돌아오는지 확인하세요.'],
+ fouettePair:['발목과 발끝','포에테 피벗','지지발을 딛는 위치와 다리를 펴는 타이밍을 첫 회전과 비교하세요.'],
+ flowReview:['전신','동작 연결','준비 동작이 길어지는지 음악의 강세와 비교하세요.'],
+ connection:['전신','동작 연결','앞 동작의 마무리가 다음 동작의 준비로 이어지도록 연결해 보세요.'],
+ rhythm:['전신','음악과 동작','강박과 도약 정점이나 수구를 받는 시점을 비교하세요.'],
+ lineOut:['발목과 발끝','경계선 이탈','마지막 스텝과 수구가 바닥에 닿는 지점을 확인하세요.'],
  named:['전신','동작 기록','자세가 완성되는 순간과 수구를 다루는 시점을 비교하세요.'],
  lyingCross:['골반과 다리','누워엇자 후보','양발의 높이가 바뀔 때 무릎과 발끝까지 선이 이어지는지 확인하세요.'],
  floorLeg:['골반과 다리','누워 다리 들기','다리를 올리고 내릴 때 골반이 한쪽으로 쏠리는지 확인하세요.'],
@@ -21,6 +45,8 @@ const coaching={
  torsoSmall:['몸통과 중심','상체 수평 스플릿','다리를 가장 높이 들었을 때 어깨가 골반보다 높거나 낮은지 옆에서 확인하세요.'],
  torsoLarge:['몸통과 중심','상체 수평 스플릿','촬영 각도를 먼저 확인하세요. 수평이 목표라면 다리를 든 동안 어깨와 골반 높이를 맞춰 보세요.'],
  torsoMedium:['몸통과 중심','상체 수평 스플릿','다리를 올리며 어깨와 골반의 높이를 맞춘 뒤, 그 선을 유지하며 수구를 움직여 보세요.'],
+ balanceSmall:['골반과 다리','사이드 밸런스','고정한 순간에 골반과 두 무릎이 한 선에 있는지 확인하세요.'],
+ balanceMedium:['골반과 다리','사이드 밸런스','다리를 올릴 때와 고정할 때의 각도를 비교하고 지지 다리의 무릎을 확인하세요.'],
  sideHold:['몸통과 중심','상체 수평 스플릿','다리를 잡지 않고 유지한 동안 어깨와 골반이 수평을 이루는지 확인하세요.'],
  sideHelp:['몸통과 중심','상체 수평 스플릿','다리를 잡은 뒤 어깨와 골반의 높이를 맞추고 수구 동작 중에도 지지발을 고정하세요.'],
  sideReview:['몸통과 중심','상체 수평 스플릿','다리를 옆으로 들고 상체가 수평이 된 시점부터 1초간 유지했는지 확인하세요.'],
@@ -66,10 +92,12 @@ export function normalizeName(s){return aliases.get(s)||s}
 export function feedback(e){
  const {code}=e,rule=rules[code]||observations[code]
  let [part,action,tip]=coaching[code]||[]
- if(code.startsWith('split')){
+ if(['split','splitReview','splitSmall','splitMedium','splitLarge'].includes(code)){
   part='골반과 다리';action='스플릿 도약'
   tip=code==='splitReview'?'정점 앞뒤의 다리 각도를 비교하고 양 무릎과 발목이 모두 보이는 장면에서 확인하세요.':code==='split'?'정점에서 양쪽 무릎을 편 채 수구 기술까지 함께 완성했는지 확인하세요.':
    '도약 정점에서 앞다리와 뒷다리가 동시에 가장 멀리 뻗도록 타이밍을 맞춰 보세요.'
+ }else if(rule[0]==='수구'&&(code.startsWith('da')||['passReview','circleReview'].includes(code))){
+  part='손목과 수구';action=rule[1];tip=code==='passReview'?'후프 안으로 두 신체 부분이 지나가는지, 발이 테두리에 걸리는지 확인하세요.':code==='circleReview'?'두 손목의 간격과 원의 크기, 교차 시점을 비교하세요.':rule[3]
  }else if(rule[0]==='수구'){
   part='손목과 수구'
   const key=Object.keys(apparatus).find(k=>code.startsWith(k))||'ribbon'
