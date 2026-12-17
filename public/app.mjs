@@ -1,7 +1,7 @@
-import {showScore,scorecard} from './score.mjs?v=261217f'
-import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217f'
-import {skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217f'
-import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217f'
+import {showScore,scorecard} from './score.mjs?v=261217g'
+import {feedback,openReview,confirmations,normalizeName} from './review.mjs?v=261217g'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217g'
+import {local,gemini,revised,canvas,ready,seek} from './analyze.mjs?v=261217g'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -29,7 +29,7 @@ function sample(){
  ]}
 }
 function rule(e){
- const r=state.table?.[e.code]||rules[e.code]||observations[e.code]
+ const r=rotationRule(e,state.table?.[e.code]||rules[e.code]||observations[e.code])
  if(!r[2]&&e.skill)return [r[0],e.skill,0,r[3]]
  if(['sideHelp','sideHold','balance','horizontal'].includes(e.code))return [r[0],rules[e.code][1],...r.slice(2)]
  return r
@@ -97,6 +97,11 @@ function guide(e){
   const btn=make('button','',text+' '+score(rule({code})[2]))
   btn.onclick=()=>manual(e,code)
   verify.append(btn)
+ }
+ if(['dropPath','dropLoose','dropFinalReview','dropReview'].includes(e.code)){
+  const ok=make('button','','놓침 아님')
+  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
+  verify.append(ok)
  }
  if(verify.childElementCount)verify.prepend(make('span','','확인 후 기록'))
  showReadings(e)
@@ -208,7 +213,44 @@ function filtered(card=scorecard(state.events,rule,state.points)){
   return tab===3?checks(e).length>0:!checks(e).length
  })
 }
+function endTarget(){
+ const end=Math.min(state.points?.to??state.duration,state.duration)
+ const from=state.points?.from??0
+ const cue=state.ending
+ const at=state.points?.to!=null?end:cue?.t>=from&&cue.t<=end?cue.t:end
+ const found=state.events.findLast(e=>e.t>=from&&e.t<=end&&(e.code==='dropEnd'||e.code==='dropFinalReview'||e.code.startsWith('drop')&&Math.abs(e.t-at)<2.4))
+ return {at:found?.t??Math.max(from,at-(cue?.t===at?0:1)),found}
+}
+$('#ending').ontoggle=()=>{
+ if(!$('#ending').open)return
+ const {at,found}=endTarget()
+ pause()
+ if(found){tab=0;$('#category').value='';render();select(found,false)}
+ else jump(at)
+}
+function endPanel(){
+ const block=$('#ending')
+ block.hidden=state.kind==='demo'||state.duration<=1
+ if(block.hidden)return
+ const {at}=endTarget()
+ $('#endTime').textContent=clock(at)
+ const list=$('#endChoices')
+ list.replaceChildren()
+ const quick=[...confirmations.dropFinalReview,['dropSpare','예비 수구 사용'],['lineOut','경계선 이탈'],['endMusic','음악과 끝 불일치']]
+ for(const [code,label] of quick){
+  if(!Object.hasOwn(state.table||rules,code))continue
+  const b=make('button','',label+' '+score(rule({code})[2]))
+  b.onclick=()=>{
+   pause()
+   const match=state.events.find(e=>Math.abs(e.t-time)<.36&&(e.code===code||
+    (losses.includes(code)||code.startsWith('catch'))&&(e.code.startsWith('drop')||e.code.startsWith('catch'))))
+   manual(match,code)
+  }
+  list.append(b)
+ }
+}
 function render(){
+ endPanel()
  setupSkills()
  showScore(state,rule,save,e=>{tab=0;$('#category').value='';current=e;render();select(e)},checks,render)
  $('#scoreEdit').onpointerdown=pause
@@ -312,6 +354,8 @@ setInterval(()=>{
 },80)
 window.addEventListener('resize',()=>{if(state)paint(time)})
 function reset(s){
+ $('#ending').open=false
+ if(s.table&&s.edition==='FIG 2025–2028')s.table={...rules,...s.table}
  s.events=reconcile(s.events).events
  $('#media').classList.remove('portrait')
  stop();pause();yt?.destroy?.();yt=null
@@ -381,10 +425,12 @@ function finish(s,result){
  const measured=Number.isInteger(result.total)
  s.events=validEvents(result.events,s.duration,measured).filter(e=>Object.hasOwn(s.table,e.code)||measured&&Object.hasOwn(observations,e.code))
  if(measured){
+  s.music=result.music
+  s.ending=result.ending
   s.measurements=result.measurements
   s.skeleton=result.skeleton
   s.readings=result.readings
-  s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'
+  s.mode=result.engine+'  /  자세 인식 '+result.visible+' / '+result.total+'프레임'+(s.music?.beats>=8?'  /  음악 강세 '+s.music.beats+'개':'')
   $('#note').textContent=s.mode+'  /  점수는 추정값입니다.'
  }
  if(['볼','리본','줄','곤봉','후프'].includes(result.apparatus)&&s.kind==='file')$('#title').textContent=s.title=result.apparatus+' 연기 분석'
@@ -586,7 +632,7 @@ function manual(target,suggestion){
  if(editing)select(editing,false)
  $('#manual h2').textContent=editing?'장면 수정':'장면 기록'
  $('#remove').hidden=!editing
- pause();$('#sec').value=time.toFixed(2);$('#sec').max=state.duration
+ pause();$('#sec').value=Math.min(+time.toFixed(2),Math.floor(state.duration*100)/100).toFixed(2);$('#sec').max=state.duration
  const pick=$('#pick');pick.style.backgroundImage=''
  if(state.kind==='demo'){pick.style.backgroundImage='url(/releve.webp)';pick.style.backgroundSize='200% 200%';pick.style.backgroundPosition=positions[Math.min(3,Math.floor(time/4))]}
  else if(state.kind==='file'&&movie.readyState>=2){
@@ -605,8 +651,20 @@ function manual(target,suggestion){
  picker.add(new Option('동작만 기록','named'))
  if(editing&&editing.code!=='named'&&Object.hasOwn(observations,editing.code))picker.add(new Option(rule(editing)[1],editing.code))
  for(const [k,r] of Object.entries(state.table||rules))picker.add(new Option(r[1]+'  '+score(r[2]),k))
- if(editing)picker.value=suggestion||editing.code
- picker.onchange=()=>$('#reason').textContent=rule({code:picker.value})[3];picker.onchange()
+ if(suggestion||editing)picker.value=suggestion||editing.code
+ const rotations=$('#rotations')
+ const explain=()=>{
+  const key=picker.value,base=rotationBase[key],r=rule({code:key,rotations:+rotations.value})
+  $('#reason').textContent=base?r[1]+'  '+score(r[2])+' / '+(key==='fouettePair'?'같은 자세로 완성한 회전만 셉니다.':'완전히 마친 회전만 셉니다.'):r[3]
+ }
+ picker.onchange=()=>{
+  const base=rotationBase[picker.value]
+  rotations.disabled=$('#rotationField').hidden=!base
+  rotations.min=base||1
+  rotations.value=(editing?.code===picker.value&&editing.rotations)||base||1
+  explain()
+ }
+ rotations.oninput=explain;picker.onchange()
  $('#manual').showModal()
 }
 $('#add').onclick=manual
@@ -620,10 +678,12 @@ $('#record').onsubmit=e=>{
  const entry={...xy,manual:true,t:+$('#sec').value,code:$('#code').value}
  const skill=normalizeName($('#skillName').value.replace(/[·•]/g,' ').replace(/\s+/g,' ').trim())
  if(skill)entry.skill=skill
+ if(Object.hasOwn(rotationBase,entry.code))entry.rotations=+$('#rotations').value
  if(entry.code==='named'&&!skill){$('#skillName').focus();return}
  if(editing){
   if(Math.abs(entry.t-editing.t)<.01&&(editing.code===entry.code||checks(editing).some(([k])=>k===entry.code))){
    for(const k of ['metric','action','side','radius','start','end','flight'])if(editing[k]!=null)entry[k]=editing[k]
+   if(entry.rotations&&entry.rotations!==editing.rotations)entry.metric=entry.rotations+'회전 / 직접 확인'
    entry.t=editing.t
   }
   if(skill&&entry.t===editing.t)for(const other of state.events){

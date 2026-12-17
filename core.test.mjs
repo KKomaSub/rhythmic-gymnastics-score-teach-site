@@ -275,7 +275,7 @@ test('exclude repeated DB, select eight highest, count four risks and first fift
  const list=names.map((code,i)=>({code,t:i*4}))
  const s=scorecard(list)
  assert.equal(s.entries.body.length,12)
- assert.equal(s.result.body,3500)
+ assert.equal(s.result.body,3400) // Two horizontal fouetté turns are 0.20 + 0.10.
  assert.equal(s.result.app,3000)
  assert.equal(s.skipped.size,4)
 })
@@ -451,4 +451,88 @@ test('same observation by reference and overlapping alternate balance names cann
  assert.equal(scorecard([e,e]).result.body,400)
  assert.equal(scorecard([e,{t:2.6,start:1.4,end:2.9,code:'horizontal'}]).taken.size,1)
  assert.deepEqual(reconcile([{...e,code:'split',flight:true},{...e,code:'splitLarge',t:2.52,flight:true}]).events.map(a=>a.code),['splitLarge'])
+})
+
+import {rotationRule} from './public/core.mjs'
+import {gapText} from './public/score.mjs'
+import {endingCue,fallTracker} from './public/apparatus.mjs'
+import {rhythmEvents,envelope,accents} from './public/music.mjs'
+test('compare an incomplete score without fitting predictions to the entered total',()=>{
+ const rows=[{code:'balance',t:3},{code:'knee',t:4},{code:'elbow',t:8}]
+ const a=scorecard(rows,undefined,{actual:17100})
+ assert.equal(a.result.total,20100)
+ assert.equal(a.gap,3000)
+ assert.match(gapText(a),/3.000점 높음/)
+ assert.deepEqual(a.unknown,['app','a','p'])
+ assert.deepEqual(scorecard(rows).result,a.result)
+ assert.equal(scorecard(rows,undefined,{actual:0}).gap,20100)
+ assert.equal(scorecard(rows,undefined,{actual:20100}).gap,0)
+ assert.equal(scorecard(rows,undefined,{actual:25000}).gap,-4900)
+ assert.equal(scorecard([],undefined,{actual:17100}).gap,null)
+ assert.equal(scorecard(rows).gap,null)
+})
+test('loss at the end has one E deduction. Separate boundary, fall and music penalties survive',()=>{
+ const events=['dropEnd','drop1','dropOut','catch3','catchBody','lineOut','fall','endMusic','endMusic'].map((code,i)=>({code,t:89+i*.05}))
+ const s=scorecard(events)
+ assert.equal(s.result.e,8300)
+ assert.equal(s.result.p,300)
+ assert.equal(s.result.a,9700)
+ assert.deepEqual([...s.taken.keys()].map(a=>a.code),['dropEnd','lineOut','fall','endMusic'])
+ assert.equal(s.result.total,17700)
+ assert.equal(scorecard([{code:'dropFinalReview',t:2}]).result.total,null)
+ assert.equal(scorecard([{code:'dropLoose',t:2}]).result.total,null)
+ assert.equal(scorecard([{code:'dropEnd',t:89}],undefined,{to:88}).result.total,null)
+ assert.equal(scorecard([{code:'dropEnd',t:89},{code:'drop0',t:70}]).result.e,8500)
+ assert.deepEqual(['drop0','drop1','drop2','dropEnd','dropOut','dropSpare'].map(code=>scorecard([{code,t:2}]).result.e),[9500,9300,9000,9000,9000,9000])
+})
+test('loss invalidates a DB inside the interval, not a previous completed rotation',()=>{
+ const spin={code:'pencheTurn',t:2,start:1,end:3,rotations:2}
+ assert.equal(scorecard([spin,{code:'dropEnd',t:2.77}]).result.d,0)
+ assert.equal(scorecard([spin,{code:'dropEnd',t:3.2}]).result.d,600)
+ const fo={code:'fouettePair',rotations:5,t:1}
+ assert.equal(scorecard([fo],e=>rotationRule(e)).result.body,600)
+ assert.equal(scorecard([{...fo,rotations:2}]).result.body,300)
+ assert.equal(scorecard([{...fo,rotations:700}]).result.body,300)
+})
+test('floor roll, detached hoop and held hoop are different observations',()=>{
+ const row=(x,y,i,gap,ground)=>({x,y,t:i*.2,bx:x*10,by:y*10,r:.1,ratio:1,size:.1,inside:0,score:48,free:gap>.52,gap,ground})
+ const fall=[row(.4,.45,0,.12,-1.1),row(.42,.51,1,.59,-.5),row(.44,.56,2,.85,0)]
+ assert.deepEqual(equipmentEvents(fall).map(a=>a.code),['dropLoose'])
+ assert.ok(!equipmentEvents(fall.map(a=>({...a,free:false}))).some(a=>a.code==='dropLoose'))
+ assert.ok(!equipmentEvents(fall.slice(0,2)).some(a=>a.code==='dropLoose'))
+ const roll=[.3,.37,.44].map((x,i)=>row(x,.7,i,.22,.04))
+ assert.deepEqual(equipmentEvents(roll).map(a=>a.code),['floorRollReview'])
+ assert.deepEqual(equipmentEvents(roll.map(e=>({...e,x:.3}))),[])
+})
+test('local ball feature crosses the wrist gap and approaches the floor, not just a vanishing hand',()=>{
+ function testMotion(ys,missing=false){
+  const tracker=fallTracker('볼')
+  for(const [i,y] of ys.entries()){
+   const gray=new Uint8Array(160*160).fill(210)
+   for(let a=0;a<160;a++)for(let b=0;b<160;b++)if(Math.hypot(a-66,b-y)<=6)gray[a+b*160]=25
+   const hands=[{x:60,y:60},{x:125,y:60}]
+   tracker.read(gray,160,30,missing?hands.slice(0,1):hands,100,[],{t:i*.11,size:30/160,ratio:1},p=>({sx:p.x/160,sy:p.y/160}))
+  }
+  return tracker.events
+ }
+ assert.deepEqual(testMotion([60,73,93]).map(a=>a.code),['dropPath'])
+ assert.deepEqual(testMotion([60,60,60]),[])
+ assert.deepEqual(testMotion([60,73,93],true),[])
+ assert.deepEqual(testMotion([60,73,220]),[])
+})
+test('end suggestion follows a moving sequence, never changes time penalties',()=>{
+ const rows=Array.from({length:24},(_,i)=>({t:80+i*.1,hips:{x:.5,y:.4},shoulders:{x:.5,y:.3},size:.1,ratio:1,conf:.7,wide:i<8?95:12,tilt:10}))
+ assert.equal(endingCue(rows,86).t,80.8)
+ assert.equal(endingCue(rows.slice(8),86),undefined)
+})
+test('timing needs regular music, several offsets to score and no half-beat penalty',()=>{
+ const beats=Array.from({length:12},(_,i)=>({t:.5*i}))
+ const hits=[1,1.5,2].map(t=>({t:t+.18,x:.5,y:.4,conf:.66}))
+ assert.deepEqual(rhythmEvents(hits.slice(0,1),beats).map(a=>a.code),['rhythmReview'])
+ assert.deepEqual(rhythmEvents(hits,beats).map(a=>a.code),['rhythm'])
+ assert.deepEqual(rhythmEvents(hits.map(a=>({...a,t:a.t+.07})),beats),[])
+ assert.deepEqual(rhythmEvents(hits,[]),[])
+ const e=envelope(6)
+ e.add(new Float32Array(6000),1000,0)
+ assert.deepEqual(accents(e.read()),[])
 })

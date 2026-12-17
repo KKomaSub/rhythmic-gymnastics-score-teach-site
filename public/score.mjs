@@ -1,4 +1,4 @@
-import {rules,observations,clock,reconcile} from './core.mjs?v=261217f'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261217g'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -22,11 +22,24 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  base.p=timeCost
  const {events:ordered,duplicates}=reconcile(events.filter(e=>e.t>=from&&e.t<=to))
  for(const e of duplicates.keys())if(component(e,lookup(e)))skipped.set(e,'같은 장면 중복')
+ const lost=ordered.filter(e=>losses.includes(e.code))
  const body=[],risk=[]
  for(const e of ordered){
-  const r=lookup(e),key=component(e,r)
+  const r=rotationRule(e,lookup(e)),key=component(e,r)
   if(!key)continue
   if(timed&&e.code==='timeFault'){skipped.set(e,'구간으로 계산');continue}
+  // A miss overrides the trajectory/catch of that attempt only. Independent
+  // balance errors and a separately verified line penalty still apply.
+  const during=f=>f.t>=(e.start??e.t)&&f.t<=(e.end??e.t)
+  if(e.code.startsWith('catch')&&lost.some(f=>during(f)||e.t>=f.start&&e.t<=f.end||Math.abs(f.t-e.t)<.42)){
+   skipped.set(e,'같은 수구 놓침에 포함');continue
+  }
+  if((key==='body'||key==='app')&&ordered.some(f=>(losses.includes(f.code)||['support','fall'].includes(f.code))&&during(f))){
+   skipped.set(e,'난도 중 수구 또는 균형 상실');continue
+  }
+  if(e.code==='connection'&&lost.some(d=>Math.abs(d.t-e.t)<.42)){
+   skipped.set(e,'수구 놓침으로 인한 정지');continue
+  }
   const val=Math.round(r[2]*100)
   const box=({frontHeld:'frontFree',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
@@ -57,7 +70,9 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  result.d=result.body+result.app
  const has=taken.size>0||manual.some(k=>k!=='p')
  result.total=has?Math.max(0,result.d+result.a+result.e-result.p):null
- return {result,base,seconds,timeCost,entries,taken,unknown,manual,skipped,from,to,has}
+ const actual=Number.isInteger(input.actual)&&input.actual>=0&&input.actual<=200000?input.actual:null
+ const gap=has&&actual!=null?result.total-actual:null
+ return {actual,gap,result,base,seconds,timeCost,entries,taken,unknown,manual,skipped,from,to,has}
 }
 // Evaluate alternatives separately. One review event may have mutually exclusive outcomes.
 export function reviewImpact(events,event,lookup,input,choices){
@@ -70,6 +85,12 @@ export function reviewImpact(events,event,lookup,input,choices){
  })
  return alternatives
 }
+export function gapText({actual,gap,unknown}){
+ if(actual==null)return ''
+ const lead='실제 '+fmt(actual)
+ if(gap==null)return lead+' / 비교할 자료 부족'
+ return lead+' / '+(unknown.length?'가정 합계':'예상 점수')+(gap===0?'와 일치':'가 '+fmt(Math.abs(gap))+'점 '+(gap>0?'높음':'낮음'))
+}
 const q=id=>document.getElementById(id)
 const build=(tag,content,cls='')=>{const el=document.createElement(tag);el.className=cls;el.textContent=content;return el}
 export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScore(state,lookup,save,go)){
@@ -81,8 +102,10 @@ export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScor
  if(box.hidden)return
  const missing=s.unknown.length>0
  const total=s.has?fmt(s.result.total):'—'
- q('totalTxt').textContent=demo?'예시 점수':!s.has?'예상 최종 점수':missing?'예상 최종 점수 (부분)':'예상 최종 점수'
+ q('totalTxt').textContent=demo?'예시 점수':!s.has?'예상 최종 점수':missing?'조건부 예상 점수':'예상 최종 점수'
  q('totalVal').textContent=total
+ q('scoreGap').textContent=gapText(s)
+ q('scoreGap').hidden=s.actual==null
  const band=q('components');band.replaceChildren()
  for(const k of ['body','app','d','a','e','p']){
   const cell=build('div','','component')
@@ -109,6 +132,7 @@ export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScor
    if(s.manual.includes(k))input.value=fmt(s.result[k])
    label.append(input);list.append(label)
   }
+  form.elements.actual.value=s.actual==null?'':fmt(s.actual)
   const time=q('scoreRange')
   time.hidden=demo
   const timing=form.elements.timing||{checked:false}
@@ -123,6 +147,7 @@ export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScor
     const el=form.elements[k]
     if(el.value!=='')next[k]=parts.includes(k)?Math.round(el.valueAsNumber*1000):el.valueAsNumber
    }
+   if(form.elements.actual.value!=='')next.actual=Math.round(form.elements.actual.valueAsNumber*1000)
    if(!demo&&timing.checked)next.timing=true
    return next
   }
@@ -131,6 +156,7 @@ export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScor
    form.elements.to.setCustomValidity((input.from??0)>=(input.to??state.duration)?'종료 시각을 시작 시각보다 늦게 지정하세요.':'')
    form.elements.to.required=!!input.timing
    const calc=scorecard(state.events,lookup,input),v=calc.result
+   q('difference').textContent=gapText(calc)
    if(q('timeInfo'))q('timeInfo').textContent=!input.timing?'':calc.seconds==null?'첫 동작부터 마지막 정지까지 종료 시각을 입력하세요.':calc.seconds+'초 / 기준 75~90초 / 시간 벌점 '+fmt(calc.timeCost)+(calc.manual.includes('p')?' (입력한 벌점 우선)':'')
    q('scorePreview').textContent=calc.has?'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):'점수 입력 또는 장면 확인'
    for(const k of parts)form.elements[k].placeholder=!calc.unknown.includes(k)?fmt(calc.base[k]):'미평가'

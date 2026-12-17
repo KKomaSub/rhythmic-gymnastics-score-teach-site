@@ -184,3 +184,14 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 .paired .event+.event strong{grid-row:1}
 #tabs button{letter-spacing:-.45px;white-space:nowrap}
 @media(max-width:440px){#tabs{margin-inline:10px}#tabs button{font-size:13px;padding-inline:2px}}
+
+#scoreGap,#difference{grid-column:1/-1;color:#204974;font-size:13px;font-weight:600}
+#actualField{margin:12px 0 6px;font-size:14px;border-top:1px solid var(--line);padding-top:10px}
+#actualField input{width:52%;padding:8px;text-align:right}
+#ending{margin:10px 0 0;padding:11px 14px;background:#f3f6fb;border-radius:12px;font-size:13px;color:#294263}
+#ending summary{cursor:pointer;font-weight:650}
+#endTime{margin-left:6px;font-weight:500;font-variant-numeric:tabular-nums}
+#ending p{margin:9px 0;line-height:1.45}
+#endChoices{display:flex;flex-wrap:wrap;gap:6px}
+#endChoices button{padding:8px 10px;border:1px solid #d9e2f1;border-radius:9px;background:white;font-size:12px}
+#endChoices button:first-child{color:#b42442;font-weight:650}

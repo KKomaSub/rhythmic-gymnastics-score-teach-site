@@ -1,7 +1,13 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217f'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217g'
 
+const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 export const confirmations={
- dropReview:[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']],
+ dropFinalReview:[['dropEnd','끝까지 미회수'],...recover,['dropOut','장외 놓침'],['catchHelp','불안정한 받기'],['catchBody','몸에 닿음']],
+ dropPath:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침']],
+ dropLoose:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침'],['daFloorRoll','구르기 기준 2개 충족']],
+ rhythmReview:[['rhythm','강세 불일치']],
+ floorRollReview:[['daFloorRoll','기준 2개 충족']],
+ dropReview:recover,
  inclineTurn:[['splitPivotHeld','스플릿 보조 1회전'],['splitPivotFree','스플릿 무보조 1회전']],
  inclineReview:[['frontFree','앞 무보조'],['frontHeld','앞 보조'],['sideHold','옆 무보조'],['sideHelp','옆 보조']],
  splitSpin:[['splitPivotHeld','다리 잡고 1회전'],['splitPivotFree','무보조 1회전']],
@@ -20,6 +26,9 @@ export const confirmations={
  armReview:[['elbow','팔꿈치 굽힘']]
 }
 const coaching={
+ rhythmReview:['전신','음악 강세 확인','음악을 들으며 동작의 정점과 박자를 비교하세요. 의도적인 엇박일 수 있습니다.'],
+ legLow:['골반과 다리','포에테 피벗','첫 회전 이후에도 다리를 펼 때마다 발목을 골반 높이까지 올리세요.'],
+ legLower:['골반과 다리','포에테 피벗','지지발을 딛고 다시 돌 때 골반이 기울거나 든 다리가 내려가는지 확인하세요.'],
  inclineTurn:['골반과 다리','다리를 든 회전','자세를 갖춘 순간부터 다리가 내려가기 전까지 지지발을 중심으로 몇 바퀴를 마쳤는지 확인하세요.'],
  inclineReview:['골반과 다리','수평 스플릿 후보','앞으로 든 다리인지 옆으로 든 다리인지 확인하고 상체 수평과 지지발을 함께 보세요.'],
  frontFree:['몸통과 중심','프런트 밸런스','다리를 앞으로 들어 발끝과 골반, 지지발의 선을 유지하세요.'],
@@ -99,13 +108,17 @@ export function feedback(e){
   part='골반과 다리';action='스플릿 도약'
   tip=code==='splitReview'?'정점 앞뒤의 다리 각도를 비교하고 양 무릎과 발목이 모두 보이는 장면에서 확인하세요.':code==='split'?'정점에서 양쪽 무릎을 편 채 수구 기술까지 함께 완성했는지 확인하세요.':
    '도약 정점에서 앞다리와 뒷다리가 동시에 가장 멀리 뻗도록 타이밍을 맞춰 보세요.'
- }else if(rule[0]==='수구'&&(code.startsWith('da')||['passReview','circleReview'].includes(code))){
+ }else if(rule[0]==='수구'&&(code.startsWith('da')||['passReview','circleReview','floorRollReview'].includes(code))){
   part='손목과 수구';action=rule[1];tip=code==='passReview'?'후프 안으로 두 신체 부분이 지나가는지, 발이 테두리에 걸리는지 확인하세요.':code==='circleReview'?'두 손목의 간격과 원의 크기, 교차 시점을 비교하세요.':rule[3]
  }else if(rule[0]==='수구'){
   part='손목과 수구'
   const key=Object.keys(apparatus).find(k=>code.startsWith(k))||'ribbon'
   action=({hoop:'후프 조작',club:'곤봉 조작',ball:'볼 조작',ribbon:'리본 조작',catch:'수구 받기',drop:'수구 회수'})[key]
   tip=apparatus[key]
+ }
+ if(['dropFinalReview','dropEnd','dropLoose'].includes(code)){
+  action=code==='dropLoose'?'후프 이탈 확인':'마지막 수구 처리'
+  tip='수구가 바닥에 닿는 순간과 회수 여부를 확인하세요. 의도한 연출이나 즉시 제어한 받기는 놓침에서 제외합니다.'
  }
  if(code==='sideReview'&&!e.skill)action='사이드 밸런스 후보'
  if(e.skill&&rule[2]===0){

@@ -3,7 +3,10 @@ export const rules={
  splitPivotFree:['회전','스플릿 피벗 무보조',5,'앞이나 옆으로 다리를 잡지 않고 스플릿을 유지한 채 발꿈치를 들어 360° 회전하고 수구 기술을 수행합니다.',98],
  splitPivotHeld:['회전','스플릿 피벗 보조',3,'앞이나 옆으로 다리를 잡고 스플릿을 유지한 채 발꿈치를 들어 360° 회전하고 수구 기술을 수행합니다.',98],
  pencheTurn:['회전','팡셰 피벗',5,'뒷다리를 잡지 않고 스플릿을 유지하며 상체가 수평 또는 그 아래일 때 360° 회전하고 수구 기술을 수행합니다.',99],
- fouettePair:['회전','포에테 피벗 2회',4,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
+ legLow:['회전','회전 중 다리 수평 편차',-1,'수평 포에테에서 뻗은 다리가 수평에서 10° 이내로 벗어났습니다.',97],
+ legLower:['회전','회전 중 다리 수평 편차',-3,'수평 포에테에서 뻗은 다리가 수평에서 11~20° 벗어났습니다.',97],
+ fouettePair:['회전','포에테 피벗 2회',3,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
+ daFloorRoll:['수구','후프 바닥 구르기 난도',2,'후프를 바닥에 굴리면서 인정되는 별도의 기준 두 가지를 수행합니다.',64],
  daHoop:['수구','후프 통과 난도',2,'신체의 큰 두 부분 이상이 후프를 통과하고 유효한 기준 두 가지를 충족해야 합니다.',64],
  daClub:['수구','곤봉 작은 원 난도',2,'두 곤봉으로 작은 원을 그리면서 유효한 기준 두 가지를 충족해야 합니다.',67],
  daMill:['수구','곤봉 풍차 난도',3,'곤봉 풍차의 원 횟수와 손목 교차, 난도 기준 두 가지를 확인하세요.',67],
@@ -61,9 +64,29 @@ export const rules={
  catch1:['수구','받기 위치 조정',-1,'궤도가 벗어나 위치를 조정하거나 한두 걸음 옮겨 받았습니다.',123],
  catch2:['수구','받기 중 이동',-3,'수구를 받기 위해 서너 걸음 이동했습니다.',123],
  catch3:['수구','받기 중 큰 이동',-5,'수구를 받기 위해 다섯 걸음 이상 이동했습니다.',123],
+ catchHelp:['수구','불안정한 받기',-1,'놓치지 않으려고 의도하지 않은 다른 손이나 추가 동작으로 받았습니다.',123],
+ catchBody:['수구','받을 때 몸에 닿음',-3,'받는 과정에서 수구가 의도하지 않게 몸에 닿았습니다.',123],
+ endMusic:['예술','마지막 동작과 음악 불일치',-3,'음악보다 먼저 또는 늦게 끝내거나 명확한 정지 없이 퇴장했습니다.',115],
+ dropEnd:['수구','종료 시 수구 미회수',-10,'마지막 동작에서 수구를 놓치고 회수하지 않은 채 연기를 마쳤습니다.',123],
+ dropOut:['수구','경기장 밖으로 수구 놓침',-10,'경기장 밖으로 수구를 놓쳤습니다. 경계선 밖 바닥 접촉은 별도로 확인하세요.',123],
+ dropSpare:['수구','수구 놓침 후 예비 수구 사용',-10,'놓친 수구가 경기장 안에 있는데 예비 수구를 사용했습니다.',123],
  drop0:['수구','제자리 수구 회수',-5,'수구를 놓친 뒤 이동 없이 되찾았습니다.',123],
  drop1:['수구','수구 놓침',-7,'수구를 놓친 뒤 한두 걸음 이동해 되찾았습니다.',123],
  drop2:['수구','수구 놓침 후 이동',-10,'수구를 놓친 뒤 세 걸음 이상 이동해 되찾았습니다.',123]
+}
+// FIG 12.2.5 and 12.11. Count full turns inside one DB, not separate DBs.
+export const rotationBase={fouettePair:2,pencheTurn:1,turn:1}
+export function rotationRule(e,r=rules[e.code]||observations[e.code]){
+ if(!Object.hasOwn(rotationBase,e.code))return r
+ const min=rotationBase[e.code]
+ const count=Number.isInteger(e.rotations)&&e.rotations>=min&&e.rotations<=10?e.rotations:min
+ const label=rules[e.code][1].replace(/ 2회$/,'')+' '+count+'회'
+ if(r[1]===label&&r.rotationAdjusted)return r
+ // Reopen older local records with the corrected two-turn base.
+ const base=e.code==='fouettePair'&&r[2]===4&&r[4]===101?3:r[2]
+ const result=[r[0],label,base+count-min,r[3],r[4]]
+ Object.defineProperty(result,'rotationAdjusted',{value:true})
+ return result
 }
 export const pdf='https://www.gymnastics.sport/publicdir/rules/files/en_1.1%20-%20RG%20Code%20of%20Points%202025-2028%20%28mark-up%29%20-%20valid%20from%201st%20April%202025.pdf'
 export function youtube(s){
@@ -75,7 +98,13 @@ export function youtube(s){
  }catch{}
 }
 export const skillNames=['사이드 밸런스','누워엇자','파세 밸런스','파세 피벗','스플릿 립','아라베스크','아티튀드','팡셰','링 밸런스','프런트 밸런스','사이드 스케일','바닥 스플릿','카트휠','팡셰 피벗','스플릿 피벗','포에테 피벗','시저스 립','코사크 점프','링 점프','일루전','데벨로페','샤세']
+export const losses=['drop0','drop1','drop2','dropEnd','dropOut','dropSpare']
 export const observations={
+ dropPath:['수구','수구 낙하 확인',0,'손에서 바닥 쪽으로 이동한 물체가 수구인지 확인하세요.'],
+ dropLoose:['수구','후프 이탈 확인',0,'손에서 멀어진 후프가 바닥 쪽으로 내려왔습니다. 의도적인 굴리기인지 확인하세요.'],
+ dropFinalReview:['수구','마지막 수구 확인',0,'마지막 동작에서 수구가 몸에서 벗어난 뒤 다시 잡았는지 확인하세요.'],
+ rhythmReview:['예술','음악 강세 확인',0,'원곡의 강세와 동작 정점을 비교하세요.'],
+ floorRollReview:['수구','후프 바닥 구르기 확인',0,'후프가 바닥에서 이동한 구간을 확인하세요.'],
  dropReview:['수구','수구 회수 확인',0,'몸을 숙여 손이 바닥에 닿았습니다. 의도한 동작인지 확인하세요.'],
  inclineTurn:['회전','다리를 든 회전 확인',0,'다리를 높이 올린 채 방향이 바뀌었습니다. 회전 각도와 손 위치를 확인하세요.'],
  inclineReview:['밸런스','수평 스플릿 확인',0,'다리를 들어 상체를 기울였습니다. 다리 방향과 고정 시간을 확인하세요.'],
@@ -113,11 +142,11 @@ export const observations={
 }
 // Codes in the same row describe alternatives for one decision, not cumulative points.
 const alternatives=[
- ['splitSmall','splitMedium','splitLarge','splitReview'],
+ ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
  ['knee','supportKnee'],['armReview','elbow'],['slide','axisReview'],
- ['sway','step','support','fall'],['drop0','drop1','drop2','dropReview'],['catch1','catch2','catch3'],
+ ['sway','step','support','fall'],[...losses,'dropPath','dropReview','dropLoose','dropFinalReview'],['catch1','catch2','catch3'],['catchHelp','catchBody'],
  ['tail','drag'],['connection','flowReview'],
  ['daClub','daMill','circleReview'],['daHoop','passReview'],
  ['balance','sideHold','sideHelp','frontHeld','frontFree','sideReview','inclineReview','highSide'],
@@ -149,14 +178,14 @@ function conflicts(a,b){
   if(a.flight&&b.flight)return false
   if(overlap>=-.34&&['balance','horizontal','passe','brief','knee','torsoSmall','armReview','fouetteSpin','pencheSpin'].includes(key))return true
  }else if(bounded(a)&&b.t>=a.start&&b.t<=a.end||bounded(b)&&a.t>=b.start&&a.t<=b.end)return true
- const gap=key==='timeFault'?.25:key==='lineOut'||key==='rhythm'||key==='connection'?.42:
+ const gap=key==='endMusic'?Infinity:key==='timeFault'?.25:key==='lineOut'||key==='rhythm'||key==='connection'?.42:
   ['drop0','sway','tail','torsoSmall','balanceSmall','brief','balance','fouetteSpin','pencheSpin'].includes(key)?1.25:
   ['split','splitSmall','daHoop','daClub','knee','armReview','catch1','turn','splitSpin'].includes(key)?.96:.75
  return dt<gap
 }
 function priority(e){
  const span=bounded(e)?Math.min(3,e.end-e.start):0
- return (e.manual?100:0)+(points(e)?10:0)+span+(e.metric?1:0)+(e.why?.length? .1:0)
+ return (e.manual?100:0)+(points(e)?10:0)+(e.code==='dropEnd'?6:0)+span+(e.metric?1:0)+(e.why?.length? .1:0)
 }
 export function reconcile(list){
  const byTime=(a,b)=>a.t-b.t
@@ -191,16 +220,17 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations})=>({code,t,x,y,
+  ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&rotations<=10?{rotations}:{}),
   ...(local&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&start<=t&&t<=end&&end<=length&&end-start<=20?{start,end,...(flight?{flight:true}:{})}:{}),
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','floorRollReview','dropLoose','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events
- return events.sort((a,b)=>Number(!!points(b))-Number(!!points(a))).slice(0,240).sort((a,b)=>a.t-b.t)
+ return events.sort((a,b)=>Number(!!points(b)||b.code.startsWith('drop'))-Number(!!points(a)||a.code.startsWith('drop'))).slice(0,240).sort((a,b)=>a.t-b.t)
 }
 export const clock=t=>[Math.floor(t/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')
 export const score=n=>(n<0?'−':n>0?'+':'')+(Math.abs(n)/10).toFixed(2)
@@ -336,11 +366,11 @@ export function rotationSequences(seq){
   }
   return count
  }
- const add=(code,rows,key,why)=>{
+ const add=(code,rows,key,why,rotations)=>{
   const start=rows[0].t,end=rows.at(-1).t
   const at=rows.reduce((a,b)=>key(b)>key(a)?b:a)
   const p=code.startsWith('penche')?at.hips:at.leg||at.hips
-  spans.push({start,end,t:at.t,x:p.x,y:p.y,code,why,metric:'관찰 '+(end-start).toFixed(2)+'초 / '+rows.length+'프레임'})
+  spans.push({start,end,t:at.t,x:p.x,y:p.y,code,why,...(rotations?{rotations}:{}),metric:(rotations?rotations+'회전 / ':'')+'관찰 '+(end-start).toFixed(2)+'초 / '+rows.length+'프레임'})
  }
  const centred=rows=>{
   const f=rows[Math.floor(rows.length/2)]
@@ -354,7 +384,8 @@ export function rotationSequences(seq){
   const full=windowOf(rows)
   if(turns(full)<2||full.filter(f=>f.tilt>52).length>full.length*.2)return
   const clear=flips>=5&&turns(full)>=4&&extended.length>=7&&rows.filter(f=>f.anchor).length>=7&&full.at(-1).t-full[0].t>2
-  add(clear?'fouettePair':'fouetteSpin',rows,f=>(f.stretched?1:0)+f.conf-.04*Math.abs(f.t-rows[Math.floor(rows.length/2)].t),'다리 방향 전환 '+flips+'회. 수평 자세로 2회전했는지, 발꿈치와 수구 기술을 확인하세요.')
+  const count=Math.min(10,Math.floor(flips/2),Math.floor(extended.length/2),Math.floor((rows.at(-1).t-rows[0].t)/.34))
+  add(clear?'fouettePair':'fouetteSpin',rows,f=>(f.stretched?1:0)+f.conf-.04*Math.abs(f.t-rows[Math.floor(rows.length/2)].t),'다리 방향 전환 '+flips+'회. 같은 자세와 수구 기술을 확인하세요.',clear?count:undefined)
  })
  collect(f=>f.tilt>=61&&f.tilt<178&&(f.height>.25||f.wide>110||f.line||f.form==='penche'||f.anchor),.8,rows=>{
   if(rows.length<4||rows.at(-1).t-rows[0].t<.83||!centred(rows))return
@@ -380,7 +411,9 @@ export function rotationSequences(seq){
    peaks.some(a=>Math.sign(a.shoulders.x-a.hips.x)!==Math.sign(peaks[0].shoulders.x-peaks[0].hips.x))
   const clear=resolved||switches>=3&&(full.filter(f=>f.anchor).length>=5&&(peaks.length>=3||repeated&&high.length>=4&&rows.length>=10)||
     returning&&rows.length>=10&&full.filter(a=>a.tilt>=80).length>=full.length*.8)
-  add(clear?'pencheTurn':'pencheSpin',rows,f=>(f.wide||0)/180+f.conf*.45+(f.anchor? .25:0),'기울인 상체의 방향이 바뀌며 한쪽 다리가 높이 올라갑니다. 손 지지와 수구 기술을 확인하세요.')
+  const halfTurns=changes(full,f=>f.tilt>82&&f.tilt<165&&f.conf>=.35?Math.sign(f.shoulders.x-f.hips.x):0)
+  const count=Math.max(1,Math.min(10,Math.floor(halfTurns/2),peaks.length,Math.floor((rows.at(-1).t-rows[0].t)/.55)))
+  add(clear?'pencheTurn':'pencheSpin',rows,f=>(f.wide||0)/180+f.conf*.45+(f.anchor? .25:0),'몸통 방향과 뒷다리 높이를 추적했습니다. 손 지지와 수구 기술을 확인하세요.',clear?count:undefined)
  },(a,b)=>{
   if(same(a,b))return true
   // Perspective foreshortens the torso during a turn. Keep the track only
@@ -443,7 +476,7 @@ export function detect(frames){
    const level=mid.shape==='horizontal'
    const certain=!level||hold.filter(f=>Math.abs(f.elevation)<=12&&Math.abs(f.facing)>.32).length>=hold.length*.65
    if(flips>=2&&mid.shape==='passe'&&duration>=.55&&hold.length>=5){
-    if(stable)add(mid,'turn',mid.base,'어깨 방향이 두 번 바뀌었습니다. 360° 회전과 발꿈치를 확인하세요.',{action:'파세 피벗'})
+    if(stable)add(mid,'turn',mid.base,'어깨 방향이 '+flips+'번 바뀌었습니다. 완성한 회전 수와 발꿈치를 확인하세요.',{action:'파세 피벗',rotations:Math.min(10,Math.floor(flips/2))})
     else add(mid,'axisReview',mid.base,'어깨 방향이 바뀌는 동안 지지발 위치도 움직였습니다.',{action:'파세 피벗'})
    }else if(!flips&&stable){
     if(certain&&(duration>=1||short&&duration>=.55&&hold.length>=5&&hold.every(a=>a.reliable))){
@@ -517,7 +550,7 @@ export function detect(frames){
   if(hold.length&&(f.t-hold.at(-1).t>.31||f.shape&&f.shape!==hold[0].shape||!same(f,hold.at(-1))||f.shape&&f.supportSide!==hold[0].supportSide))close()
   if(f.shape)hold.push(f)
   const near=seq.slice(Math.max(0,i-18),i+19).filter(a=>Math.abs(a.t-f.t)<.82&&same(a,f))
-  const ground=a=>a.feet>f.feet+f.size*.52&&a.hips.y>f.hips.y+.09*f.size
+  const ground=a=>!a.form?.startsWith('floor')&&a.feet-a.hips.y>.86*a.size&&a.feet>f.feet+f.size*.52&&a.hips.y>f.hips.y+.09*f.size
   const spread=a=>Math.min(a.wide,a.extension+12)
   const aloft=(a,depth=.68)=>!a.anchor&&a.feet<a.hips.y+depth*a.size&&a.tilt<35&&a.bend>=150&&
    a.extension>=148&&a.wide>=150&&Math.abs(a.wide-a.extension)<13
@@ -647,6 +680,17 @@ export function detect(frames){
    if(within(events[j])&&['sideHold','sideHelp','sideReview','torsoSmall','torsoMedium','torsoLarge','brief','horizontal','levelReview','balance'].includes(events[j].code))events.splice(j,1)
   }
   events.push(spin)
+  if(spin.code==='fouettePair'){
+   // Ignore the first component, foreshortened legs and a single low extension.
+   const open=seq.filter(a=>a.t>spin.start+(spin.end-spin.start)/spin.rotations&&a.t<=spin.end&&
+    a.reliable&&a.stretched&&a.anchor&&a.bend>=150&&a.tilt<22&&Math.abs(a.elevation)<21)
+   const low=open.filter(a=>a.elevation< -6)
+   if(low.length>=4&&low.length>=open.length*.7&&low.at(-1).t-low[0].t>.75&&low.some(a=>a.swing!==low[0].swing)){
+    const dev=Math.round(median(low.map(a=>-a.elevation)))
+    const at=low.reduce((a,b)=>Math.abs(a.elevation+dev)<Math.abs(b.elevation+dev)?a:b)
+    if(at.leg)add(at,dev<=10?'legLow':'legLower',at.leg,'다리를 뻗은 순간 수평보다 약 '+dev+'° 낮은 모습이 반복됩니다. 촬영 각도를 확인하세요.',{start:spin.start,end:spin.end,metric:'수평 편차 '+dev+'°',action:'포에테 피벗'})
+   }
+  }
  }
  // Reaching for the floor could be deliberate. Require a deep dip and
  // a return to standing, and never infer an apparatus loss from posture alone.
