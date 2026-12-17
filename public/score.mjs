@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261217j'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261217k'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -75,13 +75,16 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   if(entries.app.length>=15){skipped.set(e,'수구난도 한도');continue}
   entries.app.push(e);base.app+=val;taken.set(e,val)
  }
+ // Keep the actual deductions separate from the remaining panel scores.
+ // This also handles an empty result without reporting a ten-point loss.
+ const deductions={a:10000-base.a,e:10000-base.e}
  base.a=Math.max(0,base.a);base.e=Math.max(0,base.e)
  const has=taken.size>0
  // No scoring evidence at all is an empty ledger, not a 20-point performance.
  // We still retain the deduction base for the effect of each review decision.
  const result=panelTotal(has?base:{...base,a:0,e:0})
  const net=base.body+base.app+base.a+base.e-20000-base.p
- return {net,result,base,seconds,timeCost,entries,taken,skipped,from,to,has}
+ return {net,result,base,deductions,seconds,timeCost,entries,taken,skipped,from,to,has}
 }
 // Evaluate alternatives separately. One review event may have mutually exclusive outcomes.
 export function reviewImpact(events,event,lookup,input,choices){
@@ -97,7 +100,18 @@ export function reviewImpact(events,event,lookup,input,choices){
 const q=id=>document.getElementById(id)
 const build=(tag,content,cls='')=>{const el=document.createElement(tag);el.className=cls;el.textContent=content;return el}
 const panelOrder=['body','app','d','a','e','p']
-function evidence(s,lookup,go,dialog,pending,music){
+// An observation count, not a prediction of judging accuracy. Only count
+// frames inside the selected interval, including requested detail frames.
+export function visibleLegs(frames,from=0,to=Infinity){
+ let clear=0,seen=0
+ for(const f of frames||[]){
+  if(!f||f.t<from||f.t>to)continue
+  seen++
+  if(f.reliable===true)clear++
+ }
+ return seen?{clear,seen}:undefined
+}
+function evidence(s,lookup,go,dialog,pending,music,coverage){
  const v=s.result,details=q('scoreEvidence')
  q('scorePreview').textContent=s.has?
   'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):
@@ -107,6 +121,7 @@ function evidence(s,lookup,go,dialog,pending,music){
  if(n.p.length||s.timeCost)summary.push('벌점 '+fmt(v.p))
  if(music?.hits)summary.push('박자 대조 '+music.compared+'/'+music.hits+'건')
  q('scoreCounts').textContent=summary.join(' / ')
+ if(coverage)q('scoreCounts').append(build('small','양다리 관절 확인 '+coverage.clear.toLocaleString('ko-KR')+' / '+coverage.seen.toLocaleString('ko-KR')+'프레임'))
  details.replaceChildren()
  function scene(e,label){
   const b=build('button','','scoreScene')
@@ -120,7 +135,7 @@ function evidence(s,lookup,go,dialog,pending,music){
   const count=rows.length
   const hint=k==='d'?'Body '+fmt(v.body)+' + App '+fmt(v.app):
    !s.has?'집계 내역 없음':
-   k==='a'||k==='e'?count?'10.000 − '+fmt(10000-v[k]):'감점 미검출, 시작점 적용':
+   k==='a'||k==='e'?count?'10.000 − '+fmt(s.deductions[k])+(s.deductions[k]>10000?' (최저 0점)':''):'감점 미검출, 시작점 적용':
    k==='p'?(count||s.timeCost?'벌점 합계':'벌점 미검출'):
    count?'난도 '+count+'건':'인정 난도 미검출'
   const container=build(count?'details':'div','','scoreRows')
@@ -186,13 +201,17 @@ function rangeControls(state,lookup,save,render,dialog){
  }
  set(state.points)
 }
-export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScore(state,lookup,save,go,checks)){
- const s=scorecard(state.events,lookup,state.points)
+export function showScore(state,lookup,save,go,render,s,pending){
  const box=q('board'),dialog=q('scoreSheet')
  box.hidden=!state.events.length&&!state.finished
  if(box.hidden)return
  const demo=state.kind==='demo'
- const pending=state.events.filter(e=>e.t>=s.from&&e.t<=s.to&&!lookup(e)[2]&&checks(e).length)
+ q('panelCosts').hidden=!s.has
+ for(const k of ['a','e']){
+  const el=q(k==='e'?'costE':'costA'),cost=s.deductions[k]
+  el.textContent=(cost?'−':'')+fmt(cost)
+  el.classList.toggle('cost',cost>0)
+ }
  const band=q('components')
  band.replaceChildren()
  for(const k of panelOrder){
@@ -202,20 +221,28 @@ export function showScore(state,lookup,save,go,checks=()=>[],render=()=>showScor
   cell.append(label,build('b',fmt(s.result[k])))
   band.append(cell)
  }
- q('totalTxt').textContent=demo?'예시':s.has?'예상 점수':'집계 없음'
+ const duration=Math.min(state.duration,s.to)-s.from
+ const saved=state.legCount
+ const coverage=visibleLegs(state.measurements?.frames,s.from,s.to)||
+  (saved&&saved.from===s.from&&saved.to===Math.min(state.duration,s.to)?saved:undefined)
+ const sparse=!demo&&s.has&&duration>=45&&s.entries.e.length<2
+ const partial=sparse||!demo&&s.has&&duration>=45&&coverage&&coverage.clear*2<coverage.seen
+ q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
-  const start=['a','e'].filter(k=>!s.entries[k].length).map(k=>fields[k])
-  if(start.length)notes.push(start.join(', ')+' 감점 미검출로 시작점 적용')
+  if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
+  else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')
+  if(partial&&!sparse)notes.push('다리 인식 제한')
+  const start=['a','e'].filter(k=>!s.entries[k].length&&!(sparse&&k==='e')).map(k=>fields[k])
+  if(start.length)notes.push(start.join(', ')+' 감점 미검출')
  }
- if(pending.length)notes.push('검토 '+pending.length+'건 제외')
  if(s.from>0||s.to<Infinity)notes.push(clock(s.from)+' ~ '+clock(Math.min(state.duration,s.to)))
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
  q('scoreEdit').onclick=()=>{
-  evidence(s,lookup,go,dialog,pending,state.music)
+  evidence(s,lookup,go,dialog,pending,state.music,coverage)
   rangeControls(state,lookup,save,render,dialog)
   dialog.showModal();dialog.scrollTop=0
  }

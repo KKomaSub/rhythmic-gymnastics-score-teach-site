@@ -949,3 +949,113 @@ test('a fully reconstructed hold supersedes an apparent short hold over a visibl
  assert.equal(events.filter(e=>e.code==='brief').length,0)
  assert.ok(events.some(e=>e.code==='balanceMedium'))
 })
+
+import {executionTargets,replayMeasurements} from './public/analyze.mjs'
+import {sceneLists} from './public/review.mjs'
+test('remaining E, E deductions and A deductions are distinct even with many reviews',()=>{
+ const faults=[{code:'elbow',t:10},{code:'rhythm',t:13},{code:'lineOut',t:56}]
+ const noise=Array.from({length:99},(_,i)=>({code:'hoopTrace',t:1.1*i}))
+ const s=scorecard([...noise,...faults])
+ assert.equal(s.result.e,9900)
+ assert.deepEqual(s.deductions,{e:100,a:100})
+ assert.equal(s.result.p,300)
+ assert.equal(s.result.total,19500)
+ assert.deepEqual(scorecard(noise).deductions,{e:0,a:0})
+ assert.deepEqual(scorecard(faults,undefined,{from:12,to:20}).deductions,{a:100,e:0})
+})
+test('one continuous elbow fault is a single observation across frame rates and long holds',()=>{
+ const frame={...features(pose(),1,0),arm:{min:143,max:173,up:true,point:{x:.6,y:.4},side:'오른쪽'}}
+ for(const fps of [5,10,18,30]){
+  const rows=Array.from({length:fps*8},(_,i)=>({...frame,t:i/fps}))
+  const events=detect(rows)
+  assert.equal(events.filter(e=>e.code==='elbow').length,1)
+  assert.equal(scorecard(events).deductions.e,100)
+  assert.equal(detect(rows.slice(0,Math.ceil(.12*fps))).filter(e=>e.code==='elbow').length,0)
+  const separate=rows.map(f=>f.t>2&&f.t<3?{...f,arm:{...f.arm,min:178}}:f)
+  assert.equal(detect(separate).filter(e=>e.code==='elbow').length,2)
+ }
+})
+test('group repeated knee and foot faults by one-leg element without erasing independent faults',()=>{
+ const pivot={code:'turn',t:4,start:2,end:7}
+ const repeated=Array.from({length:99},(_,i)=>({code:i%2?'supportKnee':'knee',t:2+i*.05}))
+ const separate=[{code:'foot',t:2.2},{code:'foot',t:5.7},{code:'dropEnd',t:80}]
+ const s=scorecard([pivot,...repeated,...separate])
+ assert.equal(s.entries.e.length,3)
+ assert.equal(s.deductions.e,1200)
+ const b={code:'passe',t:7.5,start:7.1,end:8.1}
+ assert.equal(scorecard([pivot,b,{code:'knee',t:6.85},{code:'supportKnee',t:7.3}]).entries.e.length,2)
+})
+test('a single occluded ankle cannot hide or independently establish persistent support knee flexion',()=>{
+ const rows=highHold().map(f=>({...f,plant:{side:'왼쪽',point:f.knee,angle:148}}))
+ const e={code:'balance',t:1.4,start:1,end:1.8}
+ const knees=rows=>executionChecks(rows,[e]).filter(a=>a.code==='supportKnee')
+ assert.equal(knees(rows).length,1)
+ assert.equal(knees(rows.map((a,i)=>i===3?a:{...a,plant:null})).length,0)
+ assert.equal(knees(rows.map((a,i)=>i===4?{...a,plant:{...a.plant,angle:176}}:a)).length,0)
+ assert.equal(knees(rows.map((a,i)=>({...a,anchor:{x:.2+i*.1,y:.5}}))).length,0)
+ assert.equal(executionChecks(rows,[e,{code:'knee',t:1.3}]).length,0)
+})
+test('request extra pixels only on a plausible, sparse joint track',()=>{
+ const rows=highHold().map((a,i)=>({...a,plant:[3,4].includes(i)?{angle:147,point:a.knee,side:'오른쪽'}:undefined}))
+ const shots=executionTargets(rows,10)
+ assert.equal(shots.length,1)
+ assert.equal(executionTargets(rows,10,shots).length,0)
+ assert.equal(executionTargets(highHold(),10).length,0)
+ assert.equal(executionTargets(rows.map(a=>({...a,conf:.18})),10).length,0)
+})
+test('hoop review needs one continuous directional crossing, never two disconnected rings',()=>{
+ const path=[0,1,3,4,4].map((inside,i)=>({t:1+i/10,x:.2+.05*i,y:.5,r:.1,size:.1,ratio:1,
+  bx:1.8-i*.55,by:0,gap:.1,score:40+i,inside}))
+ const crossing=a=>equipmentEvents(a).filter(e=>e.code==='passReview')
+ assert.equal(crossing(path).length,1)
+ assert.equal(crossing(path.slice(0,3)).length,0)
+ assert.equal(crossing(path.map((a,i)=>({...a,t:i<2?a.t:a.t+.31}))).length,0)
+ assert.equal(crossing(path.map((a,i)=>({...a,inside:i===2?4:0}))).length,0)
+ assert.equal(crossing(path.map(a=>({...a,inMask:1}))).length,0)
+ assert.equal(crossing(path.map((a,i)=>({...a,inMask:i>1?3:0}))).length,1)
+ assert.equal(scorecard(crossing(path)).taken.size,0)
+})
+test('weak shoulder swaps cannot propose a split turn or displace a measured balance',()=>{
+ const rows=Array.from({length:13},(_,i)=>({...highHold()[4],t:i/10,wide:149,shape:'',reliable:false,thighVisible:false,
+   facing:Math.floor(i/3)%2?.67:-.67}))
+ assert.ok(!rotationSequences(rows).some(e=>e.code==='splitSpin'))
+ assert.ok(rotationSequences(rows.map(f=>({...f,wide:166,thighVisible:true}))).some(e=>e.code==='splitSpin'))
+})
+test('only scoring decisions are on the main timeline and traces are never a review queue',()=>{
+ const legacy=Array.from({length:12},(_,i)=>({code:'passReview',radius:.08,t:i*1.7,why:'검토'}))
+ const events=[...legacy,{code:'balance',t:23},{code:'knee',t:23},{code:'lift',t:32},{code:'hoopTrace',t:37},
+   {code:'passReview',start:40,end:40.5,radius:.09,t:40.5},{code:'dropFinalReview',t:79},{code:'dropFinalReview',t:115}]
+ const lists=sceneLists(events,scorecard(events,undefined,{to:95}),e=>!!confirmations[e.code])
+ assert.equal(sceneGroups(lists.scored).length,1)
+ assert.deepEqual(lists.pending.map(e=>e.code),['passReview','dropFinalReview'])
+ assert.deepEqual(lists.observed.map(e=>e.code),['lift'])
+})
+test('local JSON replay recomputes from raw frames and ignores stored totals and event injection',()=>{
+ const d={fps:10,frames:highHold(),events:[{code:'dropEnd',t:1}],points:{e:100},result:{e:9900}}
+ const result=replayMeasurements(d)
+ assert.deepEqual(result.events,assessRecording(d).events)
+ assert.equal(scorecard(result.events).deductions.e,600)
+ assert.equal(result.readings.length,d.frames.length)
+ assert.throws(()=>replayMeasurements({events:d.events}))
+ assert.throws(()=>replayMeasurements({...d,frames:d.frames.slice().reverse()}))
+ assert.throws(()=>replayMeasurements({...d,falls:d.events}))
+})
+import {visibleLegs} from './public/score.mjs'
+test('leg visibility is a frame count restricted to the chosen interval',()=>{
+ const rows=[{t:1,reliable:true},null,{t:2},{t:3,reliable:false},{t:4,reliable:true}]
+ assert.deepEqual(visibleLegs(rows,2,4),{seen:3,clear:1})
+ assert.equal(visibleLegs(rows,5,6),undefined)
+ assert.equal(visibleLegs(undefined),undefined)
+})
+test('the visible supporting chain remains measurable with the opposite ankle behind the head',()=>{
+ const p=pose()
+ p[26]={x:.55,y:.415,visibility:.92}
+ p[28].visibility=.05
+ p[25]={x:.52,y:.68,visibility:.94}
+ const a=features(p,1,.5)
+ assert.equal(a.plant.side,'왼쪽')
+ assert.ok(a.plant.angle>138&&a.plant.angle<155)
+ assert.equal(a.feet,undefined)
+ p[25].visibility=.28
+ assert.equal(features(p,1,.6).plant,undefined)
+})

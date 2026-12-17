@@ -228,9 +228,26 @@ function priority(e){
 export function reconcile(list){
  const byTime=(a,b)=>a.t-b.t
  const kept=[],duplicates=new Map()
+ // Two separated observations of the same segment in a single long
+ // one-leg element still count once (individual E 2.1.1.3). Do not
+ // merge across separate DBs, flight phases or acrobatic elements.
+ const holds=list.filter(a=>bounded(a)&&bodyCredit(a)&&['밸런스','회전'].includes(category(a)))
+ const owner=new Map()
+ for(const e of list){
+  if(e.flight||!['knee','foot','armReview'].includes(decision(e))||points(e)>=0)continue
+  const parent=holds.filter(a=>a.start<=e.t&&a.end>=e.t)
+  if(parent.length===1)owner.set(e,parent[0])
+ }
  // Anchor a cluster on the strongest observation so a chain cannot swallow a later action.
  for(const e of [...new Set(list)].sort((a,b)=>priority(b)-priority(a)||byTime(a,b))){
-  const hit=kept.find(a=>conflicts(a,e))
+  const hit=kept.find(a=>{
+   if(owner.has(e)&&owner.has(a)&&decision(a)===decision(e)){
+    const x=owner.get(a),y=owner.get(e)
+    if(x===y)return true
+    if(x.end<=y.start||y.end<=x.start)return false
+   }
+   return conflicts(a,e)
+  })
   if(hit)duplicates.set(e,hit)
   else kept.push(e)
  }
@@ -324,7 +341,16 @@ export function features(p,ratio,t){
   if(ok(ankle,.31)&&Math.abs(q[ankle].y-hips.y)<.61*size&&Math.abs(q[ankle].x-hips.x)>1.06*size)out.stretched=true
  }
  const anchor=[27,28].find(i=>ok(i,.32)&&q[i].y>hips.y+size*1.06&&Math.abs(q[i].x-hips.x)<.8*size)
- if(anchor)out.anchor=p[anchor]
+ if(anchor){
+  out.anchor=p[anchor]
+  // A missing free ankle says nothing about the visible support knee.
+  // Retain a separate measurement only for a reliable hip-knee-ankle chain.
+  if(raisedKnee!==anchor-2&&[anchor-4,anchor-2,anchor].every(i=>ok(i,.52))&&
+     dist(q[anchor-2],q[anchor])>.45*size&&dist(q[anchor-2],q[anchor])<1.55*size&&
+     q[anchor-2].y>hips.y+.37*size&&q[anchor].y>q[anchor-2].y+.34*size){
+   out.plant={angle:angle(q[anchor-4],q[anchor-2],q[anchor]),side:anchor===27?'왼쪽':'오른쪽',point:p[anchor-2]}
+  }
+ }
  if(knees.length<2)return out
  out.wide=angle(q[25],hips,q[26])
  out.thighVisible=[23,24,25,26].every(i=>ok(i,.42))
@@ -479,7 +505,10 @@ export function rotationSequences(seq){
   if(rows.length<5||rows.at(-1).t-rows[0].t<.58||!centred(rows))return
   const high=rows.filter(a=>a.wide>129||a.height>.6)
   if(!high.some(a=>a.wide>=130)||rows.filter(a=>a.anchor).length<3||turns(windowOf(rows))<2)return
-  if(high.length<2&&rows.filter(a=>a.wide==null).length<5)return
+  // A shoulder reversal alone is common during a step. Two separate
+  // views of the raised leg must agree before offering a pivot.
+  const supported=high.filter(a=>a.conf>=.42&&a.wide>=140&&(a.thighVisible||a.reliable)&&a.anchor)
+  if(supported.length<2||supported.at(-1).t-supported[0].t<.09||!supported.some(a=>a.wide>=153))return
   add('splitSpin',rows,a=>(a.wide||0)/180+a.conf*.2,'다리를 높이 든 채 몸 방향이 바뀌었습니다. 스플릿 유지와 한 바퀴 완성을 확인하세요.')
  })
  // In a turning split the ankles may vanish in the end-on view.
@@ -560,11 +589,11 @@ export function executionChecks(seq,events){
  const median=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)]
  const separated=(a,span)=>a.length>=2&&a.at(-1).t-a[0].t>=span
  const sameView=(a,b)=>same(a,b)&&a.t-b.t<.27
- const markers=events.filter(e=>bounded(e)&&(bodyCredit(e)||['pencheSpin','splitSpin','inclineTurn'].includes(e.code)))
+ const markers=events.filter(e=>bounded(e)&&(bodyCredit(e)||['pencheSpin','splitSpin','inclineTurn','sideReview','inclineReview','levelReview'].includes(e.code)))
  for(const scene of markers){
   const {start,end,code,flight}=scene
   const rows=seq.filter(f=>f?.t>=start&&f.t<=end&&f.conf>=.36)
-  const action=scene.action||rules[code]?.[1]||observations[code]?.[1]
+  const action=scene.action||rules[code]?.[1]||(['pencheSpin','splitSpin'].includes(code)?'스플릿 회전':observations[code]?.[1])
   const put=(f,key,p,why,metric,side)=>{
    if(!p||[...events,...out].some(e=>decision(e)===decision({code:key})&&e.t>=start&&e.t<=end&&
      !(flight&&e.flight&&(e.start>=end||e.end<=start))))return
@@ -572,6 +601,23 @@ export function executionChecks(seq,events){
   }
   const inclined=['pencheSpin','pencheTurn','inclineTurn'].includes(code)
   const pivot=inclined||['splitSpin','splitPivotFree','splitPivotHeld'].includes(code)
+  // The raised ankle can be obscured throughout an otherwise well-seen hold.
+  // Require a steady support, a raised thigh, a persistent flexion on the
+  // same side and a clear time span. Exclude entry/exit and intentional pliés.
+  if(!flight&&end-start>=.4&&(pivot||category(scene)==='밸런스')){
+   const leg=rows.filter(a=>a.plant&&a.anchor&&a.thighVisible&&a.conf>=.47&&
+    (a.wide>=143&&a.height>=.45||code==='passe'&&a.shape==='passe'||code==='horizontal'&&a.shape==='horizontal')&&
+    !a.floor&&a.tilt<141&&a.t>=start+.04&&a.t<=end-.04)
+   const bent=leg.filter(a=>a.plant.angle>=138&&a.plant.angle<155)
+   if(bent.length>=4&&separated(bent,.28)&&bent.length>=.78*leg.length){
+    const f=bent[Math.floor(bent.length/2)],side=f.plant.side
+    const angle=Math.round(median(bent.map(a=>a.plant.angle)))
+    const steady=leg.every((a,i)=>a.plant.side===side&&a.plant.angle<168&&
+     (!i||sameView(a,leg[i-1]))&&Math.hypot((a.anchor.x-f.anchor.x)*f.ratio,a.anchor.y-f.anchor.y)<.29*f.size)
+    if(steady&&bent.every(a=>Math.abs(a.plant.angle-angle)<9))
+     put(f,'supportKnee',f.plant.point,side+' 지지 무릎의 굽힘이 이어집니다.','지지 무릎 '+angle+'° / '+bent.length+'프레임',side)
+   }
+  }
   if(pivot){
    // In profile the leg may project to less than its true height. Take
    // the strongest repeated view, never a low point during entry or exit.
@@ -608,12 +654,37 @@ export function executionChecks(seq,events){
    }
   }
  }
+ // Group a continuous extension before picking a representative frame.
+ // A fixed cooldown used to produce a new penalty every 1.6 seconds and
+ // several frames of a fast arm sweep were enough at high sample rates.
+ let extension=[]
+ const finishArms=()=>{
+  const rows=extension
+  extension=[]
+  if(rows.length<3||!separated(rows,.19))return
+  const strong=rows.filter(f=>f.arm.min>=125&&f.arm.min<150&&f.arm.max>164&&f.conf>.52)
+  if(strong.length<2||strong.length<rows.length*.55||!separated(strong,.12))return
+  const angle=Math.round(median(strong.map(a=>a.arm.min)))
+  const f=strong[Math.floor(strong.length/2)],arm=f.arm
+  const start=rows[0].t,end=rows.at(-1).t
+  const confirmed=rows.length>=4&&strong.length>=3&&end-start>=.26&&angle<150
+  out.push({code:confirmed?'elbow':'armReview',t:f.t,start,end,x:arm.point.x,y:arm.point.y,side:arm.side,
+   metric:'팔꿈치 '+angle+'° / '+rows.length+'프레임',action:'팔 뻗기',
+   why:arm.side+' 팔꿈치가 약 '+angle+'°로 굽은 상태가 이어집니다. 양팔을 펴는 동작인지 확인하세요.'})
+ }
+ for(const f of seq){
+  const last=extension.at(-1),a=f.arm
+  if(last&&(!sameView(f,last)||a&&(a.side!==last.arm.side||a.up!==last.arm.up||a.min>=157||a.min<120||a.max<158)||
+    !a&&(f.tilt>32||f.wristSide===last.arm.side&&f.elbowAngle>163)))finishArms()
+  if(a&&a.min>=120&&a.min<157&&a.max>=158&&f.conf>.42)extension.push(f)
+ }
+ finishArms()
  // A hidden opposite wrist interrupts the paired-arm feature. Link two
  // clear, matching lateral extensions only with a continuous elbow trace.
  for(let i=0;i<seq.length;i++){
   const a=seq[i]
   const wide=f=>f.arm&&!f.arm.up&&f.arm.max>=165&&f.arm.min>=124&&f.arm.min<151&&f.conf>.54&&f.arm.point?.visibility>=.55
-  if(!wide(a)||[...events,...out].some(e=>decision(e)==='armReview'&&Math.abs(e.t-a.t)<1.6))continue
+  if(!wide(a)||[...events,...out].some(e=>decision(e)==='armReview'&&a.t>=(e.start??e.t)-.23&&a.t<=(e.end??e.t)+.23))continue
   const b=seq.slice(i+1,i+12).find(f=>f.t-a.t>=.21&&f.t-a.t<=.55&&wide(f)&&f.arm.side===a.arm.side&&same(f,a))
   if(!b)continue
   const zone=seq.slice(Math.max(0,i-8),i+20).filter(f=>f.t>=a.t-.23&&f.t<=b.t+.23)
@@ -622,7 +693,10 @@ export function executionChecks(seq,events){
    Math.abs(f.reach)<.4&&f.elbowAngle>=122&&f.elbowAngle<154)
   if(held.length<4||!separated(held,.32)||!held.every((f,j)=>!j||sameView(f,held[j-1])))continue
   const angle=Math.round(median(held.map(f=>f.elbowAngle)))
-  out.push({t:a.t,start:Math.min(a.t,held[0].t),end:Math.max(b.t,held.at(-1).t),x:a.arm.point.x,y:a.arm.point.y,
+  const start=Math.min(a.t,held[0].t),end=Math.max(b.t,held.at(-1).t)
+  const prev=out.find(e=>e.code==='elbow'&&e.side===a.arm.side&&e.end>=start&&e.start<=end)
+  if(prev){prev.end=Math.max(prev.end,end);continue}
+  out.push({t:a.t,start,end,x:a.arm.point.x,y:a.arm.point.y,
    code:'elbow',side:a.arm.side,action:'팔 뻗기',metric:'팔꿈치 '+angle+'° / '+held.length+'프레임',
    why:'양팔을 옆으로 뻗는 동안 '+a.arm.side+' 팔꿈치만 약 '+angle+'°로 굽은 모습이 이어집니다.'})
  }
@@ -811,15 +885,6 @@ export function detect(frames){
   interval={}
   if(!f.shoulders||near.length<3)continue
   const peers=near.filter(a=>Math.abs(f.t-a.t)<.33&&a!==f)
-  if(f.arm&&f.arm.min>=125&&f.arm.min<153&&f.arm.max>164){
-   const corroborated=peers.filter(a=>a.arm&&a.arm.side===f.arm.side&&a.arm.up===f.arm.up&&a.arm.min>=120&&a.arm.min<157&&a.arm.max>158)
-   if(corroborated.length>=2&&corroborated.some(a=>a.t<f.t)&&corroborated.some(a=>a.t>f.t)&&!corroborated.some(a=>a.arm.min<f.arm.min)){
-    const penalty=corroborated.length>=3&&f.arm.min<149&&f.conf>.52
-    const why=f.arm.side+' 팔꿈치 '+Math.round(f.arm.min)+'°, 반대쪽 '+Math.round(f.arm.max)+'°입니다. 양팔을 펴는 안무인지 확인하세요.'
-    if(!events.some(e=>['elbow','armReview'].includes(e.code)&&Math.abs(e.t-f.t)<1.6))
-     add(f,penalty?'elbow':'armReview',f.arm.point,why,{side:f.arm.side,action:'팔 뻗기',metric:'팔꿈치 '+Math.round(f.arm.min)+'° / '+Math.round(f.arm.max)+'°'})
-   }
-  }
   const offer=(code,p,weight,why)=>{
    const metric=['spread','air','floorSplit','penche','highSide','cartwheel','lyingCross','floorLeg'].includes(code)?'다리 '+Math.round(f.wide)+'°':
     ['tilt','inverted'].includes(code)?'상체 기울기 '+Math.round(f.tilt)+'°':
@@ -931,6 +996,11 @@ export function detect(frames){
  for(const spin of rotationSequences(seq)){
   const within=e=>e.t>=spin.start-.16&&e.t<=spin.end+.16
   if(events.some(e=>within(e)&&['turn','split','passe'].includes(e.code)))continue
+  // A possible spin must not erase a measured hold or a knee fault.
+  if(!bodyCredit(spin)){
+   if(!events.some(e=>within(e)&&bodyCredit(e)))events.push(spin)
+   continue
+  }
   for(let j=events.length-1;j>=0;j--){
    if(within(events[j])&&(['balanceSmall','balanceMedium'].includes(events[j].code)||['supportKnee','knee'].includes(events[j].code)&&events[j].action!=='스플릿 도약')){events.splice(j,1);continue}
    if(within(events[j])&&['sideHold','sideHelp','ringFree','sideReview','inclineReview','torsoSmall','torsoMedium','torsoLarge','brief','horizontal','levelReview','balance','uprightFree'].includes(events[j].code))events.splice(j,1)

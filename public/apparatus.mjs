@@ -263,6 +263,31 @@ export function autoEquipmentEvents(tracks){
  if((shafts.length>=3||shafts.some(e=>e.code==='circleReview'))&&confidence(shafts)>confidence(rings)*1.7)return shafts
  return rings
 }
+// An outline crossing a joint in a single image (or two unrelated circles)
+// does not show a passage. Follow the same rim across the transition.
+function passage(tracks,index){
+ const p=tracks[index]
+ const rows=[p]
+ for(let i=index-1;i>=0;i--){
+  const a=tracks[i],b=rows[0]
+  if(p.t-a.t>.68)break
+  if(!a.r||b.t-a.t<.044)continue
+  if(b.t-a.t>.24||Math.abs(p.r/a.r-1)>.22||Math.abs(p.size/a.size-1)>.29||
+     Math.hypot((a.x-b.x)*p.ratio,a.y-b.y)>1.45*p.r)break
+  rows.unshift(a)
+ }
+ if(rows.length<4||p.t-rows[0].t<.23||rows.filter(a=>a.inside>=2).length<2)return
+ const outside=rows.filter(a=>a.inside===0),inside=rows.filter(a=>a.inside>=2)
+ if(!outside.length||!inside.some(a=>a.inside>=3)||rows.filter(a=>a.gap<.35).length<3)return
+ const entry=outside.at(-1).t<inside[0].t
+ if(!entry&&inside.at(-1).t>outside[0].t)return
+ const a=rows[0],dx=p.bx-a.bx,dy=p.by-a.by,d=Math.hypot(dx,dy)
+ if(!(d>1.05)||Math.hypot((a.x-p.x)*p.ratio,a.y-p.y)<p.r*.56)return
+ // Reject a wobble back to the same location and one-frame limb swaps.
+ if(rows.some((v,i)=>i&&((v.bx-rows[i-1].bx)*dx+(v.by-rows[i-1].by)*dy)/d<-.3))return
+ if(inside.some(v=>v.inMask!=null)&&!inside.some(v=>(v.inMask & (v.inMask-1))!==0))return
+ return {start:a.t,end:p.t,metric:'후프 연속 추적 '+rows.length+'프레임'}
+}
 export function equipmentEvents(tracks){
  const out=[]
  for(const [index,p] of tracks.entries()){
@@ -311,9 +336,10 @@ export function equipmentEvents(tracks){
   if(p.r&&p.gap>.64)continue
   if(!p.r&&!trace.some(a=>a.dx*p.dx+a.dy*p.dy<.85))continue
   const e={t:p.t,x:p.x,y:p.y,code:p.r?'hoopTrace':'clubTrace',why:p.r?'이동하는 원형 윤곽을 확인하세요.':'손목 근처에서 가느다란 물체의 방향이 바뀌었습니다.',radius:p.r,score:p.score}
-  if(p.r&&trace.some(a=>Math.hypot(a.bx-p.bx,a.by-p.by)>.4&&
-    (a.inside===0&&p.inside>=2||a.inside>=2&&p.inside===0))){
-   e.code='passReview';e.why='후프 안쪽에 보이는 관절이 바뀌었습니다. 실제 통과와 기준 두 가지를 확인하세요.'
+  const pathEvidence=p.r&&passage(tracks,index)
+  if(pathEvidence){
+   Object.assign(e,pathEvidence)
+   e.code='passReview';e.why='여러 프레임에서 후프 안팎으로 몸이 이동했습니다. 통과 범위를 확인하세요.'
   }else if(!p.r&&trace.length>=2){
    // Include intermediate shaft angles. Reject a switch to the other hand,
    // back-and-forth shakes and a single flipped direction.

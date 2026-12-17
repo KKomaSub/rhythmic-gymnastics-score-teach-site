@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217j">
-<script type="module" src="/app.mjs?v=261217j"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217k">
+<script type="module" src="/app.mjs?v=261217k"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -15,6 +15,9 @@
 <div class="heading"><div><h1 id="title">리본 연기 분석</h1><span id="badge">예시</span></div><button id="version" data-icon="book">FIG 2025–2028</button></div>
 <section id="board" hidden aria-label="예상 점수표">
 <div id="components"></div>
+<div id="panelCosts" hidden>
+<div>예술 감점 <strong id="costA"></strong></div><div>실시 감점 <strong id="costE"></strong></div>
+</div>
 <div class="scoreHead">
 <div class="scoreTotal" aria-live="polite"><span id="totalTxt">예상 점수</span><b>TOTAL</b><strong id="totalVal"></strong></div>
 <button id="scoreEdit" aria-haspopup="dialog">채점 내역</button>
@@ -55,7 +58,7 @@
 <section class="panel">
 <div class="paneltop"><h2>분석 장면 <span id="count"></span></h2>
 <label id="filter" data-icon="filter"><span>종류</span><select id="category" aria-label="종류별 보기"><option value="">모든 종류</option><option>신체</option><option>수구</option><option>점프</option><option>밸런스</option><option>회전</option><option>예술</option><option>벌점</option><option>움직임</option><optgroup id="bySkill" label="동작명"></optgroup></select></label></div>
-<div id="tabs"><button class="on">전체</button><button>감점</button><button>가산점</button><button id="pending" hidden>검토</button><button id="observed" hidden>동작</button></div>
+<div id="tabs"><button class="on">채점</button><button>감점</button><button>가산점</button><button id="pending" hidden>검토</button><button id="observed" hidden>동작</button></div>
 <div id="events"></div>
 <div id="totals"><div>선택 감점 <strong class="minus"></strong></div><div>선택 난도 <strong class="plus"></strong></div></div>
 </section>
@@ -83,7 +86,7 @@
 <dialog id="input"><div class="dh"><h2>새 영상</h2><button data-icon="x" aria-label="닫기"></button></div>
 <div class="choices"><button class="on">파일 업로드</button><button>YouTube</button></div>
 <form id="start">
-<div id="files"><label id="drop"><input type="file" accept="video/*" id="file"><span data-icon="upload"></span><b id="filename">동영상 선택</b><small>파일을 여기에 놓아도 됩니다</small></label><label class="field">분석 방식<select id="fileMode"><option value="pose">기기에서 자세 분석</option><option value="gem">Gemini 수구와 자세 분석</option><option value="watch">직접 장면 기록</option></select></label></div>
+<div id="files"><label id="drop"><input type="file" accept="video/*,.json,application/json" id="file"><span data-icon="upload"></span><b id="filename">동영상 선택</b><small>동영상 또는 저장한 측정값 JSON</small></label><label class="field">분석 방식<select id="fileMode"><option value="pose">기기에서 자세 분석</option><option value="gem">Gemini 수구와 자세 분석</option><option value="watch">직접 장면 기록</option></select></label></div>
 <label class="field" id="quality">분석 품질<select id="precision"><option value="auto">표준</option><option value="fine">정밀</option><option value="fast">빠르게</option></select></label><div id="links" hidden><input type="url" id="url" placeholder="YouTube 링크 붙여넣기" aria-label="YouTube 주소"><div class="examples"></div>
 <label class="field">분석 방식<select id="method"><option value="gem">Gemini 영상 분석</option><option value="tab">탭 공유로 자세 분석 (PC)</option><option value="watch">직접 장면 기록</option></select></label>
 </div><div id="keyBox" hidden><input type="password" id="key" autocomplete="off" placeholder="개인 Gemini API 키" aria-label="Gemini API 키"><p><span id="sendType">공개 링크</span>를 Google에 전송합니다. 키는 저장하지 않으며 사용료가 발생할 수 있습니다. <a target="_blank" rel="noopener" href="https://aistudio.google.com/apikey">키 발급</a></p></div>

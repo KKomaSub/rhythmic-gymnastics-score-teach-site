@@ -1,7 +1,7 @@
-import {rules,validEvents,detect,skillNames} from './core.mjs?v=261217j'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261217j'
-import {equipment,endingCue,hoopDifficulty,finishLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261217j'
-import {tracker} from './pose.mjs?v=261217j'
+import {rules,validEvents,detect,skillNames} from './core.mjs?v=261217k'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261217k'
+import {equipment,endingCue,hoopDifficulty,finishLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261217k'
+import {tracker} from './pose.mjs?v=261217k'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -175,6 +175,35 @@ export function reviewJumps(events,frames,fps){
  }
  return reviews
 }
+// Re-inspect short joint deviations between the regular samples. A target
+// only schedules decoder work, it never becomes a candidate or a deduction.
+export function executionTargets(frames,fps,scheduled=[]){
+ const shots=frames.filter(f=>f?.hips&&f.conf>=.39&&f.size>0)
+ const list=[]
+ for(const [i,f] of shots.entries()){
+  if(scheduled.some(a=>Math.abs(f.t-a.t)<.16))continue
+  const arm=f.arm&&f.arm.max>162&&f.arm.min>=122&&f.arm.min<155
+  const knee=f.plant&&f.plant.angle>=137&&f.plant.angle<158&&f.wide>=125&&f.height>.32
+  const foot=f.foot&&f.foot.angle<145&&f.bend>=145&&f.wide>=142
+  if(!arm&&!knee&&!foot)continue
+  const zone=shots.slice(Math.max(0,i-8),i+9).filter(a=>Math.abs(a.t-f.t)<.32&&Math.abs(a.size/f.size-1)<.31&&
+    Math.abs(a.tilt-f.tilt)<19&&Math.hypot((a.hips.x-f.hips.x)*f.ratio,a.hips.y-f.hips.y)<f.size*.78)
+  const hit=a=>arm&&a.arm?.side===f.arm.side&&a.arm.up===f.arm.up&&a.arm.min<158||
+    knee&&a.plant?.side===f.plant.side&&a.plant.angle<159&&a.wide>=123||
+    foot&&a.foot?.side===f.foot.side&&a.foot.angle<146
+  const good=zone.filter(hit)
+  if(zone.length<3||good.length>=5||good.length<2&&!zone.some(a=>a!==f&&(
+    arm&&a.wristSide===f.arm.side&&a.elbowAngle<155||
+    knee&&a.anchor&&a.wide>=145||foot&&a.wide>=142&&a.bend>=145)))continue
+  list.push({t:f.t,seed:f,articulation:true,weight:good.length+f.conf})
+ }
+ const selected=[]
+ for(const g of list.sort((a,b)=>b.weight-a.weight)){
+  if(selected.every(a=>Math.abs(a.t-g.t)>.6))selected.push(g)
+  if(selected.length>=Math.min(14,Math.ceil(frames.length/fps/8)))break
+ }
+ return selected
+}
 // Sample inside a gap only if both ends can describe the same crop.
 // Prioritise gaps next to a floor pose, cap the cost on long recordings.
 export function bridgeTargets(frames,fps){
@@ -272,7 +301,8 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    const details=detailTargets(frames,fps,peaks)
    const extra=jumpTargets(frames,fps,[...peaks,...details])
    const scheduled=[...peaks,...details,...extra]
-   const work=[...scheduled,...recoveryTargets(frames,fps,scheduled)].sort((a,b)=>a.t-b.t)
+   scheduled.push(...recoveryTargets(frames,fps,scheduled))
+   const work=[...scheduled,...executionTargets(frames,fps,scheduled)].sort((a,b)=>a.t-b.t)
    const c=canvas(w,h),ctx=c.getContext('2d')
    const offsets=precision==='fine'?[-1/36,1/36]:[-2/30,-1/30,1/30,2/30]
    const visited=new Set(frames.filter(Boolean).map(f=>Math.round(f.t*60)))
@@ -281,7 +311,8 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
     progress('동작 정밀 확인 '+(i+1)+' / '+work.length,i/work.length)
     engine.center(f)
     const probe=target.flight||extra.includes(target)||peaks.includes(target)?'air':details.includes(target)?'hold':null
-    const times=target.flight||extra.includes(target)?[-4,-3,-2,-1,0,1,2,3,4].map(k=>k/30):
+    const times=target.articulation?[-2.5,-1.5,-.5,.5,1.5,2.5].map(k=>k/fps):
+     target.flight||extra.includes(target)?[-4,-3,-2,-1,0,1,2,3,4].map(k=>k/30):
      target.seed?[-1/fps,-.5/fps,0,.5/fps,1/fps]:offsets
     for(const dt of times){
      signal.throwIfAborted()
@@ -310,7 +341,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
   const data={w,h,fps,duration,precision,type:apparatus,onsets,stop,frames:frames.filter(Boolean),
    apparatus:gear?.tracks||[],falls:gear?.falls||[]}
   const {events,music,ending,range}=assessRecording(data)
-  const readings=frames.filter(Boolean).map(f=>({t:f.t,tilt:f.tilt,wide:f.wide,left:f.leftBend,right:f.rightBend,arm:f.elbowAngle,side:f.wristSide,foot:!!f.line?.base,top:!!f.line?.tip,gap:f.line?.gap}))
+  const readings=readFrames(frames)
   if(!events.length){
    for(const m of motions.sort((a,b)=>b.energy-a.energy)){
     if(m.strength<.13||m.energy<430||events.some(a=>Math.abs(a.t-m.t)<3))continue
@@ -321,6 +352,34 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
   return {events,readings,music,ending,range,measurements:{...data,music,ending,range},
    visible:skeleton.length,total:frames.length,skeleton,engine:engine.name}
  }finally{stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.removeAttribute('src');v.load()}
+}
+const readFrames=frames=>frames.filter(Boolean).map(f=>({t:f.t,tilt:f.tilt,wide:f.wide,left:f.leftBend,right:f.rightBend,arm:f.elbowAngle,side:f.wristSide,foot:!!f.line?.base,top:!!f.line?.tip,gap:f.line?.gap}))
+// Read the device export, never its prior score, stored events or rule table.
+// Use the same detectors as video input. No model download or remote API.
+export function replayMeasurements(raw){
+ const d=raw?.measurements??raw
+ const {frames,fps,apparatus=[],onsets,falls=[]}=d||{}
+ const invalid=()=>{throw Error('Relevé에서 저장한 전체 측정값 JSON을 선택하세요.')}
+ const point=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)
+ const sequence=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every((v,i)=>Number.isFinite(v?.t)&&
+  v.t>=0&&(!i||v.t>=a[i-1].t))
+ if(!Number.isFinite(fps)||fps<1||fps>60||!sequence(frames,30000)||!frames.length||
+    !sequence(apparatus,40000)||!sequence(falls,500)||falls.some(f=>f.code!=='dropPath')||
+    frames.some((f,i)=>!point(f.hips)||!point(f.shoulders)||!(f.size>0)||!Number.isFinite(f.conf)||
+      !Number.isFinite(f.tilt)||!Number.isFinite(f.ratio)||i&&f.t===frames[i-1].t)||
+    !apparatus.every(point))invalid()
+ if(onsets!=null&&(!Array.isArray(onsets)||onsets.length>8000||
+    onsets.some(b=>!Array.isArray(b)||!Number.isFinite(b[0]))))invalid()
+ const last=frames.at(-1).t
+ const duration=d.duration??Math.max(last,apparatus.at(-1)?.t||0)+1/fps
+ if(!Number.isFinite(duration)||duration<=0||duration<last-.02)invalid()
+ const type=['후프','곤봉','리본','볼','줄'].includes(d.type)?d.type:'자동'
+ const {w,h,stop}=d
+ const music=d.music&&['beats','hits','compared','aligned'].every(k=>Number.isFinite(d.music[k]))?
+  {beats:d.music.beats,hits:d.music.hits,compared:d.music.compared,aligned:d.music.aligned}:undefined
+ const data={frames,fps,w,h,duration,type,apparatus,onsets,stop,falls,music}
+ const result=assessRecording(data)
+ return {...result,duration,type,measurements:data,readings:readFrames(frames)}
 }
 // The same scoring pass runs on live observations and exported measurements.
 // Older recordings have beat counts only. Never reconstruct missing timestamps.

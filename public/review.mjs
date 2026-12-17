@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217j'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217k'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -27,6 +27,25 @@ export const confirmations={
  levelReview:[['horizontal','옆이나 뒤로 수평 유지']],
  axisReview:[['slide','미끄러짐']],
  armReview:[['elbow','팔꿈치 굽힘']]
+}
+// A single partition serves the board, timeline, review tab and coaching.
+// Traces still live in the measurement export but cannot prompt a decision.
+export function sceneLists(events,card,canReview){
+ const scored=[],pending=[],observed=[]
+ for(const e of events){
+  if(e.t<card.from||e.t>card.to)continue
+  if(card.taken.has(e)){scored.push(e);continue}
+  if(card.skipped.has(e)){observed.push(e);continue}
+  if(e.manual){observed.push(e);continue}
+  if(e.code==='hoopTrace'||e.code==='clubTrace')continue
+  // Older device analyses saved an outline plus one joint overlap with
+  // no time span. A video-model observation can instead have written evidence.
+  if(e.code==='passReview'&&!(e.end-e.start>=.23)&&(e.radius||!e.why))continue
+  if(e.code==='sideReview'&&events.some(a=>a.code==='torsoLarge'&&a.t===e.t))continue
+  if(canReview(e))pending.push(e)
+  else observed.push(e)
+ }
+ return {scored,pending,observed}
 }
 const coaching={
  jumpReview:['골반과 다리','도약 후보','두 발이 바닥을 떠난 순간과 정점의 무릎, 다리 벌림을 확인하세요.'],
@@ -158,7 +177,7 @@ export function groupSummary(g,lookup){
  const priority=(faults.length?faults:g.events).slice().sort((a,b)=>faults.length?lookup(a)[2]-lookup(b)[2]:lookup(b)[2]-lookup(a)[2])[0]
  const f=feedback(priority)
  const count=new Set(faults.filter(e=>lookup(e)[1]===lookup(priority)[1]).map(e=>e.t)).size
- const title=count?lookup(priority)[1]+' '+count+'회':g.gain?'난도 후보 '+g.events.filter(e=>lookup(e)[2]>0).length+'회':'확인할 동작'
+ const title=count?lookup(priority)[1]+' '+count+'회':g.gain?'반영 난도 '+g.events.filter(e=>lookup(e)[2]>0).length+'회':'확인할 동작'
  const values=new Map()
  for(const e of g.events){
   if(feedback(e).action!==f.action)continue
