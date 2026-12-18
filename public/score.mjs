@@ -1,5 +1,5 @@
-import {scoreImage} from './panel.mjs?v=261218i'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218i'
+import {scoreImage,validationPanel} from './panel.mjs?v=261218j'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218j'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -88,7 +88,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   const val=Math.round(r[2]*100)
   const box=({fouettePasse:'fouettePair',frontHeld:'frontFree',backHeld:'backFree',ringFree:'backFree',uprightFree:'balance',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
-  if(key==='body'&&e.code!=='risk'&&prev&&(lastBody!==prev||!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||box==='fouettePair'||e.code==='pencheTurn')){
+  if(key==='body'&&e.code!=='risk'&&prev&&(lastBody!==prev||!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||box==='fouettePair'||['pencheTurn','raffaeli'].includes(e.code))){
    skipped.set(e,'반복 난도');continue
   }
   prior.set(box,e)
@@ -107,7 +107,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
- function trackedBase(e){return ['daSpiral','daSnake','daRibbon','daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(e.code)}
+ function trackedBase(e){return ['daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(e.code)}
  const used=new Set()
  for(const {e,val} of apparatus){
   // One DA per body difficulty, including when an independent pair of
@@ -168,7 +168,7 @@ export function difficultyBreakdown(s){
  for(const e of s.entries.app){da.count++;da.value+=s.taken.get(e)}
  return {db,risk,da}
 }
-function evidence(s,lookup,go,dialog,pending,music,coverage){
+function evidence(s,lookup,go,dialog,pending,music,coverage,state){
  const v=s.result,details=q('scoreEvidence')
  q('scorePreview').textContent=s.has?
   'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):
@@ -192,8 +192,12 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['brief','passeLow','passeLower','pencheTurn','supportKnee','split','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['brief','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
+  if(e.code==='daCatch'&&e.airReview&&s.taken.has(e)){
+   const without=scorecard(state.events.filter(f=>f!==e),lookup,state.points).result
+   text.append(build('small','비행 중 회전 확인 필요. 제외 시 수구 '+fmt(without.app)+'점, 총점 '+fmt(without.total)+'점'))
+  }
   const at=Math.round(e.t*10)
   b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))
   b.onclick=()=>{dialog.close();go(e)}
@@ -228,8 +232,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
  addExtras('검토 중',pending.map(e=>scene(e,'합계 제외')))
  addExtras('제외된 판정',[...s.skipped].map(([e,why])=>scene(e,why)))
 }
-// An image is a reference only. Keep its numbers out of saved measurements,
- // automatic totals and the event editor, including after a range change.
+// Comparison values are never persisted, and never become scoring events.
 const references=new WeakMap()
 function compareImage(state,s){
  const block=q('compare'),pick=q('pickPanel'),file=q('panelFile'),view=q('comparison')
@@ -239,11 +242,19 @@ function compareImage(state,s){
   view.replaceChildren()
   const other=references.get(state)
   if(!other)return
+  const split=Number.isInteger(other.body)&&Number.isInteger(other.app)
+  if(split){
+   view.append(build('p',other.name))
+   if(s.from>0||s.to<state.duration){
+    view.append(build('p','영상 전체를 선택하면 검증 파일과 비교할 수 있습니다.'))
+    return
+   }
+  }
   const table=build('table','')
   const head=table.createTHead().insertRow()
   for(const text of ['항목','영상 추정','점수표','추정 차이'])head.append(build('th',text))
   const body=table.createTBody()
-  for(const [k,label] of [['d','난도'],['a','예술'],['e','실시'],['p','벌점'],['total','합계']]){
+  for(const [k,label] of [...(split?[['body','신체'],['app','수구']]:[]),['d','난도'],['a','예술'],['e','실시'],['p','벌점'],['total','합계']]){
    const row=body.insertRow(),delta=s.result[k]-other[k]
    row.append(build('th',label),build('td',fmt(s.result[k])),build('td',fmt(other[k])),
     build('td',(delta>0?'+':'')+fmt(delta),delta?'different':''))
@@ -258,13 +269,17 @@ function compareImage(state,s){
   if(!image)return
   pick.disabled=true;view.textContent='점수표 읽는 중'
   let panel
-  try{panel=await scoreImage(image)}catch{}
+  const json=/[.]json$/i.test(image.name)||image.type==='application/json'
+  try{
+   if(!json)panel=await scoreImage(image)
+   else if(image.size<=1024*1024)panel=await validationPanel(JSON.parse(await image.text()),state.measurements)
+  }catch{}
   if(file.onchange!==select)return
   pick.disabled=false;file.value=''
   if(panel){references.set(state,panel);display()}
   else{
    references.delete(state)
-   view.textContent='점수와 합계를 확인하지 못했습니다. 글자가 선명한 화면을 선택하세요.'
+   view.textContent=json?'측정값이나 점수 합계가 일치하지 않습니다. 같은 분석의 검증 파일을 선택하세요.':'점수와 합계를 확인하지 못했습니다. 글자가 선명한 화면을 선택하세요.'
   }
  }
  file.onchange=select
@@ -347,12 +362,14 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const fewBody=!demo&&s.has&&duration>=45&&db.count<2
  const limited=state.apparatus==='리본'&&!demo&&s.has&&duration>=45&&
   (da.count<3||db.count<4)
- const partial=sparse||lowVisibility||incomplete||fewBody||limited
+ const airReview=s.entries.app.some(e=>e.airReview)
+ const partial=sparse||lowVisibility||incomplete||fewBody||limited||airReview
  q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
+  if(airReview)notes.push('리본 받기 확인 필요')
   if(fewBody)notes.push('신체 DB '+db.count+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
@@ -367,7 +384,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
  function openPanel(key){
-  evidence(s,lookup,go,dialog,pending,state.music,coverage)
+  evidence(s,lookup,go,dialog,pending,state.music,coverage,state)
   compareImage(state,s)
   rangeControls(state,lookup,save,render,dialog)
   const panels=key==='d'?['body','app']:[key]

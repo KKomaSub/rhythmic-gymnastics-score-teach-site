@@ -180,8 +180,33 @@ export function validFlights(rows,duration,width,height){
   ok(p.mass,0,w*h)&&ok(p.above,0,w*h)&&ok(p.side,-w,w)&&
   (p.top==null&&p.bot==null&&p.tx==null||ok(p.top,0,p.horizon)&&ok(p.bot,p.top+1,p.horizon)&&ok(p.tx,0,w)))
 }
-// Credit only the two base turns. A moving coloured stripe above the
-// carpet alone is not a catch, nor does it demonstrate extra criteria.
+// §4.8.1–2. Verify the additional inversion separately from the two
+// airborne vertical rotations. Compare directions in body units across
+// the cut to the wide camera. Never interpolate a joint through a cut.
+export function invertedLaunch(frames,air,start,turns){
+ const path=frames.filter(f=>f.t>=start-.58&&f.t<=turns.start+.015&&f.conf>=.29)
+ const side=f=>(f.shoulders.x-f.hips.x)*f.ratio/f.size
+ const apex=path.find(f=>Math.abs(f.t-start)<=.16&&f.tilt>=156&&
+  f.wrist&&f.wrist.y>=f.hips.y+1.48*f.size)
+ if(!apex||turns.start-apex.t>.99)return false
+ const entry=path.findLast(f=>f.t<apex.t&&f.tilt<32&&f.anchor)
+ const lean=entry&&path.find(f=>f.t>entry.t&&f.t<apex.t&&f.tilt>48&&
+  f.tilt<132&&Math.abs(side(f))>.58)
+ if(!lean||!path.some(f=>f.t>lean.t&&f.t<apex.t&&f.tilt>125))return false
+ const after=path.filter(f=>f.t>apex.t)
+ const hand=after.find(f=>f.t-apex.t<=.44&&f.tilt>100&&f.tilt<150&&
+  side(f)*side(lean)<-.36&&f.wrist&&f.wrist.y>f.shoulders.y+.54*f.size)
+ if(!hand||!after.some(f=>f.t>hand.t&&f.tilt>=40&&f.tilt<94&&side(f)*side(lean)<-.34))return false
+ const stand=after.filter(f=>f.t<turns.start-.01&&f.tilt<28&&f.anchor)
+ if(stand.length<2||stand[0].t-hand.t>.39||turns.start-stand[0].t>.26)return false
+ if(stand.some(f=>Math.hypot((f.anchor.x-stand[0].anchor.x)*f.ratio,f.anchor.y-stand[0].anchor.y)>.65*f.size))return false
+ // Require a moving high streak while the inversion finishes, and a
+ // continuous silhouette up to the start of the vertical rotations.
+ const head=air.filter(p=>p.t<=turns.start)
+ if(head.length<6||head[0].t-apex.t>.22||head.some((p,i)=>i&&p.t-head[i-1].t>.105))return false
+ const lift=head.filter(p=>p.t<hand.t+.06&&p.bot!=null&&p.a-p.top>2.6*(p.b-p.a)&&p.a-p.bot>1.5*(p.b-p.a))
+ return lift.length>=3&&elapsed(lift)>=.14&&lift.some((p,i)=>i&&Math.abs(p.tx-lift[i-1].tx)>1)
+}
 export function ribbonFlights(data,events){
  if(!data.flights?.length||!data.ribbon?.length)return []
  const [w,h]=dimensions(data.w,data.h)
@@ -202,11 +227,13 @@ export function ribbonFlights(data,events){
   const start=launch.at(-1).t,end=catchRows[0].t
   if(end-start>4.45||events.some(p=>p.t>=start&&p.t<end+.25&&
    (p.code.startsWith('drop')||['risk','step','fall','support'].includes(p.code))))continue
-  if(output.length>=2||output.length&&start<=output.at(-1).end+.25)continue
+  if(output.length&&start<=output.at(-1).end+.25)continue
   const anchor=flight[Math.floor(flight.length/2)]
+  const axis=data.cycle!=='2022'&&invertedLaunch(data.frames||[],g,start,turns)
   output.push({code:'risk',start,end,t:anchor.t,x:anchor.x/w,y:(anchor.b+anchor.a)/(2*h),
-   metric:'비행 '+elapsed(flight).toFixed(2)+'초 / 기본 회전 2회',
-   why:'리본이 높이 떠 있는 동안 상체 윤곽의 반복으로 두 바퀴를 추정했습니다. 앞뒤에 리본이 손 근처에서 움직입니다. 추가 회전과 받기 방식은 점수에서 제외했습니다.'})
+   ...(axis?{axisRelease:true}:{}),
+   metric:axis?'던지며 옆돌기 / 공중에서 2회 / 회전축 변화':'비행 '+elapsed(flight).toFixed(2)+'초 / 기본 회전 2회',
+   why:axis?'던질 때 몸이 거꾸로 돌고 이어서 선 채 두 바퀴 돌았습니다. 추가 회전과 회전축 변화에 각 0.100점을 더했습니다.':'리본이 높이 떠 있는 동안 상체 윤곽의 반복으로 두 바퀴를 추정했습니다. 앞뒤에 리본이 손 근처에서 움직입니다. 추가 회전과 받기 방식은 점수에서 제외했습니다.'})
  }
  return output
 }
@@ -320,4 +347,168 @@ export function connectedRelease(frames,t,toss,first,roll,sit){
    Math.abs(f.anchor.y-first.anchor.y)>.42*first.size))return false
  const foot=standing.map(f=>f.contacts?.filter(c=>c.id>=27)||[]).filter(a=>a.length)
  return foot.length>=2&&foot.every(a=>a.every(q=>q.id%2===foot[0][0].id%2))
+}
+
+// Inspect the short interval after a long shot even if wrists were lost
+// at the camera cut. A separate path covers leg-driven boomerangs.
+export function strandWindows(frames,windows,duration){
+ const times=new Set()
+ const add=(a,b)=>{
+  for(let i=Math.max(0,Math.floor(a*20));i<=Math.ceil(b*20)&&i/20<duration&&times.size<420;i++)times.add(i/20)
+ }
+ for(const g of windows){
+  if(!g.length)continue
+  add(g[0].t-.75,g[0].t+.1)
+  add(g.at(-1).t-.1,g.at(-1).t+1.34)
+ }
+ for(const f of frames){
+  if(f.tilt<108||f.conf<.33||!f.thighVisible||f.size<.055||!f.leg||f.leg.y>=f.hips.y-.6*f.size||
+    !frames.some(a=>Math.abs(a.t-f.t)<.34&&a.tilt>110&&a.wrist&&a.wrist.y>a.hips.y+1.4*f.size)||
+    !frames.some(a=>a.t>f.t&&a.t<=f.t+1.16&&a.tilt<32&&a.anchor))continue
+  add(f.t-.47,f.t+2.48)
+ }
+ return times
+}
+
+// Detect moving ribbon strips on both sides of a reversal. Test whether
+// a limb continues beside the moving top or across the lower endpoint.
+// Retain geometry only, never frames or estimated score values.
+export function readStrand(scan,buf,w,h,t){
+ const list=scan(buf,{hips:{x:.5,y:.42},size:.122},t)
+  .filter(p=>p.extent>.09*h&&p.x>.12*w&&p.x<.88*w&&p.bright>.25*p.count)
+  .sort((a,b)=>b.extent-a.extent)
+ if(!list.length)return
+ const v=list.find(p=>p.maxY-p.minY>.155*h&&p.maxX-p.minX<.66*(p.maxY-p.minY))||list[0]
+ const x=p=>(p.minX+p.maxX)/(2*w),a=x(v),bottom=v.maxY/h,top=v.minY/h
+ const area=(cx,cy)=>{
+  let n=0,m=0
+  for(let y=Math.round((cy-.025)*h);y<=(cy+.025)*h;y++)
+   for(let j=Math.round(cx*w-.03*h);j<=cx*w+.03*h;j++){
+    if(y<0||y>=h||j<0||j>=w)continue
+    const i=4*(j+y*w),r=buf[i],g=buf[i+1],b=buf[i+2]
+    if(r>106&&g>65&&g<196&&r-g>10&&r-g<72&&g-b>2&&g-b<62&&r-b<110)n++
+    m++
+   }
+  return m?Math.round(100*n/m):0
+ }
+ const dx=.061*h/w
+ const limb=(x,y)=>Math.min(area(x-dx,y),area(x+dx,y))
+ const trailing=list.find(p=>p!==v&&p.minY>h*.5&&p.maxY>h*.62&&Math.abs(x(p)-a)<.21)
+ // Occlusion by a limb may split a single strand into two pieces.
+ const aligned=trailing&&trailing.minY/h>=bottom&&trailing.minY/h-bottom<.063&&Math.abs(x(trailing)-a)<.058
+ const base=aligned?trailing:v,baseY=base.maxY/h
+ const cap=Array.from(v.pts).filter(k=>k/w<=v.minY+6)
+ const u=cap.reduce((a,k)=>a+k%w,0)/cap.length/w
+ return {t,x:a,top,bottom:baseY,width:(v.maxX-v.minX)/w,
+  rise:Math.max(...[u-dx,u+dx,u-dx*.58,u+dx*.58].map(c=>area(c,top))),
+  across:Math.max(limb(x(base),baseY-.032),limb(x(base),baseY-.062)),
+  ...(trailing?{tailX:x(trailing),tailY:trailing.maxY/h}:{})}
+}
+export function validStrands(rows,duration){
+ const pos=n=>Number.isFinite(n)&&n>=0&&n<=1
+ const percent=n=>Number.isInteger(n)&&n>=0&&n<=100
+ return Array.isArray(rows)&&rows.length<=420&&rows.every((q,i)=>q&&Number.isFinite(q.t)&&q.t>=0&&
+  q.t<=duration&&(!i||q.t-rows[i-1].t>.048)&&pos(q.x)&&pos(q.top)&&pos(q.bottom)&&q.bottom>=q.top&&
+  pos(q.width)&&percent(q.rise)&&percent(q.across)&&
+  (q.tailX==null&&q.tailY==null||pos(q.tailX)&&pos(q.tailY)))
+}
+const blocked=(events,a,b)=>events.some(e=>(e.start??e.t)<=b&&(e.end??e.t)>=a&&
+ (e.code.startsWith('drop')||e.code.startsWith('da')||['risk','step','support','fall','catchHelp','catchBody'].includes(e.code)))
+const contiguous=(rows,n,dt)=>rows.length>=n&&elapsed(rows)>=dt&&rows.every((p,i)=>!i||p.t-rows[i-1].t<.161)
+
+// FIG §3.3.4, §5.6.3, §5.11. The release itself must provide both
+// criteria (without hands and behind). The pull and catch only verify
+// the base. An ordinary high throw drifting out of frame is insufficient.
+export function legBoomerangs(data,events){
+ const {strands,frames,ribbon}=data,out=[]
+ if(!strands?.length||!ribbon?.length||data.cycle==='2022')return out
+ for(const p of strands){
+  if(p.top<.17||p.top>.47||p.bottom<.68||p.width>.10||p.rise<22)continue
+  const f=frames.find(f=>Math.abs(f.t-p.t)<=.061&&f.tilt>=112&&f.thighVisible&&f.conf>=.36&&
+   f.leg&&f.leg.y<f.hips.y-.74*f.size&&f.wrist&&f.wrist.y>f.hips.y+1.4*f.size)
+  if(!f)continue
+  const dir=Math.sign(f.hips.x-f.shoulders.x),behind=x=>(x-f.hips.x)*dir*f.ratio/f.size
+  if(behind(p.x)<.44||behind(p.x)>1.55||behind(f.wrist.x)>-.22||
+    Math.abs(f.leg.x-p.x)*f.ratio>1.4*f.size||f.leg.y-p.top<.38*f.size)continue
+  const high=frames.filter(a=>a.t>=p.t-.1&&a.t<=p.t+.43&&a.thighVisible&&a.conf>=.36&&
+   a.tilt>110&&a.leg&&a.leg.y<a.hips.y-.6*a.size&&(a.hips.x-a.shoulders.x)*dir*a.ratio>.38*a.size)
+  if(high.length<3||elapsed(high)<.18)continue
+  const rising=strands.filter(q=>q.t>=p.t&&q.t<=p.t+.34&&q.top<=p.top+.04&&q.width<.11&&q.bottom>.54&&
+   Math.abs(q.x-p.x)*f.ratio<.72*f.size&&behind(q.x)>.28)
+  if(!contiguous(rising,5,.19)||rising.filter(q=>q.rise>=20&&q.top>.15).length<2||
+     !rising.some(q=>q.top<.05&&p.top-q.top>.19)||
+     rising.some((q,i)=>i&&q.top-rising[i-1].top>.055))continue
+  const line=strands.filter(q=>q.t>=p.t+.36&&q.t<=p.t+1.7&&q.top<.05&&q.width<.22&&
+    q.bottom>.21&&Math.abs(q.x-p.x)<.18)
+  if(!contiguous(line,13,.84))continue
+  const reach=q=>ribbon.some(r=>Math.abs(q.t-r.t)<.08&&r.gap<.48&&Math.abs(r.x-q.x)<.09)
+  const tip=line.filter(reach).sort((a,b)=>a.bottom-b.bottom)[0]
+  if(!tip||!line.some(q=>q.t<tip.t-.22&&q.bottom-tip.bottom>.18)||
+    !line.some(q=>q.t>tip.t+.19&&q.bottom-tip.bottom>.25&&reach(q)))continue
+  const pull=strands.filter(q=>q.t>tip.t+.21&&q.t<tip.t+.97&&
+   (Math.abs(q.tailX-q.x)>.065&&q.tailY>.64||
+    q.top>.24&&q.bottom>.66&&q.width>.069&&reach(q)&&Math.abs(q.x-tip.x)>.04))
+  if(pull.length<2)continue
+  const caught=ribbon.filter(r=>r.t>=pull[0].t+.24&&r.t<=tip.t+1.65&&r.hand&&r.span>1.6&&r.gap<.62)
+  const last=caught.find((r,i)=>i&&r.hand===caught[i-1].hand&&r.t-caught[i-1].t<=.21&&r.span>3&&
+   Math.abs(r.x-tip.x)*f.ratio>.8*f.size)
+  if(!last||blocked([...events,...out],p.t-.15,last.t))continue
+  out.push({code:'daAirBoomerang',start:p.t-.1,end:last.t,t:p.t,x:p.x,y:p.top,radius:.115,
+   metric:'발로 보내기 / 시야 밖 / 공중에서 당겨 받기',
+   why:'몸 뒤에서 다리와 함께 리본이 솟았습니다. 손을 쓰지 않은 발 던지기로 추정했고, 리본 끝을 당긴 뒤 손 가까이 돌아오는 경로를 확인했습니다.'})
+ }
+ return out
+}
+
+// A single rotation during flight can invalidate a DA even if it is too
+// short to score an R. Do not confuse an inversion at release with a
+// later one. Require a return to the initial profile, not a single flicker.
+function midFlightTurn(frames,g){
+ const flight=frames.filter(f=>f.t>=g[0].t&&f.t<=g.at(-1).t&&f.conf>=.35)
+ const standing=flight.find(f=>f.t>=g[0].t+.27&&f.tilt<35)
+ if(!standing)return false
+ const during=flight.filter(f=>f.t>=standing.t)
+ const inverted=during.filter(f=>f.tilt>126)
+ if(inverted.length>=2&&inverted.some((f,i)=>i&&f.t-inverted[i-1].t<.21)&&
+    during.some(f=>f.t>inverted[0].t&&f.tilt<50))return true
+ const visible=during.filter(f=>f.tilt<54&&Math.abs(f.facing)>.44)
+ return visible.some((a,i)=>visible.some((b,j)=>j>i&&b.facing*a.facing<0&&
+  b.t-a.t>=.14&&b.t-a.t<.65&&visible[j+1]?.t-b.t<.21&&visible[j+1].facing*b.facing>0&&
+  visible.some(c=>c.t>visible[j+1].t&&c.t-b.t<.65&&c.facing*a.facing>0)))
+}
+
+// The wide shot must establish a high flight, a descent to the lower
+// body and a stationary horizontal posture BEFORE the camera changes.
+// Require matching evidence on the close-up. A strand merely reaching
+// the floor never proves a catch.
+export function floorCatches(data,events){
+ const {strands,frames,flights}=data,out=[]
+ if(!strands?.length||!flights?.length||data.cycle==='2022')return out
+ const [w,h]=dimensions(data.w,data.h)
+ for(const g of airWindows(flights,w,h,true)){
+  const end=g.at(-1).t
+  if(elapsed(g)<1.7||periodRun(g)||midFlightTurn(frames,g)||blocked([...events,...out],g[0].t-.56,end+1.04))continue
+  const approach=g.filter(p=>p.t>end-.55&&p.bot!=null&&Math.abs(p.tx-p.x)<p.dx&&p.bot<p.a)
+  if(approach.length<4||approach.at(-1).bot-approach[0].bot<h*.12||
+   approach.some((q,i)=>i&&q.top<approach[i-1].top-h*.04))continue
+  const low=g.filter(p=>p.t>end-.33&&p.dx>=1.48*(p.b-p.a))
+  if(low.length<4||elapsed(low)<.16||Math.abs(low[0].x-low.at(-1).x)>.024*w)continue
+  const descent=strands.filter(q=>q.t>end&&q.t<=end+.44&&q.top<.14&&q.bottom>.74&&q.width<.11&&q.across>=26)
+  if(!contiguous(descent,3,.095))continue
+  const hit=descent[0],x=hit.x
+  if(descent.some(q=>Math.abs(q.x-x)>.046))continue
+  const settled=strands.filter(q=>q.t>hit.t+.13&&q.t<hit.t+.95&&q.top>.66&&q.bottom>.73&&
+   Math.abs(q.x-x)<.085&&q.width>.041&&q.width<.23)
+  if(settled.length<3||elapsed(settled)<.16)continue
+  const prone=frames.filter(f=>f.t>end&&f.t<=end+1.26&&f.conf>=.32&&Math.abs(f.tilt-90)<16&&
+    f.hips.y>.68&&f.shoulders.y>.67&&f.wrist&&f.leg&&Math.abs(f.leg.y-f.hips.y)<.52*f.size&&
+    (f.hips.x-f.leg.x)*(f.hips.x-f.shoulders.x)<0&&
+    (x-f.leg.x)*(f.leg.x-f.hips.x)>0&&Math.abs(x-f.leg.x)*f.ratio<1.85*f.size&&
+    Math.abs(f.wrist.x-x)*f.ratio>1.8*f.size)
+  if(prone.length<3||elapsed(prone)<.18||prone[0].t-hit.t>.84)continue
+  out.push({code:'daCatch',airReview:true,start:approach[0].t,t:hit.t,end:settled.at(-1).t,x,y:hit.bottom-.04,radius:.11,
+   metric:'높은 던지기 / 바닥 자세 / 다리로 받기',
+   why:'바닥에 누운 상태에서 리본이 손과 떨어진 종아리 근처에 멈췄습니다. 리본 비행 중 한 바퀴 돌았다면 이 받기를 제외하세요.'})
+ }
+ return out
 }

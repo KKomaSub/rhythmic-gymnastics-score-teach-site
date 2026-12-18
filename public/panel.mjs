@@ -132,3 +132,30 @@ export async function scoreImage(file){
   return readPanel(ctx.getImageData(0,0,w,h).data,w,h)
  }finally{pic.close()}
 }
+
+// Bind an optional validation file to this measurement set. Keep reference
+// values independent of the scoring functions and any edited events.
+// This digest prevents mixing up files, it does not certify the issuer.
+export async function recordingDigest(data){
+ if(!data?.frames?.length||!globalThis.crypto?.subtle)return
+ const canonical=JSON.stringify([data.cycle||'2025',data.type,data.duration,
+  data.frames.map(f=>[f.t,f.hips.x,f.hips.y,f.shoulders.x,f.shoulders.y])],
+  (_,x)=>typeof x==='number'?Number(x.toFixed(6)):x)
+ const bytes=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical))
+ return Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+}
+export async function validationPanel(input,data){
+ if(input?.format!=='releve-validation-v1'||!input?.reference||!data?.frames?.length)return
+ const {recording,points,name}=input.reference
+ if(typeof recording!=='string'||!points||typeof name!=='string'||name.length>96||!name.trim())return
+ const values={}
+ for(const key of ['body','app','d','a','e','p','total']){
+  const value=points[key]
+  if(!Number.isFinite(value)||value<0||value>55||Math.abs(value*1000-Math.round(value*1000))>1e-6)return
+  values[key]=Math.round(value*1000)
+ }
+ const {body,app,d,a,e,p,total}=values
+ if(body+app!==d||!checkStrip([d,a,e,p],'AE',total))return
+ if(recording!==await recordingDigest(data))return
+ return {...values,name}
+}

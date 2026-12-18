@@ -19,11 +19,11 @@ export function splitWindows(frames,h){
  return times
 }
 
-const rays=Array.from({length:35},(_,i)=>{
- const angle=(i-17)*3,rad=angle*Math.PI/180
+const rays=Array.from({length:55},(_,i)=>{
+ const angle=(i-27)*3,rad=angle*Math.PI/180
  return {angle,x:Math.cos(rad),y:-Math.sin(rad)}
 })
-export function splitReader(w,h){
+export function splitReader(w,h,sweeps){
  const limb=new Uint8Array(w*h)
  return (buf,t,{a,b})=>{
   const s=(a.size+b.size)*h/2,dt=(t-a.t)/(b.t-a.t)
@@ -58,24 +58,40 @@ export function splitReader(w,h){
      if(!at(xx-vy*off,yy+vx*off)&&!at(xx+vy*off,yy-vx*off))edges++
      if(at(xx-vy*.072*s,yy+vx*.072*s)&&at(xx+vy*.072*s,yy-vx*.072*s))thick++
     }
-    if(n>=13&&outer>=3&&thick>=5&&edges>=5)slopes.push({a:ray.angle,n,edges,thick,outer,
+    if(n>=10&&outer>=2&&thick>=4&&edges>=4)slopes.push({a:ray.angle,n,edges,thick,outer,
      weight:n+.48*edges+.43*thick+.58*outer})
    }
-   return slopes.sort((a,b)=>b.weight-a.weight)[0]
+   return slopes.sort((a,b)=>b.weight-a.weight)
   }
-  let best
+  let best,pair
+  const drive=[]
   for(let yy=-1.28;yy<=.04;yy+=.08)for(let xx=-.55;xx<.56;xx+=.1){
    const x=cx+xx*s,y=cy+yy*s
-   const l=branches(x,y,-1)
-   if(!l)continue
-   const r=branches(x,y,1)
-   if(!r)continue
+   const L=branches(x,y,-1),R=branches(x,y,1)
+   if(sweeps&&yy>=-.72&&Math.abs(xx)<.49){
+    for(const [k,list] of [[0,L],[1,R]]){
+     const r=list[0]
+     if(!r||r.n<14||r.edges<7||r.thick<7)continue
+     const w=r.weight-5*Math.abs(xx)-2*Math.abs(yy+.21)
+     if(!drive[k]||drive[k].w<w)drive[k]={w,a:r.a}
+    }
+    for(const u of L)for(const v of R){
+     const err=Math.abs(u.a+v.a)
+     if(err>18)continue
+     const merit=Math.min(u.weight,v.weight)+.22*(u.weight+v.weight)-.14*err-2*Math.abs(xx)
+     if(!pair||pair.merit<merit)pair={x:x/w,y:y/h,l:u.a,r:v.a,n:u.n+v.n,
+      edge:u.edges+v.edges,ends:u.outer+v.outer,thick:u.thick+v.thick,merit}
+    }
+   }
+   const strong=q=>Math.abs(q.a)<=51&&q.n>=13&&q.outer>=3&&q.thick>=5&&q.edges>=5
+   const l=L.find(strong),r=R.find(strong)
+   if(!l||!r)continue
    const weight=l.weight+r.weight-Math.abs(xx)*3
    if(best&&best.weight>=weight)continue
    best={t,x:x/w,y:y/h,left:l.a,right:r.a,n:l.n+r.n,edges:l.edges+r.edges,
     thick:l.thick+r.thick,ends:l.outer+r.outer,band,weight}
   }
-  if(!best)return
+  if(!best&&(!sweeps||!pair&&!drive.length))return
   // The entire expected landing strip must have a visible gap. A
   // stationary split in front of a bright sign still has a planted foot.
   let gap=h
@@ -89,6 +105,11 @@ export function splitReader(w,h){
    }
    gap=Math.min(gap,light)
   }
+  if(sweeps&&(pair||drive.length)){
+   if(pair)delete pair.merit
+   sweeps.push({t,band,gap,left:drive[0]?.a,right:drive[1]?.a,pair})
+  }
+  if(!best)return
   best.gap=gap
   delete best.weight
   return best
@@ -138,4 +159,88 @@ export function ribbonLeaps(data,events){
    why:'이륙과 착지 사이에 두 다리의 윤곽이 반대 방향으로 뻗고 리본이 이동했습니다. 회전과 상체 젖히기 추가점은 제외했습니다.'})
  }
  return out
+}
+
+// A fast turn can hide one thigh behind the other. Preserve the strongest
+// two opposed contours separately from the strongest independent rays.
+export function validSweeps(rows,duration){
+ const count=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi
+ const angle=v=>count(v,-81,81)&&v%3===0
+ const pos=v=>Number.isFinite(v)&&v>=0&&v<=1
+ return Array.isArray(rows)&&rows.length<=240&&rows.every((q,i)=>{
+  if(!q||!Number.isFinite(q.t)||q.t<0||q.t>duration||i&&q.t-rows[i-1].t<=.031||
+     !count(q.gap,0,480)||!count(q.band,0,480)||q.left!=null&&!angle(q.left)||q.right!=null&&!angle(q.right))return false
+  const p=q.pair
+  if(p==null)return angle(q.left)||angle(q.right)
+  return pos(p.x)&&pos(p.y)&&angle(p.l)&&angle(p.r)&&Math.abs(p.l+p.r)<=18&&
+    count(p.n,20,40)&&count(p.ends,4,16)&&count(p.edge,8,p.n)&&count(p.thick,8,p.n)
+ })
+}
+
+// FIG Individual §2.4.3 and table 9, box 35. Check both flights on their
+// own: the first leap can corroborate timing but cannot donate an apex,
+// floor clearance, change of facing or apparatus movement to the next.
+export function turningSeries(data,events){
+ const {frames,ribbon,sweeps,w,h}=data
+ if(data.cycle==='2022'||!sweeps?.length||!ribbon?.length||!frames.length||!(w>0&&h>0))return []
+ const H=Math.round(h*Math.min(1,480/Math.max(w,h)))
+ const windows=splitWindows(frames,H),groups=new Map(),observed=[]
+ for(const p of sweeps){
+  const view=windows.get(Math.round(p.t*30)/30)
+  if(!view)continue
+  if(!groups.has(view.a))groups.set(view.a,{...view,g:[]})
+  groups.get(view.a).g.push(p)
+ }
+ const strong=f=>f.anchor&&f.conf>=.47&&Math.abs(f.facing)>.52&&f.tilt<35
+ const held=p=>p.gap<1.16&&p.span>1.6&&p.length>2
+ for(const {a,b,g} of groups.values()){
+  const size=(a.size+b.size)/2,s=size*H,travel=(b.hips.x-a.hips.x)*a.ratio/size,dt=b.t-a.t
+  if(dt<.4||dt>.78||Math.abs(travel)<.38||Math.abs(travel)>2.25||g.length<6||
+     events.some(e=>e.t>=a.t-.1&&e.t<=b.t+.1&&(['stag','step','risk','support','fall','leapArch',
+      'splitSmall','splitMedium','splitLarge'].includes(e.code)||e.code.startsWith('drop'))))continue
+  const before=frames.filter(f=>f.t>=a.t-.26&&f.t<=a.t&&strong(f))
+  const after=frames.filter(f=>f.t>=b.t-.015&&f.t<=b.t+.21&&strong(f))
+  const from=before.at(-1),to=from&&after.find(f=>f.facing*from.facing<0)
+  if(!to||before.filter(f=>f.facing*from.facing>0).length<2)continue
+  const start=ribbon.findLast(p=>p.t<=a.t+.03&&p.t>=a.t-.21&&held(p))
+  const end=ribbon.find(p=>p.t>=b.t-.03&&p.t<=b.t+.22&&held(p))
+  if(!start||!end||Math.hypot((start.x-end.x)*a.ratio,start.y-end.y)<.48*size)continue
+  const clear=p=>p.gap>=Math.max(3,s*.13)&&p.band>1.35*s
+  const lead=travel>0?'right':'left'
+  // A leg sweeps from below horizontal to high above it. A still
+  // two-legged split or the same ray repeated at 30 Hz cannot pass.
+  for(const mid of g){
+   if(!clear(mid)||!(Math.abs(mid[lead])<=18))continue
+   const low=g.findLast(p=>p.t<mid.t&&p.t>=mid.t-.16&&clear(p)&&p[lead]<=-33)
+   const high=g.filter(p=>p.t>mid.t&&p.t<=mid.t+.18&&clear(p)&&p[lead]>=28)
+   if(!low||high.length<2||!high.some(p=>p[lead]-low[lead]>=78))continue
+   const run=g.filter(p=>p.t>=low.t&&p.t<=high.at(-1).t)
+   if(run.length<5||run.some((p,i)=>!clear(p)||i&&p.t-run[i-1].t>.068))continue
+   const peaks=run.filter(({pair:p})=>p&&p.n>=31&&p.edge>=17&&p.thick>=13&&p.ends>=8&&
+    Math.abs(p.l)<=55&&Math.abs(p.r)<=55&&Math.min(a.anchor.y,b.anchor.y)-p.y>1.9*size)
+   if(!peaks.length)continue
+   const peak=peaks.reduce((p,q)=>p.pair.n+p.pair.ends>q.pair.n+q.pair.ends?p:q)
+   const split=events.find(e=>e.code==='split'&&e.flight&&e.t>=a.t&&e.t<=b.t)
+   observed.push({a,b,mid,peak,split,travel,from})
+   break
+  }
+ }
+ const output=[],used=new Set()
+ for(let i=1;i<observed.length;i++){
+  const u=observed[i-1],v=observed[i]
+  if(!u.split&&!v.split||v.a.t-u.b.t<.06||v.a.t-u.b.t>.68||
+    Math.abs((v.b.t-v.a.t)-(u.b.t-u.a.t))>.16||u.travel*v.travel<=0||
+    u.from.facing*v.from.facing<0||Math.abs((u.mid.t-u.a.t)-(v.mid.t-v.a.t))>.16||
+    events.some(e=>e.t>u.b.t&&e.t<v.a.t&&['risk','fall','support','step','stag','split'].includes(e.code)))continue
+  for(const item of [u,v]){
+   if(used.has(item))continue
+   used.add(item)
+   const {a,b,peak,split}=item
+   output.push({code:'turningSplit',start:a.t,end:b.t,flight:true,t:split?.t??peak.t,
+    x:split?.x??peak.pair.x,y:split?.y??peak.pair.y,
+    metric:'회전 스플릿 / 이륙부터 착지까지 '+(b.t-a.t).toFixed(2)+'초',
+    why:'발이 뜬 동안 다리가 수평선을 지나 벌어지고 착지 전후 어깨 방향이 바뀌었습니다. 연속 도약을 각각 추정했고 상체 젖히기와 다리 교차 가산은 제외했습니다.'})
+  }
+ }
+ return output
 }

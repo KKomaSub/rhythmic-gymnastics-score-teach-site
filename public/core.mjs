@@ -2,6 +2,7 @@
 export const rules={
  splitPivotFree:['회전','스플릿 피벗 무보조',5,'앞이나 옆으로 다리를 잡지 않고 스플릿을 유지한 채 발꿈치를 들어 360° 회전하고 수구 기술을 수행합니다.',98],
  splitPivotHeld:['회전','스플릿 피벗 보조',3,'앞이나 옆으로 다리를 잡고 스플릿을 유지한 채 발꿈치를 들어 360° 회전하고 수구 기술을 수행합니다.',98],
+ raffaeli:['회전','라파엘리 피벗',5,'상체를 옆으로 수평에 가깝게 기울이고 굽힌 다리를 잡지 않은 채 회전합니다. 기본 180°에 0.500점, 추가 180°마다 0.200점입니다.',99],
  pencheTurn:['회전','팡셰 피벗',5,'뒷다리를 잡지 않고 스플릿을 유지하며 상체가 수평 또는 그 아래일 때 360° 회전하고 수구 기술을 수행합니다.',99],
  pivotSmall:['회전','회전 중 스플릿 각도 부족',-1,'회전 자세에서 다리 벌림이 180°보다 10° 이내로 부족합니다.',91],
  pivotMedium:['회전','회전 중 스플릿 각도 부족',-3,'회전 자세에서 다리 벌림이 180°보다 11~20° 부족합니다.',91],
@@ -76,6 +77,7 @@ export const rules={
  splitSmall:['점프','스플릿 각도 부족',-1,'스플릿에서 180°까지 10° 이내로 부족할 때의 감점입니다.',72],
  splitMedium:['점프','스플릿 각도 부족',-3,'스플릿에서 180°까지 11°에서 20° 부족할 때의 감점입니다.',72],
  stag:['점프','사슴 도약',2,'공중에서 앞 무릎을 깊이 접고 뒷다리를 뻗어 앞 허벅지와 뒷다리를 180°로 벌립니다.',80],
+ turningSplit:['점프','회전 스플릿 립',4,'회전하며 180° 스플릿을 만들고 각 도약에서 수구 기술을 수행합니다. 같은 도약이 이어지면 각 비행을 따로 평가합니다.',81],
  split:['점프','스플릿 립',3,'공중에서 다리를 180°로 벌리고 수구 기술을 수행하면 인정됩니다.',78],
  landing:['점프','무거운 착지',-1,'착지 충격을 부드럽게 흡수하지 못했습니다.',121],
  balance:['밸런스','사이드 밸런스 다리 잡기',3,'발끝으로 서서 다리를 옆으로 180° 들어 1초 유지하고 수구 기술을 수행하면 인정됩니다.',89],
@@ -118,9 +120,12 @@ export const rules={
  drop2:['수구','수구 놓침 후 이동',-10,'수구를 놓친 뒤 세 걸음 이상 이동해 되찾았습니다.',123]
 }
 // FIG 12.2.5 and 12.11. Count full turns inside one DB, not separate DBs.
-export const rotationBase={fouettePasse:2,fouettePair:2,pencheTurn:1,turn:1}
+export const rotationBase={fouettePasse:2,fouettePair:2,pencheTurn:1,raffaeli:1,turn:1}
 export const standingBalance=code=>rules[code]?.[0]==='밸런스'&&rules[code][2]>0
 export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
+ if(e.code==='risk'&&e.axisRelease===true&&cycle!=='2022'){
+  return ['회전','옆돌기로 던지고 두 바퀴 회전',4,'기본 두 바퀴 0.200점, 던지면서 추가 회전 0.100점, 회전축 변화 0.100점입니다.',51]
+ }
  if(e.code==='risk'&&e.linkedRoll===true&&cycle!=='2022'){
   return ['회전','던지며 회전과 연속 구르기',4,'기본 두 바퀴 0.200점, 던지면서 추가 회전 0.100점, 높이 변화 0.100점입니다.',51]
  }
@@ -134,6 +139,10 @@ export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
  if(!Object.hasOwn(rotationBase,e.code))return r
  const min=rotationBase[e.code]
  const count=Number.isInteger(e.rotations)&&e.rotations>=min&&e.rotations<=10?e.rotations:min
+ if(e.code==='raffaeli'){
+  const [,name,,why,page]=rules.raffaeli
+  return ['회전',name+' '+count*180+'°',cycle==='2022'?0:5+2*(count-1),cycle==='2022'?'이 회전은 2025년 규정에서만 계산합니다.':why,page]
+ }
  const label=rules[e.code][1].replace(/ 2회$/,'')+' '+count+'회'
  if(r[1]===label&&r.rotationAdjusted)return r
  // Reopen older local records with the corrected two-turn base.
@@ -209,7 +218,7 @@ export const observations={
 // Codes in the same row describe alternatives for one decision, not cumulative points.
 const alternatives=[
  ['characterMost','characterSome','characterFew'],['bodySome','bodyFew'],
- ['split','stag','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound','daCatchRebound'],['daAirBoomerang','daFloorBoomerang'],
+ ['split','turningSplit','stag','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound','daCatchRebound'],['daAirBoomerang','daFloorBoomerang'],
  ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower','legLarge'],['pivotSmall','pivotMedium'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
@@ -220,7 +229,7 @@ const alternatives=[
  ['daClub','daMill','circleReview'],['daHoop','passReview'],
  ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
  ['horizontal','levelReview','arabesque'],['passe','passeForm'],
- ['fouetteSpin','fouettePair','fouettePasse','fouetteOpen'],['pencheSpin','pencheTurn'],
+ ['fouetteSpin','fouettePair','fouettePasse','fouetteOpen'],['pencheSpin','pencheTurn','raffaeli'],
  ['splitSpin','splitPivotHeld','splitPivotFree','inclineTurn']
 ]
 const family=new Map(alternatives.flatMap(row=>row.map(code=>[code,row[0]])))
@@ -315,8 +324,10 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll})=>({code,t,x,y,
-  ...(local&&code==='risk'&&linkedRoll===true?{linkedRoll:true}:{}),
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview})=>({code,t,x,y,
+  ...(local&&code==='daCatch'&&airReview===true?{airReview:true}:{}),
+  ...(local&&code==='risk'&&axisRelease===true?{axisRelease:true}:{}),
+  ...(local&&code==='risk'&&axisRelease!==true&&linkedRoll===true?{linkedRoll:true}:{}),
   ...(local&&afterMusic===true&&rules[code]?.[2]>0?{afterMusic:true}:{}),
   ...(local&&flatFoot===true&&standingBalance(code)?{flatFoot:true}:{}),
   ...(local&&['danceMissing','dynamicMissing','floorUse'].includes(code)&&Number.isFinite(routineStart)&&Number.isFinite(routineEnd)&&
@@ -329,7 +340,7 @@ export function validEvents(list,length,local=false){
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events

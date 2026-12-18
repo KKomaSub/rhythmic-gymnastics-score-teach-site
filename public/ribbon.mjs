@@ -1,4 +1,4 @@
-import {flightCamera} from "./flight.mjs?v=261218i"
+import {flightCamera} from "./flight.mjs?v=261218j"
 // Find thin chromatic strokes, in any hue. Compare the colour opponent
 // channels on both sides of a ridge to avoid counting shadow boundaries.
 const distance=(x,y)=>Math.hypot(x,y)
@@ -271,6 +271,10 @@ export function ribbonActions(rows,frames,events,rules,cycle,pivots=[],raised=[]
  const turns=[...ringBalances(trace,frames),...verified,...recovered,...heldSplits(trace,frames,events)]
  turns.push(...movingTurns(raised,frames,trace,[...events,...turns]))
  turns.push(...contourBalances(raised,frames,trace,[...events,...turns]))
+ for(let i=turns.length-1;i>=0;i--){
+  const p=turns[i]
+  if(events.some(e=>e.code==='raffaeli'&&e.start<=(p.end??p.t)&&e.end>=(p.start??p.t)))turns.splice(i,1)
+ }
  const body=[...events,...turns].filter(e=>rules[e.code]?.[2]>0&&['회전','밸런스','점프'].includes(rules[e.code][0])&&e.code!=='risk')
  return {events:[...turns,...supportedSpirals(raised,frames,trace,body),...patterns(trace,body,cycle)],motion}
 }
@@ -807,4 +811,100 @@ export function supportedSpirals(raised,frames,trace,body){
    why:'밸런스 중 지지 다리 옆에 나선이 이어졌습니다. 가려지기 전후 같은 손의 위치로 시야 밖 조작을 추정했습니다.'})
  }
  return output
+}
+
+// The bent free leg of a Raffaeli pivot folds back into the silhouette.
+// Use two opposite side views of the supported split to set the scale.
+// Near a frontal view the calf must shorten again before switching sides.
+const bentPose=f=>f.conf>=.32&&f.anchor&&f.wide>=155&&f.leg&&f.tilt>=70&&f.tilt<=113&&
+ f.leg.y<f.hips.y-.78*f.size&&f.anchor.y>f.hips.y+1.1*f.size&&
+ Math.abs(f.hips.x-f.shoulders.x)*f.ratio>.63*f.size&&!f.floor
+export function bentWindows(frames,seconds){
+ const times=new Map(),side=f=>Math.sign(f.shoulders.x-f.hips.x)
+ const poses=frames.filter(bentPose)
+ for(let i=1;i<poses.length;i++){
+  const a=poses[i-1],b=poses[i],size=(a.anchor.y-a.hips.y+b.anchor.y-b.hips.y)/4
+  if(size<.055||size>.21||b.t-a.t>.56||b.t-a.t<.15||side(a)===side(b)||
+    distance((b.anchor.x-a.anchor.x)*a.ratio,b.anchor.y-a.anchor.y)>.78*size||
+    Math.abs(a.hips.y-b.hips.y)>.34*size)continue
+  const aim={x:(a.anchor.x+b.anchor.x)/2,y:(a.hips.y+b.hips.y)/2,size}
+  for(let k=Math.max(0,Math.ceil(a.t*20)-26);k<=Math.floor(b.t*20)+26&&k/20<seconds&&times.size<240;k++){
+   if(!times.has(k/20))times.set(k/20,aim)
+  }
+ }
+ return times
+}
+export function bentContour(buf,w,h,t,{x,y,size}){
+ const s=size*h,cx=x*w,cy=y*h
+ if(s<14||cx<2.2*s||cx>w-2.2*s||cy<2.15*s)return
+ // Require a compact upper leg near the support axis. Measure the horizontal
+ // extent of its connected lower-leg contour above it, in torso lengths.
+ const lo=Math.round(cx-2.1*s),hi=Math.round(cx+2.1*s)
+ const top=Math.round(cy-2.1*s),bottom=Math.round(cy-.51*s)
+ const width=hi-lo+1,n=width*(bottom-top+1),mask=new Uint8Array(n),queue=new Int32Array(n)
+ for(let j=top;j<=bottom;j++)for(let i=lo;i<=hi;i++){
+  const p=4*(j*w+i),r=buf[p],g=buf[p+1],b=buf[p+2]
+  if(r>80&&g>45&&g<196&&r-g>=9&&r-g<=86&&g-b>=-5&&g-b<70&&r-b<115)mask[(j-top)*width+i-lo]=1
+ }
+ let best
+ for(let k=0;k<n;k++){
+  if(!mask[k])continue
+  let l=hi,r=lo,u=bottom,rootL=hi,rootR=lo,count=0,tail=1
+  mask[k]=0;queue[0]=k
+  for(let head=0;head<tail;head++){
+   const m=queue[head],col=m%width,i=lo+col,j=top+Math.floor(m/width)
+   if(j>=bottom-.16*s){rootL=Math.min(rootL,i);rootR=Math.max(rootR,i);count++}
+   if(j<=cy-.86*s){l=Math.min(l,i);r=Math.max(r,i)}
+   u=Math.min(u,j)
+   for(let z=-width;z<=width;z+=width)for(let d=col?-1:0;d<=(col<width-1?1:0);d++){
+    const next=m+z+d
+    if(mask[next]){mask[next]=0;queue[tail++]=next}
+   }
+  }
+  const mid=(rootL+rootR)/2,high=(cy-u)/s,area=tail/(s*s),span=(r-l)/s,dir=(r+l-2*mid)/s
+  if(count<.024*s*s||Math.abs(mid-cx)>.57*s||rootR-rootL>.78*s||high<1.18||high>2.07||
+    span<.13||span>2.25||area<.17||area>1.22||Math.abs(dir)>2.5)continue
+  if(!best||area>best.area)best={t,x:mid/w,y:u/h,size,span,dir,area}
+ }
+ return best
+}
+export function validBent(rows,duration){
+ const ok=(a,lo,hi)=>Number.isFinite(a)&&a>=lo&&a<=hi
+ return Array.isArray(rows)&&rows.length<=240&&rows.every((p,i)=>p&&ok(p.t,0,duration)&&(!i||p.t-rows[i-1].t>.048)&&
+  ok(p.x,0,1)&&ok(p.y,0,1)&&ok(p.size,.055,.21)&&ok(p.span,.13,2.25)&&ok(p.dir,-2.5,2.5)&&ok(p.area,.17,1.22))
+}
+export function bentTurns({bent,frames,ribbon,cycle},events){
+ const result=[]
+ if(!bent?.length||!ribbon?.length||cycle==='2022')return result
+ for(const g of timedGroups(bent,.11,(a,b)=>Math.abs(a.size/b.size-1)<.18&&Math.abs(a.y-b.y)<.35*a.size)){
+  const wide=g.filter(p=>p.span>=1.04&&Math.abs(p.dir)>=.64&&p.area>.34)
+  const side=(a,b)=>Math.sign(a.dir)===Math.sign(b.dir)
+  const peaks=timedGroups(wide,.12,side).filter(group=>group.length>=2)
+   .map(group=>group.reduce((a,b)=>a.span>b.span?a:b))
+  const pairs=timedGroups(peaks,.53,(a,b)=>!side(a,b)&&b.t-a.t>=.17&&
+   g.some(p=>a.t<p.t&&p.t<b.t&&p.span<Math.min(1,.65*a.span,.65*b.span)&&Math.abs(p.dir)<.64))
+  for(const chain of pairs){
+   if(chain.length<4)continue
+   const rotations=Math.min(10,chain.length-1),start=chain[0].t,end=chain[rotations].t
+   const during=p=>p.t>=start-.055&&p.t<=end+.055
+   const poses=frames.filter(during),support=poses.filter(bentPose)
+   if(![-1,1].every(d=>support.some(f=>(f.hips.x-f.shoulders.x)*d>0&&
+     wide.some(p=>Math.abs(p.t-f.t)<.115&&p.dir*d>0&&Math.abs(p.y-f.leg.y)<.4*p.size&&
+       Math.abs(p.x-f.anchor.x)*f.ratio<.7*p.size))))continue
+   if(support.some(f=>Math.hypot((f.anchor.x-support[0].anchor.x)*f.ratio,
+      f.anchor.y-support[0].anchor.y)>.64*f.size))continue
+   if(!support.some(f=>f.bend>=30&&f.bend<=120&&!f.flat)||support.some(f=>f.flat)||
+     poses.some(f=>f.conf>=.4&&(f.floor||f.tilt<42&&f.size>chain[0].size*.8||
+       f.wrists?.some(p=>p.y<f.hips.y-.91*f.size)))||
+     [...events,...result].some(e=>(e.start??e.t)<=end&&(e.end??e.t)>=start&&
+       (['support','fall','step','risk','turn','pencheTurn','raffaeli','splitPivotFree','splitPivotHeld'].includes(e.code)||e.code.startsWith('drop'))))continue
+   const silk=ribbon.filter(p=>during(p)&&p.gap<1.65&&p.span>=1.2)
+   if(silk.length<3||!silk.some(p=>p.peak>=3&&p.rings>=3)||!silk.some(p=>Math.abs(p.span-silk[0].span)>1))continue
+   const best=support.reduce((a,b)=>a.wide>=b.wide?a:b)
+   result.push({code:'raffaeli',start,end,t:Math.max(start,Math.min(end,best.t)),...best.hips,rotations,
+    metric:'무릎 방향 전환 '+rotations+'회 / '+(180*rotations)+'°',
+    why:'지지발과 수평에 가까운 상체, 굽힌 다리의 좌우 전환과 리본 무늬가 보입니다. 뒤꿈치와 손 지지 여부를 확인하세요.'})
+  }
+ }
+ return result
 }
