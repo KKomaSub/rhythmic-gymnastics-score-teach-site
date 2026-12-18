@@ -121,6 +121,9 @@ export const rules={
 export const rotationBase={fouettePasse:2,fouettePair:2,pencheTurn:1,turn:1}
 export const standingBalance=code=>rules[code]?.[0]==='밸런스'&&rules[code][2]>0
 export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
+ if(e.code==='risk'&&e.linkedRoll===true&&cycle!=='2022'){
+  return ['회전','던지며 회전과 연속 구르기',4,'기본 두 바퀴 0.200점, 던지면서 추가 회전 0.100점, 높이 변화 0.100점입니다.',51]
+ }
  if(e.flatFoot===true&&standingBalance(e.code)){
   if(r.flatAdjusted)return r
   const name=e.code==='balance'?'사이드 밸런스':r[1]
@@ -312,7 +315,8 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll})=>({code,t,x,y,
+  ...(local&&code==='risk'&&linkedRoll===true?{linkedRoll:true}:{}),
   ...(local&&afterMusic===true&&rules[code]?.[2]>0?{afterMusic:true}:{}),
   ...(local&&flatFoot===true&&standingBalance(code)?{flatFoot:true}:{}),
   ...(local&&['danceMissing','dynamicMissing','floorUse'].includes(code)&&Number.isFinite(routineStart)&&Number.isFinite(routineEnd)&&

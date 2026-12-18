@@ -1,5 +1,5 @@
-import {scoreImage} from './panel.mjs?v=261218h'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218h'
+import {scoreImage} from './panel.mjs?v=261218i'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218i'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -157,13 +157,25 @@ export function visibleLegs(frames,from=0,to=Infinity){
  }
  return seen?{clear,seen}:undefined
 }
+// Split the accepted ledger only after exclusions, limits and repeats.
+// R belongs to Body, never a second credit on top of D.
+export function difficultyBreakdown(s){
+ const db={count:0,value:0},risk={count:0,value:0},da={count:0,value:0}
+ for(const e of s.entries.body){
+  const part=e.code==='risk'?risk:db
+  part.count++;part.value+=s.taken.get(e)
+ }
+ for(const e of s.entries.app){da.count++;da.value+=s.taken.get(e)}
+ return {db,risk,da}
+}
 function evidence(s,lookup,go,dialog,pending,music,coverage){
  const v=s.result,details=q('scoreEvidence')
  q('scorePreview').textContent=s.has?
   'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):
   '채점 가능한 장면이 없어 합계를 0점으로 표시합니다.'
  const n=s.entries
- const summary=['신체 '+n.body.length+'건','수구 '+n.app.length+'건','예술 감점 '+n.a.length+'건','실시 감점 '+n.e.length+'건']
+ const {db,risk,da}=difficultyBreakdown(s)
+ const summary=['신체 DB '+db.count+'건','회전 던지기 R '+risk.count+'건','수구 DA '+da.count+'건']
  if(n.p.length||s.timeCost)summary.push('벌점 '+fmt(v.p))
  q('scoreCounts').textContent=summary.join(' / ')
  if(music?.hits){
@@ -180,7 +192,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['brief','passeLow','passeLower','pencheTurn','supportKnee','split','stag'].includes(e.code)))
+   ['brief','passeLow','passeLower','pencheTurn','supportKnee','split','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
   const at=Math.round(e.t*10)
   b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))
@@ -194,7 +206,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
    !s.has?'집계 내역 없음':
    k==='a'||k==='e'?count?'10.000 − '+fmt(s.deductions[k])+(s.deductions[k]>10000?' (최저 0점)':''):'감점 미검출, 시작점 적용':
    k==='p'?(count||s.timeCost?'벌점 합계':'벌점 미검출'):
-   count?'난도 '+count+'건':'인정 난도 미검출'
+   !count?'인정 난도 미검출':k==='body'?'DB '+fmt(db.value)+' + R '+fmt(risk.value):'DA '+da.count+'건'
   const container=build(count?'details':'div','','scoreRows')
   container.dataset.panel=k
   const heading=build(count?'summary':'div','','scoreRowTitle')
@@ -331,22 +343,23 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const sparse=!demo&&s.has&&duration>=45&&s.entries.e.length<2
  const lowVisibility=!demo&&s.has&&duration>=45&&coverage&&coverage.clear*2<coverage.seen
  const incomplete=!demo&&s.has&&duration>=45&&!s.entries.app.length
- const fewBody=!demo&&s.has&&duration>=45&&s.entries.body.length<2
+ const {db,da}=difficultyBreakdown(s)
+ const fewBody=!demo&&s.has&&duration>=45&&db.count<2
  const limited=state.apparatus==='리본'&&!demo&&s.has&&duration>=45&&
-  (s.entries.app.length<3||s.entries.body.length<4)
+  (da.count<3||db.count<4)
  const partial=sparse||lowVisibility||incomplete||fewBody||limited
  q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
-  if(fewBody)notes.push('신체난도 '+s.entries.body.length+'건 검출')
+  if(fewBody)notes.push('신체 DB '+db.count+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
   else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')
   if(lowVisibility&&!sparse)notes.push('다리 인식 제한')
   if(incomplete)notes.push('수구난도 미검출')
-  else if(limited)notes.push('리본 난도 일부만 인식')
+  else if(limited)notes.push('난도 일부만 인식')
   const start=['a','e'].filter(k=>!s.entries[k].length&&!(sparse&&k==='e')).map(k=>fields[k])
   if(start.length)notes.push(start.join(', ')+' 감점 미검출')
  }

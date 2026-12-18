@@ -1,11 +1,14 @@
-import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261218h'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218h'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218h'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218h'
-import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218h'
-import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218h'
-import {ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots} from './ribbon.mjs?v=261218h'
-import {tracker} from './pose.mjs?v=261218h'
+import {splitWindows,splitReader,validAirLegs,ribbonLeaps} from './leap.mjs?v=261218i'
+import {floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261218i'
+import {studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights} from './flight.mjs?v=261218i'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261218i'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218i'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218i'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218i'
+import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218i'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218i'
+import {ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261218i'
+import {tracker} from './pose.mjs?v=261218i'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -1310,7 +1313,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
    if(motion)motions.push({...motion,t})
    if(performance.now()-last>90){
     last=performance.now()
-    progress(engine.name+'  '+skeleton.length+' / '+frames.length+'프레임',t/duration)
+    progress(engine.name+'  '+skeleton.length+' / '+frames.length+'프레임',Math.min(1,t/duration)*(stream||precision==='fast'?.96:.72))
     await sleep(1)
    }
   }
@@ -1319,7 +1322,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
    const bridge=bridgeTargets(frames,fps)
    for(const [i,{j,t,a,b}] of bridge.entries()){
     signal.throwIfAborted()
-    progress('가려진 구간 확인 '+(i+1)+' / '+bridge.length,i/bridge.length)
+    progress('가려진 구간 확인 '+(i+1)+' / '+bridge.length,.72+.035*i/bridge.length)
     try{await seek(v,t,signal)}catch{signal.throwIfAborted();break}
     const found=await engine.recover(v,t,a,b)
     if(found){frames[j]=found.f;skeleton.push({t,joints:found.joints})}
@@ -1344,7 +1347,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
    const visited=new Set(frames.filter(Boolean).map(f=>Math.round(f.t*60)))
    for(const [i,target] of work.entries()){
     const f=target.seed||target
-    progress('동작 정밀 확인 '+(i+1)+' / '+work.length,i/work.length)
+    progress('동작 정밀 확인 '+(i+1)+' / '+work.length,.755+.055*i/work.length)
     engine.center(f)
     const probe=target.flight||extra.includes(target)||peaks.includes(target)?'air':details.includes(target)?'hold':null
     const times=target.articulation?[-2.5,-1.5,-.5,.5,1.5,2.5].map(k=>k/fps):
@@ -1376,7 +1379,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
   const ribbon=apparatus==='리본'?silk.trace:undefined
   const balls=ribbon?undefined:disks?.result()
   if(balls?.length&&apparatus==='자동')apparatus='볼'
-  let axis,soles,profiles,openings,stags,vertical,pivots
+  let axis,soles,profiles,openings,stags,vertical,pivots,details
   if(!stream&&precision!=='fast'&&skeleton.length){
    if(ribbon){
     const tasks=retryViews(frames.filter(Boolean),fps,duration,precision,ribbon)
@@ -1385,7 +1388,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
     if(tasks.length)for await(const {src,t} of samples(file,v,w,h,fps,duration,signal,[...work.keys()])){
      signal.throwIfAborted()
      const current=frames.findIndex(a=>a&&Math.abs(a.t-t)<.0001)
-     progress('기울어진 자세 확인 '+(++checked)+' / '+tasks.length,.96)
+     progress('기울어진 자세 확인 '+(++checked)+' / '+tasks.length,.81+.095*checked/tasks.length)
      try{
       const options=await engine.rotated(src,t,work.get(t))
       const best=recoverView(options,frames[current])
@@ -1399,8 +1402,11 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
      }catch{signal.throwIfAborted()}
     }
     frames.sort((a,b)=>(a?.t??Infinity)-(b?.t??Infinity));skeleton.sort((a,b)=>a.t-b.t)
-    progress('팡셰 회전과 리본 궤적 확인 중',.969)
+    progress('팡셰 회전과 리본 궤적 확인 중',.91)
     pivots=await scanRibbonPivots(v,frames.filter(Boolean),signal)
+    progress('리본 비행과 바닥 동작 확인 중',.92)
+    details=await measureRibbonDetails(file,v,frames.filter(Boolean),silk.windows(),signal,
+     (n,total)=>progress('난도 구간 확인 '+n+' / '+total,.92+.05*n/total))
    }
    progress('밸런스 지지발 확인 중',.97)
    soles=await scanSupport(v,frames.filter(Boolean),signal)
@@ -1410,7 +1416,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
    openings=await scanOpenings(v,frames.filter(Boolean),signal,(n,total)=>progress('포에테 다리 높이 확인 '+n+' / '+total,.98))
   }
   if(!stream&&['후프','자동'].includes(apparatus)){
-   axis=await scanAxis(v,frames.filter(Boolean),gear.tracks,signal,p=>progress('후프 회전 정밀 분석 중',p))
+   axis=await scanAxis(v,frames.filter(Boolean),gear.tracks,signal,p=>progress('후프 회전 정밀 분석 중',.98+.009*p))
   }
   let onsets,stop,breaks,levels
   if(file&&!stream){
@@ -1420,7 +1426,7 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
    onsets=beats.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])
   }
   const data={w,h,fps,duration,precision,...(cycle==='2022'?{cycle}:{}),type:apparatus,axis,soles,profiles,openings,stags,vertical,onsets,stop,breaks,levels,frames:floorViews(frames.filter(Boolean),balls),
-   ribbon,pivots,apparatus:ribbon||apparatus==='볼'?[]:gear.tracks,balls,falls:ribbon?[]:gear.falls,floor:camera.floor,rims:ribbon||apparatus==='볼'?[]:gear.rims}
+   ribbon,pivots,...details,apparatus:ribbon||apparatus==='볼'?[]:gear.tracks,balls,falls:ribbon?[]:gear.falls,floor:camera.floor,rims:ribbon||apparatus==='볼'?[]:gear.rims}
   const {events,music,ending,range,finish}=assessRecording(data)
   const readings=readFrames(frames)
   if(!events.length){
@@ -1499,6 +1505,11 @@ export function replayMeasurements(raw){
     !Number.isFinite(p.at)||Math.abs(p.t-p.at)>.206||!Number.isFinite(p.opening)||p.opening<128||p.opening>232||
     !Number.isFinite(p.bend)||p.bend<0||p.bend>180||typeof p.arch!=='boolean')))invalid()
  if(d.ribbon!=null&&!validRibbon(d.ribbon,duration))invalid()
+ if(d.overhead!=null&&!validOverhead(d.overhead,duration))invalid()
+ if(d.flights!=null&&!validFlights(d.flights,duration,w,h))invalid()
+ if(d.airLegs!=null&&!validAirLegs(d.airLegs,duration))invalid()
+ if(d.ripples!=null&&!validRipples(d.ripples,duration))invalid()
+ if(d.raised!=null&&!validLegs(d.raised,duration))invalid()
  if(d.pivots!=null&&!validPivots(d.pivots,duration))invalid()
  if(balls!=null&&!validBalls(balls,duration))invalid()
  if(stop!=null&&(!Number.isFinite(stop)||stop<0||stop>duration))invalid()
@@ -1507,7 +1518,7 @@ export function replayMeasurements(raw){
  if(breaks!=null&&(!Array.isArray(breaks)||breaks.length>1000||!breaks.every(Number.isFinite)))invalid()
  const music=d.music&&['beats','hits','compared','aligned'].every(k=>Number.isFinite(d.music[k]))?
   {beats:d.music.beats,hits:d.music.hits,compared:d.music.compared,aligned:d.music.aligned}:undefined
- const data={frames:floorViews(frames,balls),fps,w,h,duration,...(d.cycle==='2022'?{cycle:d.cycle}:{}),type,apparatus,...(type==='리본'&&d.ribbon?{ribbon:d.ribbon,pivots:d.pivots}:{}),...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(stags?{stags}:{}),...(vertical?{vertical}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
+ const data={frames:floorViews(frames,balls),fps,w,h,duration,...(d.cycle==='2022'?{cycle:d.cycle}:{}),type,apparatus,...(type==='리본'&&d.ribbon?{ribbon:d.ribbon,pivots:d.pivots,flights:d.flights,raised:d.raised,ripples:d.ripples,airLegs:d.airLegs,overhead:d.overhead}:{}),...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(stags?{stags}:{}),...(vertical?{vertical}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
  const result=assessRecording(data)
  return {...result,duration,type,measurements:{...data,music:result.music,ending:result.ending,range:result.range},readings:readFrames(frames)}
 }
@@ -1587,8 +1598,13 @@ export function assessRecording(data){
   !ball.events.some(b=>b.code.startsWith('drop')&&e.t>=b.start-.12&&e.t<=b.end+.12))
  events.push(...traces,...ball.events,...ball.losses,...fallsHere.map(e=>({...e})))
  resolveTurns(events,frames,balls)
- const silk=type==='리본'?ribbonActions(data.ribbon||[],frames,events,rules,data.cycle,data.pivots):null
- if(silk)events.push(...silk.events)
+ if(type==='리본'){
+  events.push(...ribbonFlights(data,events))
+  events.push(...rollFlights(data,events))
+  events.push(...ribbonLeaps(data,events))
+ }
+ const silk=type==='리본'?ribbonActions(data.ribbon||[],frames,events,rules,data.cycle,data.pivots,data.raised):null
+ if(silk)events.push(...silk.events,...rollSpirals(data.ripples,frames,[...events,...silk.events]))
  const ending=confirmEnding(endingCue(frames,duration),frames,{duration,balls,stop,breaks:data.breaks})
  let music=data.music,beats
  if(onsets){
@@ -1767,7 +1783,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    audio?.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])}
   const disks=!measurements.balls&&ballCamera(type)
   const pivots=measurements.pivots??(type==='리본'?await scanRibbonPivots(v,frames,signal):undefined)
-  const silk=type==='리본'&&!measurements.ribbon&&ribbonCamera(type,w,h)
+  const silk=type==='리본'&&(!measurements.ribbon||!measurements.flights||!measurements.raised||!measurements.ripples||!measurements.airLegs||!measurements.overhead)&&ribbonCamera(type,w,h)
   if(!silk&&!disks&&measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,stags,vertical,pivots})
   const ending=endingCue(frames,duration),at=ending?.t??duration
   const camera=floorCamera(w,h),side=240,rims=[]
@@ -1780,7 +1796,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    while(frames[i+1]&&Math.abs(frames[i+1].t-t)<Math.abs(frames[i].t-t))i++
    const f=frames[i]
    const fresh=Math.abs(f.t-t)<=.046
-   if(silk&&fresh)silk.read(src,f,t)
+   if(silk)silk.read(src,fresh?f:undefined,t)
    if(disks){
     const j=[]
     if(fresh&&f.posture?.length===6)for(const [n,slot] of [4,5,8,9,10,11].entries()){
@@ -1804,7 +1820,8 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    if(rim&&rim.x>0&&rim.x<1&&rim.y>0&&rim.y<1)rims.push(rim)
   }
   const balls=disks?disks.result():measurements.balls
-  return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,stags,vertical,balls,pivots,ribbon:silk?silk.trace:measurements.ribbon,
+  const details=silk?await measureRibbonDetails(file,v,frames,silk.windows(),signal):undefined
+  return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,stags,vertical,balls,pivots,...details,ribbon:measurements.ribbon??(silk?silk.trace:undefined),
    type:type==='자동'&&balls?.length?'볼':type,floor:measurements.floor??camera.floor,rims:measurements.rims??rims})
  }finally{v.removeAttribute('src');v.load()}
 }
@@ -1872,4 +1889,54 @@ export async function scanRibbonPivots(v,frames,signal){
   }
  }
  return result
+}
+
+// Decode the union of selected windows once. The readers never
+// share a confidence vote. A body return is not evidence of a catch.
+export async function measureRibbonDetails(file,v,frames,windows,signal,report){
+ const air=new Set(),legs=new Set(legWindows(frames,v.duration)),roll=new Set(rollWindows(frames,v.duration))
+ for(const g of windows)for(let i=Math.max(0,Math.floor(g[0].t*20)-5);i<=Math.ceil(g.at(-1).t*20)+5;i++){
+  if(air.size>=460||i/20>=v.duration)break
+  air.add(i/20)
+ }
+ const scale=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight))
+ const w=Math.round(v.videoWidth*scale),h=Math.round(v.videoHeight*scale)
+ const jumps=splitWindows(frames,h),jump=splitReader(w,h),airLegs=[]
+ const exits=overheadWindows(frames,v.duration),overhead=[]
+ const times=[...new Set([...air,...legs,...roll,...exits,...jumps.keys()])].sort((a,b)=>a-b)
+ const raised=[],ripples=[],rows=[]
+ if(!times.length)return {raised,ripples,airLegs,overhead,flights:[]}
+ const scanner=studio(w,h),floor=floorReader(w,h),stripe=stripeTracker(w,h)
+ const ctx=canvas(w,h).getContext('2d',{willReadFrequently:true})
+ let checked=0
+ for await(const {src,t} of samples(file,v,w,h,20,v.duration,signal,times)){
+  if(++checked%10===0||checked===times.length)report?.(checked,times.length)
+  signal.throwIfAborted()
+  ctx.drawImage(src,0,0,w,h)
+  const px=ctx.getImageData(0,0,w,h).data
+  if(exits.has(t)){
+   const p=overheadStroke(stripe.scan,px,w,h,t)
+   if(p)overhead.push(p)
+  }
+  if(jumps.has(t)){
+   const p=jump(px,t,jumps.get(t))
+   if(p)airLegs.push(p)
+  }
+  if(air.has(t)){
+   const p=scanner.read(px,t)
+   if(p)rows.push(p)
+  }
+  if(legs.has(t)){
+   const p=legContour(px,w,h,t,frames)
+   if(p){
+    if(p.free>=11&&p.strength>=22)p.bands=raisedBands(px,p,w,h)
+    raised.push(p)
+   }
+  }
+  if(roll.has(t)){
+   const p=floor(px,t,frames)
+   if(p)ripples.push(p)
+  }
+ }
+ return {raised,ripples,airLegs,overhead,flights:airWindows(rows,w,h,true).flat()}
 }
