@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218d'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218e'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -83,9 +83,9 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    skipped.set(e,'전체 연기에서만 적용');continue
   }
   const val=Math.round(r[2]*100)
-  const box=({frontHeld:'frontFree',backHeld:'backFree',ringFree:'backFree',uprightFree:'balance',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
+  const box=({fouettePasse:'fouettePair',frontHeld:'frontFree',backHeld:'backFree',ringFree:'backFree',uprightFree:'balance',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
-  if(key==='body'&&e.code!=='risk'&&prev&&(lastBody!==prev||!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||e.code==='fouettePair'||e.code==='pencheTurn')){
+  if(key==='body'&&e.code!=='risk'&&prev&&(lastBody!==prev||!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||box==='fouettePair'||e.code==='pencheTurn')){
    skipped.set(e,'반복 난도');continue
   }
   prior.set(box,e)

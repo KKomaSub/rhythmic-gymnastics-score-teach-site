@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218d'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218e'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -58,6 +58,9 @@ const coaching={
  pivotSmall:['골반과 다리','스플릿 회전','회전축을 유지하면서 처음과 마지막 다리 벌림을 비교하세요.'],
  pivotMedium:['골반과 다리','스플릿 회전','회전 전부터 지지 다리와 든 다리를 펴고 높이를 유지하세요.'],
  legLow:['골반과 다리','포에테 피벗','첫 회전 이후에도 다리를 펼 때마다 발목을 골반 높이까지 올리세요.'],
+ fouetteOpen:['골반과 다리','포에테 피벗','다리를 여는 순간마다 발목이 골반 높이에 오는지 확인하세요.'],
+ fouettePasse:['골반과 다리','파세 포에테 피벗','회전 중 파세를 유지하고 다리를 여는 순간 무릎과 발끝을 펴세요.'],
+ legLarge:['골반과 다리','포에테 피벗','지지발을 딛는 순간 다리를 수평까지 펴고 다음 회전에서 같은 높이를 유지하세요.'],
  legLower:['골반과 다리','포에테 피벗','지지발을 딛고 다시 돌 때 골반이 기울거나 든 다리가 내려가는지 확인하세요.'],
  inclineTurn:['골반과 다리','다리를 든 회전','자세를 갖춘 순간부터 다리가 내려가기 전까지 지지발을 중심으로 몇 바퀴를 마쳤는지 확인하세요.'],
  inclineReview:['골반과 다리','수평 스플릿 후보','다리 방향과 손의 보조 여부, 상체 수평과 지지발을 확인하세요.'],

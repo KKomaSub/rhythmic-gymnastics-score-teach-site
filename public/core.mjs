@@ -5,8 +5,10 @@ export const rules={
  pencheTurn:['회전','팡셰 피벗',5,'뒷다리를 잡지 않고 스플릿을 유지하며 상체가 수평 또는 그 아래일 때 360° 회전하고 수구 기술을 수행합니다.',99],
  pivotSmall:['회전','회전 중 스플릿 각도 부족',-1,'회전 자세에서 다리 벌림이 180°보다 10° 이내로 부족합니다.',91],
  pivotMedium:['회전','회전 중 스플릿 각도 부족',-3,'회전 자세에서 다리 벌림이 180°보다 11~20° 부족합니다.',91],
- legLow:['회전','회전 중 다리 수평 편차',-1,'수평 포에테에서 뻗은 다리가 수평에서 10° 이내로 벗어났습니다.',97],
- legLower:['회전','회전 중 다리 수평 편차',-3,'수평 포에테에서 뻗은 다리가 수평에서 11~20° 벗어났습니다.',97],
+ fouettePasse:['회전','파세 포에테 피벗 2회',2,'다리를 접고 발꿈치를 들어 회전한 후 다리를 수평으로 엽니다. 처음 두 구간 안에서 수구 기술을 수행합니다.',97],
+ legLarge:['회전','회전 중 다리 수평 편차',-5,'포에테에서 다리를 펼 때 수평에서 20°를 넘게 벗어났습니다.',97],
+ legLow:['회전','회전 중 다리 수평 편차',-1,'포에테에서 뻗은 다리가 수평에서 10° 이내로 벗어났습니다.',97],
+ legLower:['회전','회전 중 다리 수평 편차',-3,'포에테에서 뻗은 다리가 수평에서 11~20° 벗어났습니다.',97],
  fouettePair:['회전','포에테 피벗 2회',3,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
  daAxis:['수구','몸 위 후프 축 회전 난도',3,'바닥 자세를 유지하면서 손에서 놓은 후프가 몸 위에서 자체 축을 중심으로 회전합니다.',65],
  daThrow:['수구','높은 던지기 난도',2,'수구를 서 있는 키의 두 배보다 높게 던지고 해당 수구의 기준 두 가지를 충족합니다.',65],
@@ -112,7 +114,7 @@ export const rules={
  drop2:['수구','수구 놓침 후 이동',-10,'수구를 놓친 뒤 세 걸음 이상 이동해 되찾았습니다.',123]
 }
 // FIG 12.2.5 and 12.11. Count full turns inside one DB, not separate DBs.
-export const rotationBase={fouettePair:2,pencheTurn:1,turn:1}
+export const rotationBase={fouettePasse:2,fouettePair:2,pencheTurn:1,turn:1}
 export const standingBalance=code=>rules[code]?.[0]==='밸런스'&&rules[code][2]>0
 export function rotationRule(e,r=rules[e.code]||observations[e.code]){
  if(e.flatFoot===true&&standingBalance(e.code)){
@@ -157,6 +159,7 @@ export const observations={
  inclineReview:['밸런스','수평 스플릿 확인',0,'다리를 들어 상체를 기울였습니다. 다리 방향과 고정 시간을 확인하세요.'],
  splitSpin:['회전','스플릿 피벗 후보',0,'다리 높이와 발꿈치, 손 위치를 확인하세요.'],
  pencheSpin:['회전','팡셰 피벗 후보',0,'상체를 숙이고 뒷다리를 높이 든 채 회전합니다.'],
+ fouetteOpen:['회전','포에테 피벗 다리 열기',0,'지지발과 상체의 방향, 다리 높이를 연속 회전 구간에서 비교합니다.'],
  fouetteSpin:['회전','포에테 피벗 후보',0,'수평으로 든 다리와 상체가 반복해서 방향을 바꿉니다.'],
  passReview:['수구','후프 통과 후보',0,'후프 통과와 난도 기준을 확인하세요.'],
  circleReview:['수구','곤봉 회전 후보',0,'두 곤봉의 원과 손목 교차를 확인하세요.'],
@@ -191,7 +194,7 @@ export const observations={
 const alternatives=[
  ['characterMost','characterSome','characterFew'],['bodySome','bodyFew'],
  ['split','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound'],['daAirBoomerang','daFloorBoomerang'],
- ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower'],['pivotSmall','pivotMedium'],['splitSmall','splitMedium','splitLarge','splitReview'],
+ ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower','legLarge'],['pivotSmall','pivotMedium'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
  ['knee','supportKnee'],['armReview','elbow'],['slide','axisReview'],
@@ -200,7 +203,7 @@ const alternatives=[
  ['daClub','daMill','circleReview'],['daHoop','passReview'],
  ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
  ['horizontal','levelReview','arabesque'],['passe','passeForm'],
- ['fouetteSpin','fouettePair'],['pencheSpin','pencheTurn'],
+ ['fouetteSpin','fouettePair','fouettePasse','fouetteOpen'],['pencheSpin','pencheTurn'],
  ['splitSpin','splitPivotHeld','splitPivotFree','inclineTurn']
 ]
 const family=new Map(alternatives.flatMap(row=>row.map(code=>[code,row[0]])))
@@ -237,7 +240,7 @@ function priority(e){
  const span=bounded(e)?Math.min(3,e.end-e.start):0
  // For mutually exclusive trajectory and balance faults the greatest
  // penalty wins, even if the weaker observation covers more frames.
- const gravity=['sway','catch1','catchHelp'].includes(decision(e))?Math.max(0,-points(e)):0
+ const gravity=['sway','catch1','catchHelp','legLow','pivotSmall'].includes(decision(e))?Math.max(0,-points(e)):0
  return (e.manual?100:0)+(points(e)?10:0)+(e.code==='dropEnd'?6:0)+gravity*5+span+(e.metric?1:0)+(e.why?.length? .1:0)
 }
 export function reconcile(list){
@@ -250,7 +253,7 @@ export function reconcile(list){
  const owner=new Map()
  for(const e of list){
   if(points(e)>=0||!(category(e)==='수구'&&!losses.includes(e.code)||
-    ['knee','foot','armReview','shoulderLevel','sway','slide','heel'].includes(decision(e))))continue
+    ['knee','foot','armReview','shoulderLevel','sway','slide','heel','legLow','pivotSmall'].includes(decision(e))))continue
   const parent=holds.filter(a=>a.start<=e.t&&a.end>=e.t&&(!e.flight||a.flight))
   if(parent.length===1)owner.set(e,parent[0])
  }

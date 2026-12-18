@@ -1,10 +1,10 @@
-import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance} from './core.mjs?v=261218d'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218d'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218d'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218d'
-import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218d'
-import {controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218d'
-import {tracker} from './pose.mjs?v=261218d'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance} from './core.mjs?v=261218e'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218e'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218e'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218e'
+import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218e'
+import {controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218e'
+import {tracker} from './pose.mjs?v=261218e'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -470,6 +470,199 @@ export function splitProfile(gray,back){
  return {opening,bend,arch}
 }
 
+// The open leg comes back on the same side in each cycle. Looking for
+// alternating knees alone misses a folded leg behind the standing one.
+export function openCycles(frames){
+ const beats=[],out=[]
+ const check=()=>{
+  if(beats.length<3||beats.length>12)return
+  const gaps=beats.slice(1).map((f,i)=>f.t-beats[i].t)
+  let left=beats[0].index,right=beats.at(-1).index
+  while(left>0&&frames[left-1].t>=frames[beats[0].index].t-.04)left--
+  while(right+1<frames.length&&frames[right+1].t<=frames[beats.at(-1).index].t+.07)right++
+  const zone=frames.slice(left,right+1)
+  if(Math.max(...gaps)>1.47*Math.min(...gaps)||zone.length<12||
+    zone.filter(f=>f.anchor).length<zone.length*.64||zone.some((f,i)=>f.tilt>34||
+     i&&(f.t-zone[i-1].t>.26||Math.abs(f.size/zone[i-1].size-1)>.38)))return
+  const dir=Math.sign(beats[0].leg.x-beats[0].hips.x)
+  if(beats.some(f=>![f.anchor.x,f.anchor.y,f.leg.x,f.leg.y].every(Number.isFinite)||Math.hypot((f.anchor.x-beats[0].anchor.x)*f.ratio,f.anchor.y-beats[0].anchor.y)>.91*f.size))return
+  let sign=0,turns=0,last=-1
+  for(const f of zone)if(Math.abs(f.facing)>.39&&f.conf>.32&&Math.sign(f.facing)!==sign&&f.t-last>.15){
+   if(sign)turns++
+   sign=Math.sign(f.facing);last=f.t
+  }
+  if(turns<2*(beats.length-1)-1)return
+  // Every consecutive pair must enclose both a front and a back view.
+  for(let i=1;i<beats.length;i++){
+   const g=zone.filter(f=>f.t>=beats[i-1].t-.02&&f.t<=beats[i].t+.02&&f.conf>=.32)
+   if(!g.some(f=>f.facing>.39)||!g.some(f=>f.facing<-.39)||!g.some(f=>f.anchor&&
+      (f.height<-.35&&f.wide<49||f.form==='passeForm'||f.shape==='passe')))return
+  }
+  out.push({beats:[...beats],start:beats[0].t,end:beats.at(-1).t,dir,turns})
+ }
+ for(const side of [-1,1]){
+  beats.length=0
+  for(const [index,f] of frames.entries()){
+   if(f.tilt>24||!f.anchor||!f.leg||f.conf<.34||!(f.height>=-.42&&f.height<=.35)||
+    !(f.wide>48&&f.wide<=121)||(f.leg.x-f.hips.x)*f.ratio*side<.51*f.size)continue
+   const a=beats.at(-1)
+   if(a&&f.t-a.t<.33){
+    if(f.wide>a.wide)beats[beats.length-1]={...f,index}
+    continue
+   }
+   if(a&&(f.t-a.t>1.31||f.t-a.t<.39)){check();beats.length=0}
+   beats.push({...f,index})
+  }
+  check()
+ }
+ return out.sort((a,b)=>a.start-b.start)
+}
+// At a foreshortened opening the detected ankle is often the support
+// ankle. Use a fixed crop (32 px per torso) and a temporal background.
+// A static carpet line should never stand in for the moving shin.
+const middle=items=>items.sort((a,b)=>a-b)[items.length>>1]
+export function openContours(samples){
+ if(samples.length<8)return []
+ const size=112*92
+ const bg=new Uint8Array(size)
+ for(let i=0;i<size;i++)bg[i]=middle(samples.map(s=>s.pixels[i]))
+ const out=[]
+ for(const frame of samples){
+  const {x,y,pixels}=frame
+  if(Math.abs(x-16)>12||Math.abs(y-28)>12)continue
+  const delta=(u,v)=>Math.abs(pixels[v*112+u]-bg[v*112+u])
+  let moving=0
+  for(let u=89;u<111;u+=2)for(let v=2;v<90;v+=2)if(delta(u,v)>16)moving++
+  if(moving>73)continue
+  let best
+  for(let angle=-26;angle<=42;angle++){
+   const a=angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a)
+   for(let dy=-5;dy<=5;dy++){
+    let score=0,n=0,ends=0,upper=0,lower=0
+    for(let d=16;d<=54;d++){
+     const u=Math.round(x+d*c),v=Math.round(y+dy+d*s)
+     if(v<5||v>86)continue
+     const centre=Math.min(60,(delta(u,v)+delta(u,v+1)+delta(u,v-1))/3)
+     const edges=Math.min(60,(delta(u,v-5)+delta(u,v+5))/2)
+     if(centre>15){
+      n++
+      if(d>=45)ends++
+      if(d<28)upper++
+      if(d>=28&&d<45)lower++
+     }
+     score+=centre-.63*edges
+    }
+    score-=Math.abs(dy)*19
+    if(n>=22&&ends>=4&&lower>=9&&upper>=4&&score>440&&(!best||score>best.score))
+     best={angle,dy,n,ends,lower,upper,score}
+   }
+  }
+  if(best)out.push({t:frame.t,...best})
+ }
+ return out
+}
+
+// Raw profiles never include a credit, a penalty or a rotation count.
+// Sample the same side of each opening. Keep left and right symmetric.
+export async function scanOpenings(v,frames,signal,progress=()=>{}){
+ const series=openCycles(frames)
+ if(!series.length)return []
+ const ctx=canvas(112,92).getContext('2d',{willReadFrequently:true})
+ const views=[]
+ const total=Math.min(8,series.reduce((n,s)=>n+s.beats.length-1,0))
+ let budget=total
+ for(const {beats,dir} of series)for(const cue of beats.slice(1)){
+  if(budget===0)return views.sort((a,b)=>a.t-b.t)
+  budget--
+  progress(total-budget,total)
+  const local=frames.filter(f=>Math.abs(f.t-cue.t)<.4)
+  const r=middle(local.map(f=>f.size))*v.videoHeight
+  const ox=cue.hips.x*v.videoWidth,oy=cue.hips.y*v.videoHeight
+  const left=ox-(dir>0 ? .5 : 3)*r,top=oy-.875*r
+  if(r<27||left<0||left+3.5*r>v.videoWidth||top<0||top+2.875*r>v.videoHeight)continue
+  const samples=[]
+  ctx.setTransform(dir,0,0,1,dir<0?112:0,0)
+  for(let i=-5;i<=7;i++){
+   signal.throwIfAborted()
+   const t=cue.t+i/30
+   const a=local.findLast(f=>f.t<=t),b=local.find(f=>f.t>=t)
+   if(!a||!b||b.t-a.t>.23||t>=v.duration||t<0)continue
+   const u=a===b?0:(t-a.t)/(b.t-a.t)
+   const hx=a.hips.x*(1-u)+b.hips.x*u,hy=a.hips.y*(1-u)+b.hips.y*u
+   try{await seek(v,t,signal)}catch{signal.throwIfAborted();return views}
+   ctx.drawImage(v,left,top,r*3.5,r*2.875,0,0,112,92)
+   const data=ctx.getImageData(0,0,112,92).data,pixels=new Uint8Array(112*92)
+   for(let j=0;j<pixels.length;j++)pixels[j]=(data[4*j]+2*data[4*j+1]+data[4*j+2])>>2
+   samples.push({t,x:16+dir*(hx*v.videoWidth-ox)*32/r,y:28+(hy*v.videoHeight-oy)*32/r,pixels})
+  }
+  for(const q of openContours(samples)){
+   const a=samples.find(s=>s.t===q.t),theta=q.angle*Math.PI/180
+   const x=(ox+dir*(a.x-16+44*Math.cos(theta))*r/32)/v.videoWidth
+   const y=(oy+(a.y-28+q.dy+44*Math.sin(theta))*r/32)/v.videoHeight
+   views.push({t:q.t,at:cue.t,x,y,angle:q.angle,n:q.n,ends:q.ends})
+  }
+ }
+ return views.sort((a,b)=>a.t-b.t)
+}
+
+// Select the highest *supported* position in a cycle. A late falling
+// leg cannot displace an earlier clear, horizontal opening.
+function openPeak(views,cue,dir){
+ const g=views.filter(p=>Math.abs(p.at-cue.t)<.002&&p.n>=24&&p.ends>=4&&
+   (p.x-cue.hips.x)*dir*cue.ratio>cue.size*.65)
+ const seen=g.filter(p=>g.some(q=>Math.abs(p.t-q.t)>.026&&Math.abs(p.t-q.t)<.052&&
+   Math.abs(p.angle-q.angle)<=6&&Math.hypot((p.x-q.x)*cue.ratio,p.y-q.y)<cue.size*.43))
+ if(!seen.length)return
+ const top=seen.reduce((a,b)=>Math.abs(a.angle)<Math.abs(b.angle)?a:b)
+ const near=g.filter(p=>Math.abs(p.t-top.t)<.09)
+ if(near.some(p=>p.angle<=5&&p.angle>=-5))return {...top,angle:0}
+ return top
+}
+// FIG individual DB 12.11, 12.13. The opening detects the movement,
+// but axial rotation and the initial apparatus element are separate tests.
+export function openingDecisions(frames,views=[],events=[]){
+ const out=[]
+ for(const {beats,dir,start,end} of openCycles(frames)){
+  const during=e=>(e.end??e.t)>=start&&(e.start??e.t)<=end+.235
+  if([...events,...out].some(e=>during(e)&&['fouettePair','fouettePasse','fouetteOpen','turn','split','pencheTurn'].includes(e.code)))continue
+  const peaks=beats.slice(1).map(f=>openPeak(views,f,dir))
+  if(peaks.filter(Boolean).length<2)continue
+  const anchor=peaks.find(Boolean)
+  const bounds={start,end:Math.max(end,...peaks.map(p=>p?.t??0))}
+  const pose={...bounds,t:anchor.t,x:anchor.x,y:anchor.y,action:'포에테 피벗'}
+  let count=0
+  for(let i=1;i<beats.length&&count<10;i++){
+   const a=beats[i-1],b=beats[i],peak=peaks[i-1]
+   if(!peak||Math.abs(peak.angle)>20||peak.ends<7)break
+   const rows=frames.filter(f=>f.t>a.t+.09&&f.t<b.t-.09)
+   const folded=rows.filter(f=>f.anchor&&f.reliable&&(f.shape==='passe'||f.form==='passeForm')&&
+    f.heelLift>.14&&Math.abs(f.height)<.30)
+   if(folded.length<3||folded.length<rows.length*.65||folded.some((f,j)=>j&&f.t-folded[j-1].t>.24)||
+      !folded.some(f=>f.facing>.3)||!folded.some(f=>f.facing<-.3)||
+      ![a,b].every(f=>f.plant?.angle<153)||a.swing!==b.swing||a.swing!==dir||
+      rows.some(f=>f.anchor&&Number.isFinite(f.heelLift)&&f.heelLift<.065))break
+   count++
+  }
+  // Do not use a DA that was inferred from this same body difficulty.
+  const linked=count>=2&&events.some(e=>rules[e.code]?.[0]==='수구'&&rules[e.code][2]>0&&
+    !Number.isFinite(e.dbAt)&&e.start>=start&&e.end<=beats[2].t&&e.end>e.start)
+  if(linked)out.push({...pose,code:'fouettePasse',rotations:count,metric:'파세 회전 '+count+'회 / 수구 기술',
+   why:'지지발을 들고 파세로 회전한 뒤 다리를 열었습니다. 처음 두 구간 안에서 수구 기술이 보입니다.'})
+  else out.push({...pose,code:'fouetteOpen',metric:'다리 열기 '+peaks.filter(Boolean).length+'구간',
+   why:'같은 자리에서 다리를 접고 펴며 회전했습니다. 회전 자세와 수구 기술의 동시 확인이 부족해 난도는 합산하지 않았습니다.'})
+  // A few pixels of uncertainty at the projected ankle can cross a
+  // severity boundary. Use the level supported in two different cycles.
+  const low=peaks.filter(p=>p&&p.angle>0).sort((a,b)=>b.angle-a.angle)
+  if(low.length<2||events.some(e=>during(e)&&['legLow','legLower','legLarge'].includes(e.code)))continue
+  const p=low[1],confirmed=p.angle-Math.ceil(Math.atan(5/44)*180/Math.PI)
+  if(confirmed<5)continue
+  const code=confirmed>20?'legLarge':confirmed>10?'legLower':'legLow'
+  out.push({...pose,t:p.t,x:p.x,y:p.y,code,metric:'다리 열기 / 수평 편차 추정 '+confirmed+'°',
+   why:'서로 다른 두 회전에서 다리를 펼 때 발목이 골반보다 낮습니다. 한 번만 반영했습니다.'})
+ }
+ return out
+}
+
 export async function scanLeaps(v,frames,signal){
  const targets=detect(frames).filter(e=>e.code==='split'&&e.flight).slice(0,12)
  const profiles=[]
@@ -754,11 +947,12 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    type:apparatus,w,h,gear,disks,skeleton},signal,progress)
   const balls=disks?.result()
   if(balls?.length&&apparatus==='자동')apparatus='볼'
-  let axis,soles,profiles
+  let axis,soles,profiles,openings
   if(!stream&&precision!=='fast'&&skeleton.length){
    progress('밸런스 지지발 확인 중',.97)
    soles=await scanSupport(v,frames.filter(Boolean),signal)
    profiles=await scanLeaps(v,frames.filter(Boolean),signal)
+   openings=await scanOpenings(v,frames.filter(Boolean),signal,(n,total)=>progress('포에테 다리 높이 확인 '+n+' / '+total,.98))
   }
   if(!stream&&['후프','자동'].includes(apparatus)){
    axis=await scanAxis(v,frames.filter(Boolean),gear.tracks,signal,p=>progress('후프 회전 정밀 분석 중',p))
@@ -770,7 +964,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    stop=beats.stop;breaks=beats.breaks;levels=beats.levels
    onsets=beats.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])
   }
-  const data={w,h,fps,duration,precision,type:apparatus,axis,soles,profiles,onsets,stop,breaks,levels,frames:floorViews(frames.filter(Boolean),balls),
+  const data={w,h,fps,duration,precision,type:apparatus,axis,soles,profiles,openings,onsets,stop,breaks,levels,frames:floorViews(frames.filter(Boolean),balls),
    apparatus:apparatus==='볼'?[]:gear.tracks,balls,falls:gear.falls,floor:camera.floor,rims:apparatus==='볼'?[]:gear.rims}
   const {events,music,ending,range,finish}=assessRecording(data)
   const readings=readFrames(frames)
@@ -830,7 +1024,10 @@ export function replayMeasurements(raw){
  const duration=d.duration??Math.max(last,apparatus.at(-1)?.t||0)+1/fps
  if(!Number.isFinite(duration)||duration<=0||duration<last-.02)invalid()
  const type=['후프','곤봉','리본','볼','줄'].includes(d.type)?d.type:'자동'
- const {w,h,stop,breaks,levels,balls,profiles}=d
+ const {w,h,stop,breaks,levels,balls,profiles,openings}=d
+ if(openings!=null&&(!sequence(openings,104)||openings.some(p=>!located(p)||p.t>duration||
+    !Number.isFinite(p.at)||Math.abs(p.t-p.at)>.235||!Number.isInteger(p.angle)||p.angle< -26||p.angle>42||
+    !Number.isInteger(p.n)||p.n<22||p.n>39||!Number.isInteger(p.ends)||p.ends<4||p.ends>10)))invalid()
  if(profiles!=null&&(!sequence(profiles,144)||profiles.some(p=>!located(p)||p.t>duration||
     !Number.isFinite(p.at)||Math.abs(p.t-p.at)>.206||!Number.isFinite(p.opening)||p.opening<128||p.opening>232||
     !Number.isFinite(p.bend)||p.bend<0||p.bend>180||typeof p.arch!=='boolean')))invalid()
@@ -841,7 +1038,7 @@ export function replayMeasurements(raw){
  if(breaks!=null&&(!Array.isArray(breaks)||breaks.length>1000||!breaks.every(Number.isFinite)))invalid()
  const music=d.music&&['beats','hits','compared','aligned'].every(k=>Number.isFinite(d.music[k]))?
   {beats:d.music.beats,hits:d.music.hits,compared:d.music.compared,aligned:d.music.aligned}:undefined
- const data={frames:floorViews(frames,balls),fps,w,h,duration,type,apparatus,...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
+ const data={frames:floorViews(frames,balls),fps,w,h,duration,type,apparatus,...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
  const result=assessRecording(data)
  return {...result,duration,type,measurements:{...data,music:result.music,ending:result.ending,range:result.range},readings:readFrames(frames)}
 }
@@ -867,6 +1064,7 @@ export function assessRecording(data){
  }else if(type==='곤봉'||type==='자동'&&traces.some(e=>e.code==='clubTrace'||e.code==='circleReview'))
   events.push(...clubBases(frames,tracks.filter(p=>!p.r),events,rules))
  const ball=ballActions(balls,frames,events,rules)
+ events.push(...openingDecisions(frames,data.openings,[...events,...ball.events]))
  const fallsHere=falls.filter(e=>!controlledElsewhere(balls,e)&&!airborneAt(balls,e.t)&&!ball.impacts.some(b=>e.t>=b.start-.1&&e.t<=b.end+.1)&&
   !ball.losses.some(b=>Math.abs(e.t-b.t)<.48))
  events.push(...traces,...ball.events,...ball.losses,...fallsHere.map(e=>({...e})))
@@ -1030,6 +1228,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   if(Math.abs(duration-v.duration)>.65)return
   const {w,h}=sampleSize(v.videoWidth,v.videoHeight,'auto')
   const profiles=measurements.profiles??await scanLeaps(v,frames,signal)
+  const openings=measurements.openings??await scanOpenings(v,frames,signal)
   const soles=measurements.soles??await scanSupport(v,frames,signal)
   const axis=measurements.axis??(['후프','자동'].includes(type)?
    await scanAxis(v,frames,measurements.apparatus,signal,progress):undefined)
@@ -1038,7 +1237,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    stop:audio?.stop??measurements.stop,onsets:measurements.onsets?.length?measurements.onsets:
    audio?.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])}
   const disks=!measurements.balls&&ballCamera(type)
-  if(!disks&&measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis,soles,profiles})
+  if(!disks&&measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings})
   const ending=endingCue(frames,duration),at=ending?.t??duration
   const camera=floorCamera(w,h),side=240,rims=[]
   const ctx=canvas(side,side).getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
@@ -1073,7 +1272,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    if(rim&&rim.x>0&&rim.x<1&&rim.y>0&&rim.y<1)rims.push(rim)
   }
   const balls=disks?disks.result():measurements.balls
-  return replayMeasurements({...measurements,...sound,axis,soles,profiles,balls,
+  return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,balls,
    type:type==='자동'&&balls?.length?'볼':type,floor:measurements.floor??camera.floor,rims:measurements.rims??rims})
  }finally{v.removeAttribute('src');v.load()}
 }

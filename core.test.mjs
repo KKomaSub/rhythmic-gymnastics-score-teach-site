@@ -1732,3 +1732,87 @@ test('a separate stationary disk needs timestamp, support and elevation to rejec
  assert.equal(controlledElsewhere(points.map(p=>({...p,support:0})),shadow),false)
  assert.equal(controlledElsewhere(points,{...shadow,y:.55}),false)
 })
+
+import {openCycles,openContours,openingDecisions} from './public/analyze.mjs'
+function pivotCase(dir=1,degrees=[0,0,0]){
+ const frames=[],views=[]
+ for(let j=0;j<=32;j++){
+  const i=j%10,open=i===0
+  const f={t:2+j/10,tilt:5,conf:.7,ratio:1,size:.1,hips:{x:.5,y:.5},shoulders:{x:.5,y:.4},
+   anchor:{x:.51,y:.68},leg:{x:.5+dir*(open?.08:.03),y:.5},wide:open?90:74,height:0,
+   facing:dir*(i<=3||i>8?.65:-.65),reliable:true,shape:open?'':'passe',swing:open?dir:undefined,
+   heelLift:open?.03:.19,plant:{angle:open?142:170}}
+  frames.push(f)
+  if(!open||!j)continue
+  for(let k=0;k<2;k++)views.push({x:.5+dir*.14,y:.51,t:f.t+k/30,at:f.t,n:34,ends:8,angle:degrees[j/10-1]})
+ }
+ return {frames,views}
+}
+test('a folded leg during successive rotations needs a stable axis and both views',()=>{
+ const {frames}=pivotCase()
+ assert.deepEqual(openCycles(frames).map(s=>s.beats.length),[4])
+ assert.equal(openCycles(frames.map(f=>({...f,facing:.65}))).length,0)
+ assert.equal(openCycles(frames.map(f=>({...f,anchor:{x:f.t*.1,y:.7}}))).length,0)
+ assert.equal(openCycles(frames.filter(f=>f.t<3.2||f.t>3.8)).length,0)
+ assert.equal(openCycles(frames.map(f=>({...f,tilt:59}))).length,0)
+})
+test('no bonus for shoulder travel, a hidden heel, or a late or dependent DA',()=>{
+ const {frames,views}=pivotCase()
+ const early={code:'daSmall',t:2.54,start:2.3,end:2.7}
+ const analyze=(seq,events)=>openingDecisions(seq,views,events).map(e=>e.code)
+ assert.deepEqual(analyze(frames,[]),['fouetteOpen'])
+ assert.deepEqual(analyze(frames,[{...early,t:4.3,start:4.2,end:4.5}]),['fouetteOpen'])
+ assert.deepEqual(analyze(frames,[{...early,dbAt:3}]),['fouetteOpen'])
+ assert.deepEqual(analyze(frames.map(f=>({...f,heelLift:undefined})),[early]),['fouetteOpen'])
+ const earned=openingDecisions(frames,views,[early])
+ assert.equal(earned[0].rotations,3)
+ assert.equal(scorecard([...earned,early]).result.body,300)
+ assert.equal(scorecard([...earned,early,{t:6,code:'fouettePair',rotations:4}]).result.body,300)
+ assert.equal(scorecard([...earned,early,{t:3.25,code:'drop1'}]).result.body,0)
+})
+test('the same low opening is one deduction, with confirmation across different turns',()=>{
+ for(const dir of [-1,1]){
+  const {frames,views}=pivotCase(dir,[24,23,5])
+  const marks=openingDecisions(frames,views)
+  assert.deepEqual(marks.map(e=>e.code),['fouetteOpen','legLower'])
+  assert.equal(scorecard(marks).deductions.e,300)
+  assert.deepEqual(openingDecisions(frames,views.filter((_,i)=>i%2===0)),[])
+  assert.equal(openingDecisions(frames,views.map(p=>({...p,at:3}))).length,0)
+  assert.equal(openingDecisions(frames,views.map(p=>({...p,angle:p.at===3?26:0}))).length,1)
+  assert.equal(openingDecisions(frames,views.map(p=>({...p,angle:31})))[1].code,'legLarge')
+  assert.equal(openingDecisions(frames,views.map(p=>({...p,angle:14})))[1].code,'legLow')
+  assert.equal(openingDecisions(frames,views,[{t:3.7,code:'turn'}]).length,0)
+ }
+})
+test('a horizontal opening cannot be displaced by a later lowering or camera cut',()=>{
+ const {frames,views}=pivotCase(1,[0,0,0])
+ const later=views.map(p=>({...p,t:p.t+.11,angle:24}))
+ assert.deepEqual(openingDecisions(frames,[...views,...later]).map(e=>e.code),['fouetteOpen'])
+ const mat=Array.from({length:10},(_,i)=>{
+  const pixels=new Uint8Array(112*92).fill(180)
+  for(let x=0;x<112;x++)for(let y=0;y<4;y++)pixels[112*(y+25+Math.floor(.34*x))+x]=35
+  return {t:i/30,x:16,y:28,pixels}
+ })
+ assert.equal(openContours(mat).length,0)
+ for(const s of mat.slice(4,6))for(let x=28;x<73;x++)for(let y=-3;y<=3;y++)
+  s.pixels[112*(28+y+Math.round((x-16)*.33))+x]=85
+ const openings=openContours(mat)
+ assert.equal(openings.length,2)
+ assert.ok(openings.every(p=>Math.abs(p.angle-18)<=3))
+ mat[4].pixels.fill(8);mat[5].pixels.fill(8)
+ assert.equal(openContours(mat).length,0)
+})
+test('one rotation uses the strongest repeated position fault even if the other has a longer span',()=>{
+ const events=[{t:2,start:1,end:5,code:'fouettePasse',rotations:3},
+  {t:1.65,code:'legLow',start:1.1,end:2.25,metric:'height'},{t:4.8,code:'legLower'}]
+ assert.equal(scorecard(events).deductions.e,300)
+ assert.equal(scorecard(events.slice().reverse()).deductions.e,300)
+ assert.equal(scorecard([...events,{t:5.8,code:'legLow'}]).deductions.e,400)
+})
+test('unrelated and malformed contour samples never produce a rotation',()=>{
+ const {frames,views}=pivotCase()
+ const data={frames,fps:10,duration:6,openings:[{...views[0],t:1.1}]}
+ assert.throws(()=>replayMeasurements(data))
+ for(const patch of [{at:null},{angle:120},{ends:0},{n:-1},{x:25}])
+  assert.throws(()=>replayMeasurements({...data,openings:[{...views[0],...patch}]}))
+})
