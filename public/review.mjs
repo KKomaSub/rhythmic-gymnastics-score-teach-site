@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218c'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218d'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -63,6 +63,7 @@ const coaching={
  inclineReview:['골반과 다리','수평 스플릿 후보','다리 방향과 손의 보조 여부, 상체 수평과 지지발을 확인하세요.'],
  frontFree:['몸통과 중심','프런트 밸런스','다리를 앞으로 들어 발끝과 골반, 지지발의 선을 유지하세요.'],
  frontHeld:['몸통과 중심','프런트 밸런스','다리를 잡을 때 상체가 따라 올라가지 않는지 확인하세요.'],
+ leapArch:['등과 허리','스플릿 도약','도약 정점에서 다리 벌림과 상체를 젖히는 시점이 일치하는지 확인하세요.'],
  splitSpin:['골반과 다리','스플릿 피벗 후보','다리를 높이 든 순간부터 한 바퀴를 마칠 때까지 지지발과 무릎을 확인하세요.'],
  splitPivotFree:['골반과 다리','스플릿 피벗','손을 쓰지 않고 다리 각도를 유지하며 회전을 마치는지 확인하세요.'],
  splitPivotHeld:['골반과 다리','스플릿 피벗','다리를 잡은 팔이 회전 중에 몸을 옆으로 끌어당기는지 확인하세요.'],
@@ -150,6 +151,9 @@ export function feedback(e){
   const key=Object.keys(apparatus).find(k=>code.startsWith(k))||'ribbon'
   action=({hoop:'후프 조작',club:'곤봉 조작',ball:'볼 조작',ribbon:'리본 조작',catch:'수구 받기',drop:'수구 회수'})[key]
   tip=apparatus[key]
+  if(code==='ballHands')tip='시야 안에서 받는 볼은 한 손으로 속도를 흡수하고 반대 손이 닿는 시점을 확인하세요.'
+  if(code==='ballGrip')tip='손목을 조절해 손바닥 위에서 볼을 받치고 아래팔과 볼 사이에 간격을 유지하세요.'
+  if(code==='daRoll')tip='한 신체 부위에서 다음 부위로 넘어갈 때 공이 튀거나 멈추지 않도록 연결하세요.'
  }
  if(['dropFinalReview','dropEnd','dropLoose'].includes(code)){
   action=code==='dropLoose'?'후프 이탈 확인':'마지막 수구 처리'
@@ -161,7 +165,7 @@ export function feedback(e){
  }
  if(code==='rhythm'&&e.action){
   const label=e.action
-  part=/후프|곤봉/.test(label)?'손목과 수구':/팔/.test(label)?'어깨와 팔':
+  part=/후프|곤봉|볼 /.test(label)?'손목과 수구':/팔/.test(label)?'어깨와 팔':
    /다리|무릎/.test(label)?'골반과 다리':/상체/.test(label)?'몸통과 중심':'전신'
   const direction=e.metric?.endsWith('늦음')?'앞당겨':e.metric?.endsWith('빠름')?'늦춰':'맞춰'
   tip='음악의 강세를 들으며 '+label+' 시점을 조금 '+direction+' 보세요. 의도한 엇박이면 유지하세요.'

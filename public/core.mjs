@@ -66,6 +66,7 @@ export const rules={
  shoulderLevel:['신체','어깨와 골반 비대칭',-1,'직립 난도에서 양쪽 어깨와 골반이 평행하게 유지되지 않았습니다.',121],
  supportKnee:['신체','지지 무릎 굽힘',-1,'지지 다리를 펴는 균형 자세에서 무릎이 굽은 경우입니다.',121],
  horizontal:['밸런스','수평 밸런스',2,'발끝으로 서서 다리를 옆이나 뒤로 수평으로 펴고 수구 기술을 함께 수행하는 자세입니다.',88],
+ leapArch:['점프','도약 중 뒤로 젖히기 부족',-5,'상체 뒤로 젖히기에서 머리와 다리의 간격이 20°를 넘으면 기본 도약만 인정할 수 있습니다.',72],
  splitLarge:['점프','스플릿 형태 부족',-5,'스플릿의 각도 편차가 20°를 넘으면 해당 난도는 인정되지 않습니다.',72],
  knee:['신체','무릎 굽힘',-1,'곧게 펴야 하는 다리의 무릎이 굽었습니다.',121],
  foot:['신체','발끝 이완',-1,'발끝이 다리의 연장선을 따라 펴지지 않았습니다.',121],
@@ -301,13 +302,13 @@ export function validEvents(list,length,local=false){
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
-  ...(local&&['daHoop','daFloorRoll','daClub','daSmall','daBounce'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
+  ...(local&&['daHoop','daFloorRoll','daClub','daSmall','daBounce','daCatch','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
   ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&rotations<=10?{rotations}:{}),
   ...(local&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&start<=t&&t<=end&&end<=length&&end-start<=20?{start,end,...(flight?{flight:true}:{})}:{}),
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events
@@ -739,6 +740,24 @@ export function executionChecks(seq,events){
     const angle=Math.round(high)
     put(anchor,angle>=170?'pivotSmall':'pivotMedium',anchor.leg,'회전 중 두 장면 이상에서 다리 벌림이 약 '+angle+'°입니다.',
      '회전 중 다리 '+angle+'° / 기준 180°')
+   }
+   // The raised ankle is often occluded in profile. The supporting leg
+   // has its own hip, knee and ankle chain, independent of that ankle.
+   if(inclined&&end-start>.75){
+    const views=rows.filter(f=>f.supportKnee&&f.anchor&&f.supportSide&&f.conf>=.46&&
+     f.tilt>76&&f.tilt<148&&f.wide>140&&f.height>.55&&f.supportAngle>=125&&
+     f.anchor.y-f.hips.y>f.size&&Math.abs(f.shoulders.x-f.hips.x)*f.ratio>f.size*.52)
+    const bent=views.filter(f=>f.supportAngle<157)
+    const independent=[]
+    for(const f of bent)if(!independent.length||f.t-independent.at(-1).t>=.13)independent.push(f)
+    if(independent.length>=3&&bent.length>=views.length*.7&&separated(independent,.52)&&
+       new Set(independent.map(f=>Math.sign(f.shoulders.x-f.hips.x))).size===2){
+     const f=independent[independent.length>>1],side=f.supportSide
+     const consistent=independent.every(g=>g.supportSide===side&&Math.abs(g.size/f.size-1)<.33&&
+      Math.hypot((g.anchor.x-f.anchor.x)*f.ratio,g.anchor.y-f.anchor.y)<.53*f.size)
+     if(consistent)put(f,'supportKnee',f.supportKnee,'회전 중 몸통이 서로 다른 방향을 향할 때에도 지지 무릎이 반복해서 굽었습니다.',
+      '지지 무릎 '+Math.round(median(independent.map(a=>a.supportAngle)))+'° / '+independent.length+'장면',side)
+    }
    }
    const support=clear.filter(a=>a.supportKnee&&a.supportAngle<=156&&a.supportAngle>=138)
    if(support.length>=3&&separated(support,.18)&&support.length>=.62*clear.length&&support.every(a=>a.supportSide===support[0].supportSide)){

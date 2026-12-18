@@ -1542,3 +1542,193 @@ test('a hoop adjustment needs travel reversal, transfer of support, a reach and 
  assert.deepEqual(find(flight.map(a=>({...a,reach:0}))),[])
  assert.deepEqual(hoopAdjustments(flight,rings),[])
 })
+
+import {subjectLock} from './public/pose.mjs'
+import {subjectChanges,confirmEnding,refineLeaps,splitProfile} from './public/analyze.mjs'
+import {discs,selectBall,ballActions,bodyRolls,validBalls,airborneAt} from './public/ball.mjs'
+test('reacquire the moving floor subject without switching to a single background detection',()=>{
+ const f=t=>({t,hips:{x:.13,y:.27},size:.048,conf:.7,tilt:5,wide:22,facing:.4})
+ const g=t=>({...f(t),hips:{x:.4,y:.62},wide:83})
+ const look=subjectLock(1.7),moving={x:.41,y:.63,strength:.44,energy:700}
+ for(let i=0;i<8;i++)look.search(f(i/10))
+ assert.equal(look.search(f(.8)),true)
+ assert.equal(look.challenge(f(.8),g(.8),moving),false)
+ assert.equal(look.challenge(f(.9),{...g(.9),conf:.17},moving),false)
+ assert.equal(look.challenge(f(1),g(1),moving),true)
+ const still=Array.from({length:33},(_,i)=>f(i/10)),next=Array.from({length:17},(_,i)=>g(3.3+i/10))
+ assert.deepEqual(subjectChanges([...still,...next]),[next[0]])
+ assert.equal(subjectChanges([...still,next[0]]).length,0)
+ assert.equal(subjectChanges([...still.map(p=>({...p,wide:90})),...next]).length,0)
+})
+test('end cue requires further motion, shape and a release of the pose near a break',()=>{
+ const cue={t:81,until:82.3,weight:2.65}
+ const f=Array.from({length:57},(_,i)=>({t:81+i*.1,conf:.7,hips:{x:.4,y:.6},ratio:1.5,size:.08,
+  facing:Math.floor(i/3)%2?.55:-.55,tilt:i===30?48:i>=28&&i<33?44:8}))
+ const sound={breaks:[84.03],duration:92}
+ assert.equal(confirmEnding(cue,f,sound).t,84)
+ assert.equal(confirmEnding(cue,f.map(p=>({...p,facing:.55})),sound),cue)
+ assert.equal(confirmEnding(cue,f,{duration:92}),cue)
+ assert.equal(confirmEnding(cue,f.filter(p=>p.t<84.3),sound),cue)
+})
+test('geometric split refinement requires consecutive original frames, independent of the pose sample',()=>{
+ const e={code:'split',t:3,x:.4,y:.48,start:2.68,end:3.42,flight:true}
+ const list=[e,{...e,code:'knee'},{...e,code:'splitMedium'}]
+ const profiles=[.067,.1,.133].map(t=>({t:t+3,at:3,x:.41,y:.5,bend:169,opening:189,arch:true}))
+ assert.deepEqual(refineLeaps(list,[profiles[0]]),list)
+ const refined=refineLeaps(list,profiles)
+ assert.deepEqual(refined.map(e=>e.code).sort(),['leapArch','split'])
+ assert.equal(e.t,3)
+ assert.equal(scorecard(refined).deductions.e,500)
+ assert.deepEqual(refineLeaps(list,profiles.map(p=>({...p,arch:false}))).map(a=>a.code),['split'])
+ assert.equal(splitProfile(new Uint8Array(192*144).fill(215),1),undefined)
+ const gray=new Uint8Array(192*144).fill(210)
+ for(let x=38;x<=154;x++)for(let y=75;y<=84;y++)gray[x+192*y]=75
+ for(const dir of [-1,1]){
+  const shape=splitProfile(gray,dir)
+  assert.equal(shape.opening,180)
+  assert.equal(shape.bend,180)
+  assert.equal(shape.arch,false)
+ }
+})
+test('a coloured disk is distinguishable from a line or a featureless mat',()=>{
+ const a=new Uint8ClampedArray(80*80*4).fill(200)
+ assert.equal(discs(a,80,80,30).length,0)
+ for(let y=0;y<80;y++)for(let x=0;x<80;x++)if(Math.hypot(x-44,y-38)<=8||x<6){
+  a.set([40,70,164,255],(y*80+x)*4)
+ }
+ const found=discs(a,80,80,30)
+ assert.ok(found.some(p=>Math.hypot(p.x-44,p.y-38)<2))
+ assert.ok(!found.some(p=>p.x<10))
+})
+const diskPoint=(t,extra={})=>({t,x:.52,y:.55,bx:.7,by:0,r:.021,ratio:1,size:.08,hand:4,held:false,free:false,
+ both:false,behind:false,front:false,under:false,forearm:false,quality:27,ground:null,gap:1,support:0,...extra})
+test('ball identity needs moving hand contacts and a separate free path for automatic selection',()=>{
+ const groups=Array.from({length:100},(_,i)=>[diskPoint(i/10,{x:.5+.05*Math.sin(i/2),
+  bx:2*Math.sin(i/4),by:.3,held:true,gap:.24,u:-15,v:42,light:109})])
+ assert.equal(selectBall(groups,true).length,0)
+ assert.ok(selectBall(groups,false).length>80)
+ const path=groups.map((g,i)=>i>=92&&i<=96?[{...g[0],held:false,free:true,gap:4,by:-3-i*.01,
+  y:.4-.043*(i-92)}]:g)
+ assert.ok(selectBall(path,true).length>80)
+ assert.equal(selectBall(groups.slice(0,2)).length,0)
+})
+test('ball replay validates timestamps, radius, control and flags',()=>{
+ const ball=diskPoint(.45)
+ assert.equal(validBalls([ball],5),true)
+ assert.equal(validBalls([ball,ball],5),false)
+ for(const patch of [{r:0},{quality:60},{x:NaN},{held:true,free:true},{hand:9},{support:9},{ground:Infinity},{t:7}])
+  assert.equal(validBalls([{...ball,...patch}],5),false)
+})
+test('visible flight excludes a simultaneous shadow on the floor without granting a catch',()=>{
+ const path=[0,1,2,3].map(i=>diskPoint(3+i*.1,{by:-4,y:.2+i*.05}))
+ assert.equal(airborneAt(path,3.1),true)
+ assert.equal(airborneAt(path,5),false)
+ assert.equal(airborneAt(path.map(p=>({...p,y:.4})),3.1),false)
+ assert.equal(ballActions(path,[],[],rules).events.length,0)
+})
+test('an uninterrupted roll needs floor, back and support evidence with either camera orientation',()=>{
+ function scene(sign){
+  const frames=[],path=[]
+  for(let i=0;i<=14;i++){
+   const t=4+i/10
+   frames.push({t,ratio:1,conf:.6,size:.1,hips:{x:.5,y:.6},shoulders:{x:.5+sign*.1,y:.6},
+    floor:true,proneView:true,tilt:91})
+   path.push(diskPoint(t,{x:.5+sign*(i*.02-.12),y:.563,size:.1,support:4}))
+  }
+  return {frames,path}
+ }
+ for(const sign of [-1,1]){
+  const {frames,path}=scene(sign)
+  const marks=bodyRolls(path,frames)
+  assert.equal(marks.length,1)
+  assert.equal(scorecard(marks).result.app,300)
+  assert.equal(bodyRolls(path.map(p=>({...p,held:true})),frames).length,0)
+  assert.equal(bodyRolls(path.map(p=>({...p,support:0})),frames).length,0)
+  assert.equal(bodyRolls(path,frames.map(p=>({...p,proneView:false}))).length,0)
+  assert.equal(bodyRolls(path.filter((_,i)=>i<5||i>10),frames).length,0)
+  assert.equal(bodyRolls(path,frames.map(p=>({...p,tilt:20}))).length,0)
+ }
+})
+test('isolated spikes in quiet introductions cannot move a music boundary earlier',()=>{
+ const levels=Array.from({length:1050},(_,i)=>i===89||i>=107?-12:-40)
+ assert.equal(musicWindow({from:0,to:101},{t:100,weight:3},levels,105).from,10.7)
+})
+test('inclined turns use independent support observations from both directions and count the knee once',()=>{
+ const spin={code:'pencheSpin',start:1,end:3,t:2}
+ const views=[1.3,1.8,2.5].map((t,i)=>({t,tilt:110,wide:154,height:1,ratio:1,size:.1,conf:.7,
+  hips:{x:.45,y:.51},shoulders:{x:i===1?.55:.35,y:.54},supportSide:'왼쪽',supportAngle:153,
+  anchor:{x:.46,y:.67},supportKnee:{x:.47,y:.58}}))
+ const errors=rows=>executionChecks(rows,[spin]).filter(p=>p.code==='supportKnee')
+ assert.equal(errors(views).length,1)
+ assert.equal(errors(views.map(p=>({...p,shoulders:views[0].shoulders}))).length,0)
+ assert.equal(errors(views.slice(1)).length,0)
+ assert.equal(errors([...views.slice(0,2),{...views[2],size:.05}]).length,0)
+})
+import {flightAccents} from './public/ball.mjs'
+test('a partial hand track may mark a musical flight but cannot infer difficulty or a two-hand catch',()=>{
+ const path=Array.from({length:11},(_,i)=>{
+  const u=i/10,h=4*u*(1-u)*.3
+  return diskPoint(3+u,{x:.34+u*.12,y:.52-h,by:-1-h/.08,held:i===0||i===10,gap:i&&i<10?1:.3})
+ })
+ assert.equal(flightAccents(path).length,1)
+ assert.equal(ballActions(path,[],[],rules).events.length,0)
+ assert.equal(flightAccents(path.filter((_,i)=>i<4||i>6)).length,0)
+ assert.equal(flightAccents(path.map((p,i)=>i===4?{...p,x:.9}:p)).length,0)
+})
+test('a fully observed throw needs two criteria at the same end, with one small-throw credit',()=>{
+ const path=Array.from({length:13},(_,i)=>{
+  const u=Math.max(0,Math.min(1,(i-1)/10)),h=4*u*(1-u)*.28,held=i<=1||i>=11
+  return diskPoint(3+i*.1,{y:.57-h,by:-.8-h/.08,held,free:!held,gap:held?.27:1,behind:held,under:held})
+ })
+ const run=p=>ballActions(p,[],[],rules)
+ const r=run(path)
+ assert.equal(r.arcs.length,1)
+ assert.deepEqual(r.events.map(e=>e.code),['daSmall'])
+ assert.equal(run(path.map((p,i)=>({...p,behind:i<2,under:i>10}))).events.length,0)
+ const caught=run(path.map((p,i)=>({...p,front:i>10,both:i>10,behind:false,under:false})))
+ assert.deepEqual(caught.events.map(e=>e.code),['ballHands'])
+ assert.equal(run(path.filter((_,i)=>i!==12)).events.length,0)
+})
+test('a bounce and a last drop cannot both be awarded for the same descent',()=>{
+ const points=(values,drop)=>values.map((height,i)=>{
+  const held=i<2||!drop&&i>=7
+  return diskPoint(88+.1*i,{y:.4+.08*height,by:height,ground:height-1.8,gap:held?.27:.95,
+   held,free:!held,front:held,behind:false})
+ })
+ const bounce=points([.2,.2,.75,1.28,1.8,1.32,.9,.5,.5],false)
+ const result=ballActions(bounce,[],[],rules)
+ assert.equal(result.losses.length,0)
+ assert.equal(result.impacts.length,1)
+ const dropped=points([.2,.2,.75,1.28,...Array(16).fill(1.8)],true)
+ const loss=ballActions(dropped,[],[],rules).losses
+ assert.equal(loss.length,1)
+ const settled=resolveLoss(loss[0],[],[],{t:88.7,weight:2.7},92,[])
+ assert.equal(settled.code,'dropEnd')
+ assert.equal(scorecard([settled,{...settled,t:settled.t+.02}]).deductions.e,1000)
+})
+test('forearm contact needs sustained movement and cannot be inferred from one blurred hand',()=>{
+ const run=path=>ballActions(path,[],[],rules).events
+ const g=Array.from({length:8},(_,i)=>diskPoint(12+i*.1,{gap:.24,forearm:true,held:true,bx:.2+i*.14}))
+ assert.deepEqual(run(g).map(p=>p.code),['ballGrip'])
+ assert.equal(run(g.slice(0,3)).length,0)
+ assert.equal(run(g.map(p=>({...p,bx:.5}))).length,0)
+})
+import {controlledElsewhere,highDescents} from './public/ball.mjs'
+test('the observed descent can interrupt a dance sequence without claiming a release',()=>{
+ const g=[.02,.14,.29,.48,.75].map((y,i)=>diskPoint(12+.11*i,{y,by:(y-.82)/.08,
+  held:i===4,gap:i===4?.26:1,free:i!==4}))
+ const [arc]=highDescents(g)
+ assert.ok(arc?.high)
+ assert.equal(arc.end,g.at(-1).t)
+ assert.equal(highDescents(g.slice(1)).length,0)
+ assert.equal(highDescents(g.slice(0,-1)).length,0)
+ assert.equal(ballActions(g,[],[],rules).events.length,0)
+})
+test('a separate stationary disk needs timestamp, support and elevation to reject a floor shadow',()=>{
+ const shadow={code:'dropPath',t:90,x:.5,y:.8}
+ const points=[-.2,-.1,0,.1,.2].map(dt=>diskPoint(90+dt,{ground:-1.2,by:-1.5,support:5}))
+ assert.ok(controlledElsewhere(points,shadow))
+ assert.equal(controlledElsewhere(points.map(p=>({...p,ground:0})),shadow),false)
+ assert.equal(controlledElsewhere(points.map(p=>({...p,support:0})),shadow),false)
+ assert.equal(controlledElsewhere(points,{...shadow,y:.55}),false)
+})

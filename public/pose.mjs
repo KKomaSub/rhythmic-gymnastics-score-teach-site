@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261218c'
+import {features} from './core.mjs?v=261218d'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -15,7 +15,7 @@ async function blaze(){
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
 async function tensor(detail=true){
- const worker=new Worker('/inference.mjs?v=261218c')
+ const worker=new Worker('/inference.mjs?v=261218d')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -137,6 +137,38 @@ export function preferDetail(a,b,ratio,flight=false){
  return b
 }
 
+// A stationary bystander can be highly confident in every frame. Require
+// multiple observations off the old track before breaking continuity.
+export function subjectLock(ratio){
+ let stillAt,other,last,seen=0
+ const delta=(a,b)=>Math.hypot((a.hips.x-b.hips.x)*ratio,a.hips.y-b.hips.y)/a.size
+ const neutral=f=>f.tilt<23&&!(f.wide>47)&&!(f.height>-.32)&&!(f.reach>.33)&&!f.form&&!f.floor
+ return {
+  search(f){
+   if(!neutral(f)||last&&(f.t-last.t>.3||Math.abs(f.tilt-last.tilt)>13||
+    Math.abs(f.facing-last.facing)>1.12||delta(f,last)>.7)){
+    stillAt=undefined;seen=0;other=undefined
+   }
+   last=f
+   if(!neutral(f))return false
+   stillAt??=f.t
+   return f.t-stillAt>.56&&f.size<.14&&(f.hips.y<.43||f.hips.y<.57&&Math.abs(f.hips.x-.5)>.31)
+  },
+  challenge(f,g,motion){
+   if(!g||g.conf<.37||g.size<.65*f.size||g.size>f.size*2.8||g.hips.y<f.hips.y+.088||
+     g.hips.y>.94||delta(f,g)<2.25||f.t-stillAt<=.56||stillAt==null)return false
+   const moving=motion?.strength>.12&&motion.energy>240&&
+    Math.hypot((g.hips.x-motion.x)*ratio,g.hips.y-motion.y)<g.size*2.16
+   if(!other||g.t-other.t>.5||g.t<=other.t||delta(g,other)>1.88)seen=0
+   other=g
+   if(moving||!neutral(g))seen++
+   if(seen<2)return false
+   stillAt=other=last=undefined;seen=0
+   return true
+  }
+ }
+}
+
 export async function tracker(w,h,precision){
  const ratio=w/h,edge=Math.max(w,h)
  const dim=precision==='fast'?144:192
@@ -145,6 +177,7 @@ export async function tracker(w,h,precision){
  let model,prev,box,misses=0,index=0,lastSeen,orientation=0
  const fine=precision==='fine'
  let previous
+ const lock=subjectLock(ratio)
  if(cached&&quality!==precision){cached.then(m=>m.close()).catch(()=>{});cached=null}
  quality=precision
  try{model=await(cached??=engine(precision))}catch(e){cached=null;console.warn('Pose',e.message)}
@@ -179,6 +212,22 @@ export async function tracker(w,h,precision){
   center(f){
    box=square(f.hips.x*w,f.hips.y*h,f.size*h*5.8)
    prev=null;misses=0;previous=null;lastSeen=null;orientation=0
+  },
+  async follow(src,t,near,prior){
+   if(!model)return
+   const dt=near.t-t,u=prior&&prior.t>near.t?Math.min(1.4,dt/(prior.t-near.t)):0
+   const size=prior?.size?(near.size+prior.size)/2:near.size
+   const limit=size*.94
+   const predict=(k,edge)=>near.hips[k]+(u?clamp(u*(near.hips[k]-prior.hips[k]),-limit/edge,limit/edge):0)
+   for(const zoom of [5.5,4.45,6.7]){
+    let v
+    try{v=await infer(src,square(predict('x',ratio)*w,predict('y',1)*h,size*h*zoom),t,0,zoom<5)}catch{return}
+    if(!v)continue
+    const f=v.f
+    if(f.conf<.285||Math.abs(f.size/size-1)>.48||
+       Math.hypot((f.hips.x-near.hips.x)*ratio,f.hips.y-near.hips.y)>size*(1.05+dt*5))continue
+    return {f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.32?[v.p[i].x,v.p[i].y]:null)}
+   }
   },
   async inclined(src,t,seed){
    if(!model)return
@@ -284,11 +333,19 @@ export async function tracker(w,h,precision){
       found=rotated;orientation=angle
      }
     }
-    // Check the competing lower-centre crop when tracking has drifted to the stands.
-    if(found&&precision!=='fast'&&found.f.size<.14&&
-       (found.f.hips.y<.43||found.f.hips.y<.55&&Math.abs(found.f.hips.x-.5)>.32)){
-     const other=await infer(src,square(w*.5,h*.70,Math.min(w,h)*.8),t)
-     if(other&&(!recent||!jumpedTrack(lastSeen,other.f,ratio))&&other.f.hips.y>found.f.hips.y+.1&&other.f.size>found.f.size*.85&&other.f.conf>.34)found=other
+    if(found&&!probe&&precision!=='fast'){
+     const f=found.f,stale=lock.search(f)
+     if(stale&&index%2===0){
+      const lower=motion&&motion.strength>.12&&motion.y>f.hips.y+.055
+      const x=lower?motion.x:[.5,.27,.73][index/2%3],y=lower?motion.y:.62
+      const alt=await infer(src,square(x*w,y*h,Math.min(w,h)*(lower?.56:.74)),t)
+      if(lock.challenge(f,alt?.f,motion)){
+       found=alt;orientation=0;previous=box=lastSeen=null
+      }
+     }else if(!stale&&f.size<.14&&(f.hips.y<.43||f.hips.y<.55&&Math.abs(f.hips.x-.5)>.32)){
+      const other=await infer(src,square(w*.5,h*.70,Math.min(w,h)*.8),t)
+      if(other&&(!recent||!jumpedTrack(lastSeen,other.f,ratio))&&other.f.hips.y>f.hips.y+.1&&other.f.size>f.size*.85&&other.f.conf>.34)found=other
+     }
     }
     // A horizontal torso can occlude the raised leg in the ordinary crop.
     // Rotate into the model's upright frame, then map landmarks back before comparing.

@@ -188,7 +188,7 @@ export function gestures(frames,tracks,initial){
  }
  // A reversal in a continuous shaft or rim path can also mark an accent.
  for(const [i,p] of tracks.entries()){
-  if(p.r?p.count<31||p.gap>.45:!(p.score>=350&&p.hand!=null))continue
+  if(p.quality!=null?!p.held||p.quality<19:p.r?p.count<31||p.gap>.45:!(p.score>=350&&p.hand!=null))continue
   const path=tracks.slice(Math.max(0,i-10),i+11).filter(q=>!!p.r===!!q.r&&
    (p.r?Math.abs(q.r/p.r-1)<.22:q.hand===p.hand)&&Math.abs(q.t-p.t)<.36&&Math.abs(q.size/p.size-1)<.25)
   if(path.length<4||path.some((a,j)=>j&&a.t-path[j-1].t>.212))continue
@@ -197,7 +197,7 @@ export function gestures(frames,tracks,initial){
   for(const key of ['bx','by']){
    const sx=p[key]-a[key],sy=p[key]-b[key]
    if(!(sx*sy>.42)||path.some(q=>(q[key]-p[key])*sx>0))continue
-   add({...p,conf:.7},p,p.r?'후프 방향 전환':'곤봉 방향 전환',Math.min(Math.abs(sx),Math.abs(sy))/.58)
+   add({...p,conf:.7},p,p.quality!=null?'볼 방향 전환':p.r?'후프 방향 전환':'곤봉 방향 전환',Math.min(Math.abs(sx),Math.abs(sy))/.58)
   }
  }
  const hits=initial.map(p=>({...p}))
@@ -283,7 +283,10 @@ export function phraseMarks(hits,notes){
   if(!a||!b||h.t-a.t>1.1||b.t-h.t>1.1)continue
   const pulse=localMeter(near,h.t),closest=h.t-a.t<b.t-h.t?a:b
   const delta=Math.round((h.t-closest.t)*1e6)/1e6,abs=Math.abs(delta)
-  const alternative=near.some(p=>p.power>=.52*power&&Math.abs(h.t-p.t)<.133)
+  const major=near.filter(p=>Math.abs(p.t-h.t)<.31).reduce((m,p)=>Math.max(m,p.power),0)
+  // Preserve syncopation on an audible subdivision. In a denser phrase a
+  // very weak onset alone should not outweigh a clearly accented beat.
+  const alternative=near.some(p=>p.power>=Math.max(.52*power,.4*major)&&Math.abs(h.t-p.t)<.133)
   const on=abs<.13||alternative||pulse&&Math.abs(pulse.offset)<Math.min(.104,.27*pulse.period)
   const strong=Math.max(a.power,b.power)>=power*1.15
   marks.push({...h,delta,pulse,on:!!on,strong,gap:b.t-a.t})
@@ -301,7 +304,7 @@ export function musicWindow(range,ending,levels=[],duration){
    const quiet=levels.slice(i-24,i)
    if(median(quiet)>-26||levels[i]<median(quiet)+11)continue
    const after=levels.slice(i,i+60)
-   if(median(after)<median(quiet)+10||after.filter(v=>v>median(quiet)+7).length<44)continue
+   if(after.slice(0,6).filter(v=>v>median(quiet)+7).length<4||median(after)<median(quiet)+10||after.filter(v=>v>median(quiet)+7).length<44)continue
    from=i/10;found=true;break
   }
  }
@@ -369,7 +372,7 @@ export function missedAccents(frames,tracks,events,beats,notes,hits,marks,levels
   if(v<.65||v>4||speeds.some(s=>Math.abs(s-v)>.42*v)||dist(a.hips,g.at(-1).hips,a)<.78*v*span(g)||
     g.some(f=>Math.abs(f.tilt-a.tilt)>9||Math.abs(f.wide-a.wide)>16||Math.abs(f.facing-a.facing)>.26||
       f.wrists.some(w=>!a.wrists.some(q=>q.id===w.id&&Math.hypot(q.dx-w.dx,q.dy-w.dy)<.32))))continue
-  const gear=tracks.filter(p=>Math.abs(p.t-t)<.3&&(p.r?p.count>=32&&p.gap<.26:p.score>=350))
+  const gear=tracks.filter(p=>Math.abs(p.t-t)<.3&&(p.quality!=null?p.held&&p.quality>=25:p.r?p.count>=32&&p.gap<.26:p.score>=350))
   if(gear.length<3||gear[0].t>t-.14||gear.at(-1).t<t+.14||
     gear.some((p,i)=>!Number.isFinite(p.bx+p.by)||!!p.r!==!!gear[0].r||
      Math.hypot(p.bx-gear[0].bx,p.by-gear[0].by)>.3||i&&p.t-gear[i-1].t>.22))continue
@@ -501,7 +504,15 @@ export function contrasts(frames,tracks,notes,marks,levels,window){
   const before=value(speed,t-1.8,1.8),after=value(speed,t,1.8)
   if(!Number.isFinite(before+after))continue
   const ratio=(after+1)/(before+1),change=Math.max(ratio,1/ratio)
-  if(change>1.85||Math.abs(a-b)>4&&change>1.32)add(t)
+  const powerChange=Math.abs(a-b)
+  if(powerChange>4&&change>1.32||powerChange>2.5&&change>1.85)add(t)
+  else if(change>1.55){
+   const l=localMeter(notes.filter(n=>n.t<t&&n.t>=t-3.6),t-1.8)
+   const r=localMeter(notes.filter(n=>n.t>=t&&n.t<t+3.6),t+1.8)
+   if(l?.beats>=5&&r?.beats>=5&&l.cover>.63&&r.cover>.63&&
+      Math.abs(l.period-r.period)>.12*Math.max(l.period,r.period)&&
+      Math.max(l.period,r.period)<1.75*Math.min(l.period,r.period))add(t)
+  }
  }
  const mid=median(notes.map(n=>n.power))
  for(const m of marks){
@@ -547,7 +558,8 @@ export function artistry(data,events,beats,hits,range,ending,table){
  const intro=introduction(frames,tracks,notes,window)
  if(intro)faults.push(intro)
  if(!completeView(frames,notes,marks,window,ending))return report
- const dance=danceCapacity(frames,[...events,...faults],links.stops,window,table)
+ const throws=(data.arcs||[]).filter(a=>a.high&&inside(a)&&a.start<a.t&&a.t<a.end)
+ const dance=danceCapacity(frames,[...events,...faults,...(data.rhythm||[])],[...links.stops,...throws],window,table)
  const changes=contrasts(frames,tracks,notes,marks,levels,window)
  const deficit=(number,code,label,why,references)=>{
   for(let i=number;i<2;i++){

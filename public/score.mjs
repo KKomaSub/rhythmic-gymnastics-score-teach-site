@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218c'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218d'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -43,7 +43,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   // A miss overrides the trajectory/catch of that attempt only. Independent
   // balance errors and a separately verified line penalty still apply.
   const during=f=>f.t>=(e.start??e.t)&&f.t<=(e.end??e.t)
-  if(e.code.startsWith('catch')&&lost.some(f=>overlaps(f,e)||Math.abs(f.t-e.t)<.42)){
+  if((e.code.startsWith('catch')||e.code==='ballHands')&&lost.some(f=>overlaps(f,e)||Math.abs(f.t-e.t)<.42)){
    skipped.set(e,'같은 수구 놓침에 포함');continue
   }
   const recovery=recoveries.find(d=>e.t>=d.t&&e.t<d.end)
@@ -104,7 +104,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
- function trackedBase(e){return ['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce'].includes(e.code)}
+ function trackedBase(e){return ['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daThrow','daRoll'].includes(e.code)}
  const used=new Set()
  for(const {e,val} of apparatus){
   if(Number.isFinite(e.dbAt)){
@@ -280,12 +280,14 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const sparse=!demo&&s.has&&duration>=45&&s.entries.e.length<2
  const lowVisibility=!demo&&s.has&&duration>=45&&coverage&&coverage.clear*2<coverage.seen
  const incomplete=!demo&&s.has&&duration>=45&&!s.entries.app.length
- const partial=sparse||lowVisibility||incomplete
+ const fewBody=!demo&&s.has&&duration>=45&&s.entries.body.length<2
+ const partial=sparse||lowVisibility||incomplete||fewBody
  q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
+  if(fewBody)notes.push('신체난도 '+s.entries.body.length+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
   else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')

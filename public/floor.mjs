@@ -140,7 +140,7 @@ function contacts(f){
  if(f.anchor?.visibility>=.48&&f.anchor.y>=f.hips.y+1.13*f.size)return [{...f.anchor,id:27}]
  return []
 }
-export function boundaryEvents({frames,floor=[],apparatus=[],falls=[],duration},ending,range){
+export function boundaryEvents({frames,floor=[],apparatus=[],falls=[],balls=[],duration},ending,range){
  const ratio=frames[0]?.ratio
  if(!(ratio>0)||!floor.length)return {events:[],samples:0}
  const from=range?.from??0,to=Math.min(range?.to??Infinity,ending?.t??duration??Infinity)
@@ -156,6 +156,12 @@ export function boundaryEvents({frames,floor=[],apparatus=[],falls=[],duration},
   const grounded=Math.abs(p.ground)<.24
   if(!grounded&&!(p.gap<.28&&p.free===false))continue
   gear.push({t:p.t,points:[{x:p.x,y:p.y+p.r,id:0}],size:p.size,r:p.r,control:!grounded})
+ }
+ for(const p of balls){
+  if(p.t<from||p.t>to||p.quality<18)continue
+  const contact=p.ground!=null&&Math.abs(p.ground)<.19&&p.free
+  if(!contact&&!p.held)continue
+  gear.push({t:p.t,points:[{x:p.x,y:p.y+p.r,id:2}],size:p.size,r:p.r,control:!contact})
  }
  for(const e of falls){
   if(!e.trail||e.t<from||e.t>to)continue
