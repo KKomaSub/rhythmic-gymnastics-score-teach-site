@@ -1,7 +1,7 @@
 import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218l'
 import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218l'
 import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218l'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218l'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218l.1'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={

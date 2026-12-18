@@ -24,6 +24,26 @@ export async function seek(v,t,signal){
  const done=ready(v,'seeked',signal)
  v.currentTime=t;await done
 }
+// HTMLVideoElement may signal seeked while its old frame is still on
+// the canvas. Seek just inside the requested frame, then wait briefly
+// for presentation. Only the fallback path needs this synchronization.
+export async function seekSample(v,t,signal){
+ signal.throwIfAborted()
+ const target=t>0&&t+.002<v.duration?t+.0015:t
+ if(!v.requestVideoFrameCallback||!v.cancelVideoFrameCallback||
+   Math.abs(target-v.currentTime)<.001&&v.readyState>=2&&!v.seeking)
+  return seek(v,target,signal)
+ let token,timeout
+ const presented=new Promise(resolve=>{token=v.requestVideoFrameCallback(resolve)})
+ try{
+  await seek(v,target,signal)
+  await Promise.race([presented,new Promise(resolve=>{timeout=setTimeout(resolve,85)})])
+  signal.throwIfAborted()
+ }finally{
+  clearTimeout(timeout)
+  v.cancelVideoFrameCallback(token)
+ }
+}
 export function canvas(w,h){
  const c=document.createElement('canvas');c.width=w;c.height=h;return c
 }
@@ -60,7 +80,7 @@ export async function* samples(file,v,w,h,fps,duration,signal,requested){
  for(;cursor<count;cursor++){
   signal.throwIfAborted()
   const t=at(cursor)
-  await seek(v,t,signal)
+  await seekSample(v,t,signal)
   ctx.drawImage(v,0,0,w,h)
   yield {src:c,t}
  }
