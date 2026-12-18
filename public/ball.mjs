@@ -685,6 +685,49 @@ export function supportedLifts(path,frames){
  return out
 }
 
+// During a leap the ankle rises with the athlete. Its distance to the ball
+// is no longer the distance to the carpet. Interpolate the floor only from
+// two neighbouring, grounded stances. Never interpolate the ball itself.
+export function leapBounces(path,frames,events){
+ const out=[]
+ if(!path?.length)return out
+ for(const e of events){
+  if(!e.flight||!['split','stag','jumpReview','splitReview','splitMedium','splitSmall','splitLarge'].includes(e.code)||
+     !(e.end-e.start>=.13&&e.end-e.start<=.92)||out.some(g=>g.t>=e.start&&g.t<=e.end))continue
+  const grounded=f=>f.anchor&&f.conf>=.42&&f.tilt<44&&f.anchor.y>f.hips.y+f.size
+  const left=frames.findLast(f=>f.t<=e.start+.012&&f.t>=e.start-.24&&grounded(f))
+  const right=frames.find(f=>f.t>=e.end-.012&&f.t<=e.end+.24&&grounded(f))
+  if(!left||!right||right.t<=left.t||Math.abs(left.size/right.size-1)>.25||
+   Math.abs(left.anchor.y-right.anchor.y)>.66*left.size)continue
+  const unit=(left.size+right.size)/2
+  const rows=path.filter(p=>p.t>=e.start-.72&&p.t<=e.end+.89)
+  for(let i=3;i+3<rows.length;i++){
+   const p=rows[i]
+   if(p.held||p.t<e.start||p.t>e.end||p.quality<23)continue
+   const floor=left.anchor.y+(right.anchor.y-left.anchor.y)*(p.t-left.t)/(right.t-left.t)
+   if(Math.abs(p.y+p.r-floor)>.51*unit)continue
+   const a=rows.findLastIndex(q=>q.t<p.t&&q.held),b=rows.findIndex(q=>q.t>p.t&&q.held)
+   if(a<1||i-a<2||b-i<2||!rows[a-1].held||!rows[b+1]?.held||
+      p.t-rows[a].t>.61||rows[b].t-p.t>.85||
+      p.y-Math.max(rows[a].y,rows[b].y)<.95*unit)continue
+   const run=rows.slice(a-1,b+2)
+   if(run.some((q,k)=>q.quality<21||Math.abs(q.size/unit-1)>.36||
+      q.r/p.r<.58||q.r/p.r>1.56||k&&(q.t-run[k-1].t>.158||
+       Math.abs(q.x-run[k-1].x)*p.ratio>.85*unit)))continue
+   const down=rows.slice(a,i+1),up=rows.slice(i,b+1)
+   if(!down.some(q=>q.free)||!up.some(q=>q.free)||
+     down.some((q,k)=>k&&q.y<down[k-1].y-.04*unit)||
+     up.some((q,k)=>k&&q.y>up[k-1].y+.23*unit))continue
+   const speed=(q,v)=>(v.y-q.y)/unit/(v.t-q.t)
+   const fall=speed(rows[i-1],p),rise=-speed(p,rows[i+1])
+   if(fall<3||fall>23||rise<2.4||rise>fall*1.4||rise<fall*.33)continue
+   if(events.some(f=>f.code.startsWith('drop')&&f.t>=rows[a].t&&f.t<=rows[b].t))continue
+   out.push({t:p.t,start:rows[a].t,end:rows[b].t,impact:p,release:rows[a],previous:rows[a-1],catch:rows[b]})
+   break
+  }
+ }
+ return out
+}
 // Accept a measured departure and a measured return only. Fast camera
 // motion, switching hands and a cut to a different athlete do not count.
 export function ballActions(path,frames,events,table){
@@ -752,7 +795,11 @@ export function ballActions(path,frames,events,table){
   if(curved<(g.length-2)*.58)continue
   const height=(p.y-top.y)/p.size
   const high=span(g)>.95&&clearsHeight({release:p,start:p.t,samples:g,high:height>8.4},frames)
-  arcs.push({t:top.t,start:p.t,end:last.t,high})
+  // Only a continuous, resolved low arc can disprove an isolated
+  // difficulty under the flight. An unclassified throw is not small.
+  const small=!high&&height<4.5&&g.every((q,k)=>q.quality>=23&&
+   Math.abs(q.size/p.size-1)<.23&&(!k||q.t-g[k-1].t<=.145))
+  arcs.push({t:top.t,start:p.t,end:last.t,high,...(small?{small:true,freeFrom:g[1].t,freeTo:g.at(-2).t}:{})})
   const next=path[j]
   if(last.both&&last.front&&next.both&&next.front&&!last.behind&&!next.behind)
    out.push(locate(last,'ballHands',[last,next],'비행 후 양손 접촉','볼이 내려온 순간부터 양손이 공 양쪽에서 함께 움직였습니다.'))
@@ -772,6 +819,16 @@ export function ballActions(path,frames,events,table){
   }
  }
  finishGrip()
+ for(const item of leapBounces(path,frames,events)){
+  if(impacts.some(g=>g.start<=item.t&&g.end>=item.t))continue
+  impacts.push(item)
+  const {release,previous,catch:b}=item
+  const db=inDB(events,release,table)
+  if(!db?.flight||db.start>previous.t||db.end<item.t||!previous.behind||!release.behind||
+     !frames.some(f=>Math.abs(f.t-b.t)<.062&&f.conf>.46&&f.supportKnee&&f.anchor&&b.y<=f.supportKnee.y))continue
+  out.push({...locate(release,'daBounce',[previous,release],'도약 / 시야 밖 / 무릎 높이',
+   '도약 중 몸 뒤에서 볼을 밀어 바닥에 튕기고 무릎 높이 이상에서 회수했습니다.'),dbAt:db.t})
+ }
  const accents=flightAccents(path)
  const linked=linkedActions(path,frames,events,table)
  for(const f of linked.flights)if(f.rotating){

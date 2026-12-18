@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218f'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218g'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -174,8 +174,11 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
   const b=build('button','','scoreScene')
   b.type='button'
   const rhythm=e.code==='rhythm'&&e.action
-  const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':lookup(e)[1])
-  if(e.metric&&['수구','예술'].includes(lookup(e)[0]))text.append(build('small',e.metric))
+  const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
+   e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
+  if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
+   ['brief','passeLow','passeLower','pencheTurn','supportKnee','split','stag'].includes(e.code)))
+   text.append(build('small',e.metric))
   const at=Math.round(e.t*10)
   b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))
   b.onclick=()=>{dialog.close();go(e)}

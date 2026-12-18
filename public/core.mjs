@@ -80,6 +80,8 @@ export const rules={
  landing:['점프','무거운 착지',-1,'착지 충격을 부드럽게 흡수하지 못했습니다.',121],
  balance:['밸런스','사이드 밸런스 다리 잡기',3,'발끝으로 서서 다리를 옆으로 180° 들어 1초 유지하고 수구 기술을 수행하면 인정됩니다.',89],
  passe:['밸런스','파세 밸런스',1,'허벅지를 수평으로 든 파세를 발끝으로 1초 유지하고 수구 기술을 수행하면 인정됩니다.',88],
+ passeLow:['밸런스','파세 허벅지 수평 편차',-1,'고정한 허벅지가 수평보다 10° 이내로 낮습니다.',121],
+ passeLower:['밸런스','파세 허벅지 수평 편차',-3,'고정한 허벅지가 수평보다 11~20° 낮습니다.',121],
  brief:['밸런스','유지 시간 부족',-3,'고정이 필요한 균형 자세를 1초 미만 유지한 경우입니다.',121],
  sway:['신체','중심 흔들림',-1,'이동 없이 추가 동작으로 균형을 되찾았습니다.',121],
  step:['신체','균형 회복 스텝',-3,'중심을 잃어 한 걸음 이동하며 균형을 되찾았습니다.',121],
@@ -200,6 +202,7 @@ const alternatives=[
  ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower','legLarge'],['pivotSmall','pivotMedium'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
+ ['passeLow','passeLower'],
  ['knee','supportKnee'],['armReview','elbow'],['slide','axisReview'],
  ['sway','step','support','fall'],[...losses,'dropPath','dropReview','dropLoose','dropFinalReview'],['catch1','catch2','catch3'],['catchHelp','catchBody'],
  ['tail','drag'],['connection','flowReview'],
@@ -484,6 +487,51 @@ function turns(group){
  }
  return count
 }
+// When the free leg crosses the camera axis, two knees can project to
+// the same point. Require opposite extended views over the SAME planted
+// foot, followed by a return. A sign change alone can be a half-turn.
+export function inclinedReturn(frames){
+ const sides=[]
+ for(const f of frames){
+  if(!f.shoulders||!f.hips||!f.size||!(f.conf>=.36))continue
+  const dx=(f.shoulders.x-f.hips.x)*f.ratio/f.size
+  if(f.tilt<85||f.tilt>146||Math.abs(dx)<.64||!(f.height>=.58&&f.leg?.visibility>=.38))continue
+  const dir=Math.sign(dx)
+  if(sides.at(-1)?.dir!==dir)sides.push({dir,rows:[]})
+  sides.at(-1).rows.push(f)
+ }
+ const cycles=[]
+ const view=f=>f.thighVisible&&f.wide>=143&&f.tilt>=88&&f.tilt<=136
+ const foot=f=>view(f)&&f.reliable&&f.anchor?.visibility>=.47&&f.bend>=150&&
+  f.extension>=160&&f.anchor.y>f.hips.y+f.size*1.08
+ for(let i=2;i<sides.length;i++){
+  const phases=sides.slice(i-2,i+1).map(a=>a.rows)
+  if(phases.some(g=>g.length<2||g.at(-1).t-g[0].t<.064||
+     g.some((f,j)=>j&&f.t-g[j-1].t>.25)||!g.some(view)))continue
+  const [left,centre,right]=phases
+  const a=left.find(foot),b=centre.find(foot),c=right.find(view)
+  if(!a||!b||!c||Math.max(a.wide,b.wide)<160||!centre.some(q=>view(q)&&q!==b&&q.wide>=150)||
+    b.t-a.t<.24||c.t-b.t<.24||c.t-a.t>1.75||Math.abs(b.t-a.t-(c.t-b.t))>.35)continue
+  const within=frames.filter(f=>f.hips&&f.shoulders&&f.t>=a.t&&f.t<=c.t)
+  // A half turn followed by unwinding crosses the same projection twice.
+  // At the two crossings the shoulders should pass on opposite sides of
+  // the hip line, with the torso foreshortened at both crossings.
+  const crossing=(p,q)=>within.filter(f=>f.t>p.t&&f.t<q.t&&f.conf>=.27&&
+   f.size<Math.max(p.size,q.size)*.82&&Math.abs(f.shoulders.x-f.hips.x)*f.ratio<.46*a.size&&
+   Math.abs(f.shoulders.y-f.hips.y)>.4*f.size)
+  if(!crossing(a,b).some(u=>crossing(b,c).some(v=>
+   (u.shoulders.y-u.hips.y)*(v.shoulders.y-v.hips.y)<0)))continue
+  const close=(p,q)=>Math.hypot((p.x-q.x)*a.ratio,p.y-q.y)/a.size
+  if(close(a.anchor,b.anchor)>.48||within.some((f,j)=>
+    j&&f.t-within[j-1].t>.23||f.conf>=.42&&(
+     f.tilt<56&&f.size>.66*a.size||f.floor||close(f.hips,a.hips)>1.15||
+     foot(f)&&close(f.anchor,a.anchor)>.53||
+     f.contacts?.some(p=>p.id<17&&Math.abs(p.y-a.anchor.y)<.2*a.size))))continue
+  if(!cycles.length||cycles.at(-1).i===i-2)cycles.push({i,start:a.t,end:c.t})
+ }
+ if(!cycles.length)return
+ return {start:cycles[0].start,end:cycles.at(-1).end,count:Math.min(10,cycles.length)}
+}
 // Track changing projections through short joint occlusions. Single direction changes do not count as turns.
 export function rotationSequences(seq){
  const spans=[]
@@ -670,7 +718,8 @@ export function executionChecks(seq,events){
  const median=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)]
  const separated=(a,span)=>a.length>=2&&a.at(-1).t-a[0].t>=span
  const sameView=(a,b)=>same(a,b)&&a.t-b.t<.27
- const markers=events.filter(e=>bounded(e)&&(bodyCredit(e)||['pencheSpin','splitSpin','inclineTurn','sideReview','inclineReview','levelReview'].includes(e.code)))
+ const markers=events.filter(e=>bounded(e)&&(bodyCredit(e)||e.code==='brief'&&e.action==='파세 균형'||
+  ['pencheSpin','splitSpin','inclineTurn','sideReview','inclineReview','levelReview'].includes(e.code)))
  for(const scene of markers){
   const {start,end,code,flight}=scene
   const rows=seq.filter(f=>f?.t>=start&&f.t<=end&&f.conf>=.36)
@@ -682,6 +731,25 @@ export function executionChecks(seq,events){
   }
   const inclined=['pencheSpin','pencheTurn','inclineTurn'].includes(code)
   const pivot=inclined||['splitSpin','splitPivotFree','splitPivotHeld'].includes(code)
+  // FIG 10.2 and E 2.1.3: duration and the shape are distinct. Require
+  // agreement with the supporting thigh, as a tilted camera can rotate
+  // the image horizontal. Use the most favourable well-seen frame.
+  if(code==='passe'||code==='brief'&&scene.action==='파세 균형'){
+   const hold=rows.filter(f=>f.shape==='passe'&&f.reliable&&f.thighVisible&&
+    f.leg?.visibility>=.56&&f.anchor?.visibility>=.5&&f.supportAngle>=158&&
+    Math.abs(f.leg.x-f.hips.x)*f.ratio>=.62*f.size&&f.tilt<=15)
+   if(hold.length>=2&&separated(hold,.09)&&hold.every(f=>f.supportSide===hold[0].supportSide&&
+      f.swing===hold[0].swing&&Math.hypot((f.anchor.x-hold[0].anchor.x)*f.ratio,f.anchor.y-hold[0].anchor.y)<.2*f.size)){
+    const deviation=f=>Math.min(90-f.wide,Math.atan2(f.leg.y-f.hips.y,Math.abs(f.leg.x-f.hips.x)*f.ratio)*180/Math.PI)
+    const f=hold.reduce((a,b)=>deviation(a)<deviation(b)?a:b)
+    const degrees=Math.round(deviation(f))
+   if(degrees>=5&&degrees<=20&&hold.every(g=>deviation(g)<=degrees+8)&&
+       !rows.some(g=>g.thighVisible&&g.wide>=86&&g.height>-.18))
+     put(f,degrees>10?'passeLower':'passeLow',f.leg,
+      '지지 다리와 화면 수평선을 기준으로 비교해도 든 무릎이 골반보다 낮습니다.',
+      '허벅지 수평 편차 약 '+degrees+'°')
+   }
+  }
   if(['balance','uprightFree','passe','horizontal'].includes(code)&&end-start>=.5){
    const front=rows.filter(a=>Number.isFinite(a.obliquity)&&a.anchor&&a.tilt<16&&a.conf>=.55&&
     a.thighVisible&&a.t>start+.035&&a.t<end-.035)
@@ -832,6 +900,45 @@ export function executionChecks(seq,events){
   out.push({t:a.t,start,end,x:a.arm.point.x,y:a.arm.point.y,
    code:'elbow',side:a.arm.side,action:'팔 뻗기',metric:'팔꿈치 '+angle+'° / '+held.length+'프레임',
    why:'양팔을 옆으로 뻗는 동안 '+a.arm.side+' 팔꿈치만 약 '+angle+'°로 굽은 모습이 이어집니다.'})
+ }
+ return out
+}
+
+// A fixed passé can be shorter than the general hold detector's window.
+// Bound the *maximum* possible hold by two measured lowered positions. A
+// missing ankle is allowed between full views, never a missing support.
+export function shortPasses(seq,events=[]){
+ const out=[]
+ const fixed=f=>f.shape==='passe'&&f.reliable&&f.supportSide&&f.supportAngle>=156&&f.bend<=84&&f.leg
+ const outside=f=>f.anchor&&f.conf>=.36&&f.tilt<28&&f.height<-.48&&f.wide<46&&f.bend>105
+ for(const [i,a] of seq.entries()){
+  if(!fixed(a)||!a.anchor||!a.swing)continue
+  const matches=f=>f.anchor&&f.thighVisible&&f.leg?.visibility>=.48&&f.anchor.visibility>=.45&&
+   f.conf>=.35&&f.tilt<19&&f.wide>=64&&f.wide<=106&&f.height>=-.32&&f.height<=.23&&
+   f.swing===a.swing&&(f.supportSide??f.plant?.side)===a.supportSide&&
+   (f.supportAngle??f.plant?.angle)>=152&&Math.abs(f.size/a.size-1)<.22&&
+   Math.hypot((f.anchor.x-a.anchor.x)*a.ratio,f.anchor.y-a.anchor.y)<.18*a.size&&
+   Math.hypot((f.hips.x-a.hips.x)*a.ratio,f.hips.y-a.hips.y)<.25*a.size
+  const group=[]
+  for(let j=i;j<seq.length&&seq[j].t-a.t<1;j++){
+   const f=seq[j]
+   if(!matches(f)||j>i&&f.t-seq[j-1].t>.155)break
+   group.push(f)
+  }
+  const clear=group.filter(fixed),b=group.at(-1)
+  if(clear.length<2||b.t-a.t<.095||clear.at(-1).t-a.t<.095||turns(group)||
+    Math.max(...group.map(f=>f.height))-Math.min(...group.map(f=>f.height))>.18||
+    Math.max(...group.map(f=>f.wide))-Math.min(...group.map(f=>f.wide))>20)continue
+  const before=seq.findLast(f=>f.t<a.t&&outside(f)),after=seq.find(f=>f.t>b.t&&outside(f))
+  if(!before||!after||after.t-before.t>=.999||!same(before,a)||!same(after,b))continue
+  const full=seq.filter(f=>f.t>=before.t&&f.t<=after.t)
+  if(full.some((f,j)=>j&&f.t-full[j-1].t>.19||f.tilt>28||f.wide>115)||
+     [...events,...out].some(e=>['turn','brief','axisReview','fouetteOpen','fouetteSpin','fouettePair','fouettePasse','split','stag'].includes(e.code)&&
+       (e.start??e.t)<after.t+.18&&(e.end??e.t)>before.t-.18))continue
+  const f=group[group.length>>1],upper=(after.t-before.t).toFixed(2)+'초'
+  out.push({code:'brief',action:'파세 균형',t:f.t,x:f.leg.x,y:f.leg.y,start:a.t,end:b.t,
+   metric:'파세 최대 '+upper+' / 기준 1초',
+   why:'지지발과 든 무릎이 고정됐지만 다리를 올리기 전부터 내린 뒤까지도 '+upper+'입니다.'})
  }
  return out
 }
@@ -1111,6 +1218,7 @@ export function detect(frames){
   if(f.anchor&&f.tilt<24&&f.wide>=53&&f.wide<112&&Math.abs(f.height)<.38)folded.push(f)
  }
  finishPasse()
+ events.push(...shortPasses(seq,events))
  for(const held of uprightHolds(seq)){
   const overlaps=e=>e.t>=held.start-.2&&e.t<=held.end+.2
   if(held.code==='balance'){

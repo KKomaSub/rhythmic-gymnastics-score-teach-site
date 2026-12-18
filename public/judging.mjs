@@ -1,4 +1,4 @@
-import {floorCoverage} from './floor.mjs?v=261218f'
+import {floorCoverage} from './floor.mjs?v=261218g'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -290,7 +290,8 @@ export function phraseMarks(hits,notes){
   const alternative=near.some(p=>p.power>=Math.max(.52*power,.4*major)&&Math.abs(h.t-p.t)<.133)
   const on=abs<.13||alternative||pulse&&Math.abs(pulse.offset)<Math.min(.104,.27*pulse.period)
   const strong=Math.max(a.power,b.power)>=power*1.15
-  marks.push({...h,delta,pulse,on:!!on,strong,gap:b.t-a.t})
+  marks.push({...h,delta,pulse,on:!!on,strong,gap:b.t-a.t,
+   nearest:Math.min(...near.map(p=>Math.abs(h.t-p.t)))})
  }
  return marks
 }
@@ -320,11 +321,25 @@ function quietAt(levels,t){
  const baseline=median(levels.slice(Math.max(0,i-25),i+26))
  return near.length<3||median(near)<Math.max(-51,baseline-14)
 }
+// Distinguish a strong physical accent in a brief musical trough (A 8.2.2)
+// from a stop, a dropout and the silence at either end. An audible weak
+// subdivision in either band or a repeating offbeat protects the gesture.
+function unaccompaniedAccent(h,levels){
+ if(!(h.strength>=1.8&&h.conf>=.55&&h.nearest>=.2&&h.strong&&h.pulse?.beats>=7&&
+   h.pulse.cover>=.7&&h.gap<=.95&&levels?.length))return false
+ const i=Math.round(h.t*10)
+ if(i<7||i+7>=levels.length)return false
+ const centre=levels.slice(i-1,i+2)
+ const volume=median([...centre])
+ if(Math.min(...centre)<-44||volume< -36)return false
+ return [levels.slice(i-7,i-1),levels.slice(i+2,i+8)].every(side=>
+  side.filter(v=>v>=volume+8).length>=2)
+}
 export function phrasingFaults(marks,events,levels){
  const faults=[]
  const off=marks.filter(h=>!h.on&&!h.uncertain&&h.pulse?.beats>=6&&h.pulse.cover>=.56&&
   h.conf>=.49&&Math.abs(h.delta)>=.14&&Math.abs(h.pulse.offset)>.096&&
-  Math.abs(h.delta)<=.5&&h.gap<1.26&&!quietAt(levels,h.t)&&!troubled(events,h.t))
+  Math.abs(h.delta)<=.5&&h.gap<1.26&&(!quietAt(levels,h.t)||unaccompaniedAccent(h,levels))&&!troubled(events,h.t))
  for(const h of off){
   if(faults.length&&h.t-faults.at(-1).t<1.2-1e-6)continue
   const others=marks.filter(m=>m!==h&&Math.abs(m.t-h.t)<3.15)
@@ -467,10 +482,12 @@ export function danceCapacity(frames,events,stops,window,table){
     e.flight&&['splitSmall','splitMedium','splitLarge'].includes(e.code)&&e.action==='사슴 도약')
    blocks.push({t:e.t,start:e.start,end:e.end})
  }
- const windows=[]
+ const windows=[],shortfalls=[]
  let start=window.from
  for(const b of [...blocks.sort((a,b)=>a.start-b.start),{start:window.to,end:window.to}]){
-  if(b.start-start>=7.999){
+  const room=b.start-start
+  if(room>=6&&room<7.999)shortfalls.push({t:start,end:b.start,seconds:room})
+  if(room>=7.999){
    for(let t=start;t+7.999<=b.start;){
     const seen=frames.filter(f=>f.t>=t&&f.t<t+8)
     const fixed=seen.length>45&&span(seen)>7.65&&seen.every((f,i)=>!i||f.t-seen[i-1].t<.28)&&
@@ -483,7 +500,7 @@ export function danceCapacity(frames,events,stops,window,table){
   }
   start=Math.max(start,b.end)
  }
- return {possible:Math.min(2,windows.length),windows,blocks}
+ return {possible:Math.min(2,windows.length),windows,blocks,shortfalls}
 }
 function completeView(frames,notes,marks,window,ending){
  const seconds=window.to-window.from
@@ -654,11 +671,13 @@ export function artistry(data,events,beats,hits,range,ending,table){
    const cue=references[i-number]
    if(!cue)continue
    const f=frames.reduce((a,b)=>Math.abs(a.t-cue.t)<Math.abs(b.t-cue.t)?a:b)
-   faults.push({t:f.t,...f.hips,code,routineStart:window.from,routineEnd:window.to,action:'전체 구성',metric:label+' '+number+' / 2',why})
+   const span=cue.seconds?' / 추가 구간 '+cue.seconds.toFixed(2)+'초':''
+   faults.push({t:f.t,...f.hips,code,routineStart:window.from,routineEnd:window.to,action:'전체 구성',
+    metric:label+' '+number+' / 2'+span,why})
   }
  }
  // Show a representative interruption, not a fictitious missing timestamp.
- const examples=[]
+ const examples=dance.shortfalls.sort((a,b)=>b.seconds-a.seconds).slice(0,1)
  for(const b of dance.blocks.slice().sort((a,b)=>(b.end-b.start)-(a.end-a.start)))
   if(examples.every(g=>Math.abs(g.t-b.t)>2))examples.push(b)
  report.dance=dance.possible

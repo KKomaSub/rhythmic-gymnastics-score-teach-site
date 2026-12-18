@@ -1,0 +1,55 @@
+// Offline validation only. No files from this command are served by the site.
+import {readFileSync} from 'node:fs'
+import {resolve,dirname} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {replayMeasurements} from './public/analyze.mjs'
+import {scorecard} from './public/score.mjs'
+
+const panels=['body','app','d','a','e','p','total']
+export function predict(raw){
+ const {summary,score,events,truth,result,...input}=raw.measurements||raw
+ const r=replayMeasurements(input)
+ const card=scorecard(r.events,undefined,r.range)
+ return {type:r.type,values:card.has?card.result:null}
+}
+function official(expected){
+ const values={}
+ for(const key of panels){
+  const n=expected?.[key]
+  if(n==null)continue
+  if(!Number.isFinite(n)||n<0||Math.abs(n*1000-Math.round(n*1000))>1e-7)
+   throw Error('실제 점수 형식 오류 '+key)
+  values[key]=Math.round(n*1000)
+ }
+ if(!Object.keys(values).length)throw Error('비교할 실제 점수가 없습니다.')
+ const {body,app,d,a,e,p,total}=values
+ if(body!=null&&app!=null&&d!=null&&body+app!==d)throw Error('실제 난도 합계 불일치')
+ if([d,a,e,p,total].every(Number.isFinite)&&d+a+e-p!==total)throw Error('실제 총점 불일치')
+ return values
+}
+export function compare(predictions,expected){
+ if(!predictions.length||predictions.length!==expected.length)throw Error('비교할 경기 수를 확인하세요.')
+ const rows=predictions.map(({type,values},i)=>{
+  const truth=official(expected[i]),error={}
+  if(values)for(const k in truth)error[k]=(values[k]-truth[k])/1000
+  return {index:i+1,type,score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
+ })
+ const stats={}
+ for(const key of panels){
+  const diffs=rows.map(r=>r.error[key]).filter(Number.isFinite)
+  if(!diffs.length)continue
+  stats[key]={n:diffs.length,exact:diffs.filter(n=>n===0).length,
+   mae:diffs.reduce((a,v)=>a+Math.abs(v),0)/diffs.length,max:Math.max(...diffs.map(Math.abs))}
+ }
+ return {count:rows.length,unscored:rows.filter(r=>!r.score).length,stats,rows}
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+ const path=process.argv[2]
+ if(!path)throw Error('node validate-scores.mjs manifest.json')
+ const read=p=>JSON.parse(readFileSync(p,'utf8'))
+ const manifest=read(path)
+ const paths=manifest.map(m=>resolve(dirname(path),m.file))
+ if(new Set(paths).size!==paths.length)throw Error('중복 측정 파일')
+ const predictions=paths.map(p=>predict(read(p)))
+ console.log(JSON.stringify(compare(predictions,manifest.map(m=>m.expected)),null,2))
+}

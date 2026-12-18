@@ -2019,3 +2019,138 @@ test('fast release from the forearm must occur in the air, match the measured as
  assert.equal(run(balls,frames.map(f=>({...f,wrists:[]}))).result.body,0)
  assert.equal(run(balls,frames.map((f,i)=>i===1?{...f,anchor:{x:.5,y:.7}}:f)).result.body,0)
 })
+
+import {shortPasses,inclinedReturn} from './public/core.mjs'
+import {rotationExit,resolveTurns,needsVertical} from './public/analyze.mjs'
+import {leapBounces} from './public/ball.mjs'
+
+function foldedHold(){
+ const at=(x,y)=>({x,y,visibility:.84})
+ const mid={ratio:1,size:.09,tilt:4,conf:.7,facing:.12,hips:at(.5,.53),shoulders:at(.5,.44),
+  anchor:at(.492,.69),leg:at(.574,.547),thighVisible:true,shape:'passe',height:-.19,wide:82,
+  bend:52,extension:14,reliable:true,swing:1,supportSide:'왼쪽',supportAngle:173}
+ const down={...mid,wide:15,bend:153,shape:'',height:-.8,swing:undefined,leg:at(.51,.59)}
+ const middle={...mid,reliable:false,shape:'',supportSide:undefined,supportAngle:undefined,plant:{angle:160,side:'왼쪽'}}
+ return [down,mid,middle,mid,down].map((p,i)=>({...p,t:2+i*.1}))
+}
+test('passé uses two full views, a supported knee plateau and both bounds, independent of DB',()=>{
+ const f=foldedHold(),v=shortPasses(f)
+ assert.deepEqual(v.map(a=>a.code),['brief'])
+ const checks=executionChecks(f,v)
+ assert.deepEqual(checks.map(a=>a.code),['passeLow'])
+ assert.equal(scorecard([...v,...v,...checks,...checks]).result.e,9600)
+ assert.deepEqual(executionChecks(f.map(a=>({...a,wide:90,height:0})),v),[])
+ assert.deepEqual(shortPasses(f,v),[])
+ for(const i of [0,1,2,3,4])assert.deepEqual(shortPasses(f.filter((a,j)=>j!==i)),[])
+ assert.deepEqual(shortPasses(f.map((a,i)=>({...a,anchor:{...a.anchor,x:.4+i*.031}}))),[])
+ assert.deepEqual(shortPasses(f.map((a,i)=>i===2?{...a,plant:null}:a)),[])
+ assert.deepEqual(shortPasses(f,[{code:'turn',t:2.2}]),[])
+ assert.deepEqual(shortPasses(f.map((a,i)=>i===4?{...a,t:3}:a)),[])
+})
+test('a frontal leg crossing the torso requires original contours at the measured apex',()=>{
+ const frames=Array.from({length:9},(_,i)=>({t:1+i/10,conf:.65,size:.1,ratio:1,tilt:5,hips:{x:.5,y:.5},
+  anchor:{x:.5,y:.65,visibility:.8},leg:{x:i===6?.56:.51,y:.5},reliable:true,thighVisible:true,bend:160,
+  contacts:i===0||i===8?[{id:27,x:.47,y:.66},{id:28,x:.52,y:.67}]:[{id:27,x:.47,y:.66}],
+  extension:4,wide:i===4?168:i===6?102:5,height:i===4?.92:i===6?.2:-.73}))
+ const views=[1.33,1.375,1.42,1.465].map(t=>({t,at:1.4,angle:8,n:52,ends:13,edges:21,x:.5,y:.5}))
+ assert.equal(needsVertical({frames,vertical:[]}),true)
+ assert.equal(needsVertical({frames,vertical:views}),false)
+ assert.equal(verticalDecisions(frames,views)[0].code,'brief')
+ assert.deepEqual(verticalDecisions(frames,[]),[])
+ assert.deepEqual(verticalDecisions(frames,views.map(p=>({...p,t:p.t+.13}))),[])
+ assert.deepEqual(verticalDecisions(frames,views.map(p=>({...p,edges:5}))),[])
+ assert.deepEqual(verticalDecisions(frames.map(f=>({...f,contacts:f.contacts.slice(0,1)})),views),[])
+})
+test('end of rotation requires lowering and both feet, then leaves only available time for dance',()=>{
+ const frames=[0,1,2,3].map(i=>({t:1+i/10,conf:.6,tilt:8,size:.09,ratio:1,
+  hips:{x:.5,y:.5},anchor:{x:.5,y:.65},height:-i*.27,wide:72-i*20,
+  contacts:i<2?[]:[{x:.5,y:.65,id:27},{x:.521,y:.652,id:28}]}))
+ assert.equal(rotationExit(frames,frames[0]),1.2)
+ assert.equal(rotationExit(frames.slice(0,3),frames[0]),1)
+ assert.equal(rotationExit(frames.map(a=>({...a,contacts:[]})),frames[0]),1)
+ const move={code:'fouetteOpen',start:0,end:1.2,t:.4}
+ const capacity=danceCapacity([], [{...move,end:2}],[{start:9.9,end:10.7}],{from:0,to:19},rules)
+ assert.equal(capacity.possible,1)
+ assert.equal(capacity.shortfalls[0].seconds,7.9)
+})
+test('a ball can hit the carpet while the gymnast is airborne, never infer it from the airborne ankle',()=>{
+ const frames=[1,1.4].map(t=>({t,conf:.75,tilt:3,anchor:{y:.75},hips:{y:.57},size:.1}))
+ const events=[{t:1.2,start:1,end:1.4,code:'split',flight:true}]
+ const path=[.56,.55,.63,.72,.65,.59,.54,.54].map((y,i)=>({t:.9+i/10,x:.47,y,r:.03,
+  size:.1,ratio:1,quality:26,held:i<2||i>5,free:i>=2&&i<=5,ground:.9}))
+ const run=(p=path,g=frames,a=events)=>leapBounces(p,g,a)
+ assert.equal(run().length,1)
+ assert.equal(run()[0].impact,path[3])
+ assert.deepEqual(run(path.slice(0,-1)),[])
+ assert.deepEqual(run(path,frames.slice(1)),[])
+ assert.deepEqual(run(path.map(q=>({...q,y:q.y-.15}))),[])
+ assert.deepEqual(run(path,frames,[...events,{code:'drop0',t:1.3}]),[])
+ assert.deepEqual(run(path.map(q=>({...q,free:false}))),[])
+})
+test('a mirrored inclined cycle requires stable support, a return and independent handling for credit',()=>{
+ for(const sign of [1,-1]){
+  const frames=Array.from({length:11},(_,i)=>{
+   const dir=sign*(i>=3&&i<=7?-1:1)
+   if(i===2||i===7)return {t:i/10,conf:.63,ratio:1,tilt:i===2?39:155,
+    size:.06,shoulders:{x:.51,y:i===2?.45:.55},hips:{x:.5,y:.5}}
+   return {t:i/10,conf:.6,ratio:1,tilt:108,shoulders:{x:.5+dir*.09,y:.54},hips:{x:.5,y:.5},
+    leg:{visibility:.8},anchor:{x:.5,y:.65,visibility:.7},height:.9,wide:166,bend:162,
+    reliable:true,thighVisible:true,extension:172,size:.1}
+  })
+  assert.equal(inclinedReturn(frames).count,1)
+  assert.equal(inclinedReturn(frames.map((a,i)=>i===7?{...a,shoulders:frames[2].shoulders}:a)),undefined)
+  assert.equal(inclinedReturn(frames.slice(0,8)),undefined)
+  assert.equal(inclinedReturn(frames.map(a=>({...a,anchor:null}))),undefined)
+  const e={code:'pencheSpin',start:0,end:1,t:.5,x:.5,y:.5}
+  resolveTurns([e],frames,[])
+  assert.equal(e.code,'pencheSpin')
+  const da={t:.4,start:.3,end:.6,code:'daRoll'}
+  resolveTurns([e,{...da,dbAt:e.t}],frames,[])
+  assert.equal(e.code,'pencheSpin')
+  resolveTurns([e,da,{code:'fall',t:.5}],frames,[])
+  assert.equal(e.code,'pencheSpin')
+  resolveTurns([e,da],frames,[])
+  assert.equal(e.code,'pencheTurn')
+  assert.equal(e.rotations,1)
+ }
+})
+test('a musical dip needs a large movement accent, no subdivision and sound on both sides',()=>{
+ const levels=Array(100).fill(-11)
+ levels.fill(-29,48,53)
+ const m={t:5,x:.4,y:.4,conf:.7,strength:2.2,nearest:.3,delta:.27,strong:true,gap:.68,
+  pulse:{period:.53,offset:.15,beats:9,cover:.88}}
+ const run=(h=m,db=levels)=>phrasingFaults([{on:true,t:4},h,{on:true,t:6}],[],db)
+ assert.equal(run().length,1)
+ assert.deepEqual(run({...m,nearest:.04}),[])
+ assert.deepEqual(run({...m,strength:1.02}),[])
+ assert.deepEqual(run(m,levels.slice().fill(-64,48,53)),[])
+})
+import {checkBallLeaps} from './public/analyze.mjs'
+import {compare} from './validate-scores.mjs'
+
+test('only a measured small throw enveloping the complete leap invalidates isolated DB, not execution',()=>{
+ const f={t:2,start:1.8,end:2.2,flight:true,code:'split'}
+ const run=arc=>{
+  const rows=[{...f},{...f,code:'splitSmall'}]
+  checkBallLeaps(rows,{arcs:[arc],impacts:[]})
+  return scorecard(rows).result
+ }
+ const arc={small:true,freeFrom:1.71,freeTo:2.31}
+ assert.equal(run(arc).body,0)
+ assert.equal(run(arc).e,9900)
+ assert.equal(run({...arc,small:false}).body,300)
+ assert.equal(run({...arc,freeTo:2.12}).body,300)
+ assert.equal(run({...arc,freeFrom:1.9}).body,300)
+})
+test('blind evaluation keeps unknown references and unscored videos out of the averages',()=>{
+ const values={total:15500,body:400,app:800,d:1200,a:7600,e:6700,p:0}
+ const report=compare([{values},{values},{values:null}],[{total:15.5,a:7.4,e:6.9},{total:15.1},{total:14}])
+ assert.equal(report.unscored,1)
+ assert.equal(report.stats.total.mae,.2)
+ assert.equal(report.stats.total.exact,1)
+ assert.equal(report.stats.e.n,1)
+ assert.equal(report.stats.a.mae,.2)
+ assert.equal(report.stats.e.mae,.2)
+ assert.equal(report.stats.app,undefined)
+ assert.throws(()=>compare([{values}],[{body:1,app:1,d:3}]))
+})

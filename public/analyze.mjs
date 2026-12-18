@@ -1,10 +1,10 @@
-import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance} from './core.mjs?v=261218f'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218f'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218f'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218f'
-import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218f'
-import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218f'
-import {tracker} from './pose.mjs?v=261218f'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261218g'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218g'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218g'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218g'
+import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218g'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218g'
+import {tracker} from './pose.mjs?v=261218g'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -618,6 +618,31 @@ function openPeak(views,cue,dir){
  if(near.some(p=>p.angle<=5&&p.angle>=-5))return {...top,angle:0}
  return top
 }
+// The last leg extension is not the end of a fouetté. Match the planted
+// ankle until the other foot comes down (individual DB 2.6.2). In
+// particular, the closing movement is not an extra fraction of dance.
+export function rotationExit(frames,peak){
+ if(!peak?.anchor||!(peak.size>0&&peak.height>-.35))return peak?.t
+ const window=frames.filter(f=>f.t>=peak.t&&f.t<=peak.t+.58)
+ const both=f=>{
+  const feet=(f.contacts||[]).filter(p=>p.id>=27)
+  return feet.some(a=>feet.some(b=>a.id%2!==b.id%2&&Math.abs(a.y-b.y)<.24*peak.size&&
+   Math.abs(a.x-b.x)*peak.ratio>.065*peak.size&&Math.abs(a.x-b.x)*peak.ratio<.85*peak.size))
+ }
+ let first,lowering=false
+ for(const [i,f] of window.entries()){
+  if(!f.anchor||!(f.conf>=.35&&f.tilt<26)||Math.abs(f.size/peak.size-1)>.28||
+    i&&f.t-window[i-1].t>.155||
+    Math.hypot((f.anchor.x-peak.anchor.x)*peak.ratio,f.anchor.y-peak.anchor.y)>.35*peak.size||
+    Math.hypot((f.hips.x-peak.hips.x)*peak.ratio,f.hips.y-peak.hips.y)>.55*peak.size)break
+  if(!first&&f.t>peak.t&&f.height<peak.height-.14&&f.wide<peak.wide-10)lowering=true
+  if(both(f)&&f.height<-.49&&f.wide<36){
+   first??=f
+   if(f.t-first.t>.052)return lowering?first.t:peak.t
+  }else if(first||both(f)||f.height>peak.height+.2)break
+ }
+ return peak.t
+}
 // FIG individual DB 12.11, 12.13. The opening detects the movement,
 // but axial rotation and the initial apparatus element are separate tests.
 export function openingDecisions(frames,views=[],events=[]){
@@ -628,7 +653,7 @@ export function openingDecisions(frames,views=[],events=[]){
   const peaks=beats.slice(1).map(f=>openPeak(views,f,dir))
   if(peaks.filter(Boolean).length<2)continue
   const anchor=peaks.find(Boolean)
-  const bounds={start,end:Math.max(end,...peaks.map(p=>p?.t??0))}
+  const bounds={start,end:Math.max(end,rotationExit(frames,beats.at(-1)),...peaks.map(p=>p?.t??0))}
   const pose={...bounds,t:anchor.t,x:anchor.x,y:anchor.y,action:'포에테 피벗'}
   let count=0
   for(let i=1;i<beats.length&&count<10;i++){
@@ -902,23 +927,44 @@ export function stagDecisions(events,views=[],frames=[],balls=[]){
 
 // A high leg in front of the torso can be replaced by a duplicate of
 // the planted ankle. Schedule local reinspection, never fill in a joint.
-function verticalWindows(frames){
+export function verticalWindows(frames){
  const out=[]
  for(const f of frames){
   if(!f.anchor||f.tilt>22||f.conf<.36||!f.leg||!(f.wide>=140&&f.height>.68)||
    f.t<(out.at(-1)?.end??-1)+.4)continue
-  const g=frames.filter(p=>Math.abs(p.t-f.t)<.95&&p.anchor&&p.tilt<27&&p.conf>.31&&
-   Math.abs(p.size/f.size-1)<.33&&Math.hypot((p.anchor.x-f.anchor.x)*p.ratio,p.anchor.y-f.anchor.y)<.56*f.size)
   const low=p=>p.height<.28&&p.wide>24&&p.wide<125&&p.thighVisible
-  const a=g.findLast(p=>p.t<f.t&&low(p)),b=g.find(p=>p.t>f.t&&low(p))
-  if(!a||!b||b.t-a.t<.31||b.t-a.t>.93||Math.abs(f.leg.x-f.hips.x)*f.ratio<.24*f.size)continue
+  const centred=Math.abs(f.leg.x-f.hips.x)*f.ratio<.24*f.size
+  const g=frames.filter(p=>Math.abs(p.t-f.t)<.95&&p.anchor&&p.tilt<27&&p.conf>.31&&
+   Math.abs(p.size/f.size-1)<.33&&Math.hypot((p.anchor.x-f.anchor.x)*p.ratio,p.anchor.y-f.anchor.y)<(centred?.85:.56)*f.size)
+  // When the thigh covers the trunk, two independent views of both
+  // grounded feet can bound the movement. A single duplicated ankle
+  // cannot. Resolve the raised side from a visible entry or exit.
+  const down=p=>p.tilt<16&&p.conf>.43&&p.reliable&&p.height<-.53&&p.wide<45&&p.bend>115&&
+   p.contacts?.some(a=>a.id>=27&&p.contacts.some(b=>b.id>=27&&a.id%2!==b.id%2&&
+    Math.abs(a.y-b.y)<.23*p.size&&Math.abs(a.x-b.x)*p.ratio>.12*p.size))
+  const a=g.findLast(p=>p.t<f.t&&(centred?down(p):low(p))),b=g.find(p=>p.t>f.t&&(centred?down(p):low(p)))
+  if(!a||!b||b.t-a.t<.31||b.t-a.t>.93)continue
   const span=g.filter(p=>p.t>=a.t&&p.t<=b.t)
+  if(centred){
+   const side=span.filter(p=>p.leg&&p.thighVisible&&p.wide>=87&&p.wide<143&&p.height>.08&&p.conf>.44&&
+    Math.abs(f.t-p.t)<.32&&Math.abs(p.leg.x-p.hips.x)*p.ratio>.4*p.size)
+   if(f.wide>=157&&f.height>.8&&f.conf>.45&&side.length&&span.length>=6&&
+    span.every((p,i)=>!i||p.t-span[i-1].t<.16&&
+     Math.hypot((p.anchor.x-span[i-1].anchor.x)*f.ratio,p.anchor.y-span[i-1].anchor.y)<.36*f.size)&&
+    span.filter(p=>p.wide>=140).length<3&&
+    span.filter(p=>p.t>a.t&&p.t<b.t&&p.anchor&&p.wide<12&&p.extension<10).length>=2&&
+    side.every(p=>(p.leg.x-p.hips.x)*(side[0].leg.x-side[0].hips.x)>0))
+    out.push({start:a.t,end:b.t,dir:Math.sign(side[0].leg.x-side[0].hips.x),span,at:f.t,centred:true})
+   continue
+  }
   if(span.length<5||span.some((p,i)=>i&&p.t-span[i-1].t>.205)||span.filter(p=>p.wide>=140).length>=3||
     !span.some(p=>!p.thighVisible&&p.leg&&Math.abs(p.leg.x-p.anchor.x)*p.ratio<p.size*.17))continue
   out.push({start:a.t,end:b.t,dir:Math.sign(f.leg.x-f.hips.x),span,at:f.t})
  }
  return out.slice(0,6)
 }
+export const needsVertical=d=>!d.vertical||verticalWindows(d.frames).some(w=>
+ w.centred&&!d.vertical.some(p=>Math.abs(w.at-p.at)<.002))
 // Match the texture of the support leg within this frame. A straight
 // continuous strip that narrows towards the raised foot is required.
 // No reference colour, costume or skin tone is assumed.
@@ -1003,13 +1049,18 @@ export function verticalDecisions(frames,profiles=[],events=[]){
    if(b.t-a.t<.132||b.t-a.t>.21||run.some((p,j)=>j&&(p.t-run[j-1].t>.069||p.t-run[j-1].t<.033))||
     run.filter(p=>p.edges>=10).length<3||Math.max(...run.map(p=>p.angle))-Math.min(...run.map(p=>p.angle))>6)continue
    const near=span.filter(f=>f.t>=a.t-.115&&f.t<=b.t+.115)
-   const scale=middle(span.map(p=>p.size)),fixed=near[0]
+   // An end-on leg can blend into the trunk. Require the measured high
+   // knee inside the plateau and distinct, nearly full-length contours.
+   if(w.centred&&(at<a.t-.002||at>b.t+.002||run.filter(p=>p.edges>=15&&p.n>=49).length<3))continue
+   const scale=middle(span.map(p=>p.size))
+   const fixed=w.centred?near.find(f=>f.t===at):near[0]
+   if(!fixed)continue
    if(near.length<3||near.some(f=>f.tilt>17||f.anchor.visibility<.4||
     Math.hypot((f.anchor.x-fixed.anchor.x)*f.ratio,f.anchor.y-fixed.anchor.y)>.29*scale||
     Math.hypot((f.hips.x-fixed.hips.x)*f.ratio,f.hips.y-fixed.hips.y)>.28*scale))continue
    // Both limbs need to be separated at the boundaries. An apparent
    // second leg at the standing ankle does not delimit a hold.
-   if([span[0],span.at(-1)].some(f=>!f.leg||Math.abs(f.leg.x-f.anchor.x)*f.ratio<.39*scale))continue
+   if(!w.centred&&[span[0],span.at(-1)].some(f=>!f.leg||Math.abs(f.leg.x-f.anchor.x)*f.ratio<.39*scale))continue
    const p=run[1],duration=(Math.ceil((end-start)*100-1e-7)/100).toFixed(2)
    out.push({code:'brief',action:'직립 스플릿 밸런스',t:p.t,x:p.x,y:p.y,start,end,
     metric:'고정 시간 최대 '+duration+'초',
@@ -1412,6 +1463,52 @@ export function replayMeasurements(raw){
  const result=assessRecording(data)
  return {...result,duration,type,measurements:{...data,music:result.music,ending:result.ending,range:result.range},readings:readFrames(frames)}
 }
+// A return to the first profile is motion evidence. Credit additionally
+// requires an independent apparatus element during the established shape.
+export function resolveTurns(events,frames,balls=[]){
+ for(const e of events){
+  if(e.code!=='pencheSpin')continue
+  const turn=inclinedReturn(frames.filter(f=>f.t>=e.start&&f.t<=e.end))
+  if(!turn)continue
+  const {start,end,count}=turn
+  const inside=a=>a.t>=start&&a.t<=end
+  const failed=events.some(a=>inside(a)&&(a.code==='support'||a.code==='fall'||a.code.startsWith('drop')))
+  const technical=events.some(a=>rules[a.code]?.[0]==='수구'&&rules[a.code][2]>0&&
+   !Number.isFinite(a.dbAt)&&a.start>=start&&a.end<=end&&a.end>a.start)
+  const g=balls.filter(inside)
+  // Projected wrist proximity alone does not demonstrate an open palm.
+  // Require the ball to stay above one visible hand through the cycle.
+  const palm=g.length>=6&&g[0].t<=start+.09&&g.at(-1).t>=end-.09&&g.every((p,i)=>{
+   if(!p.held||p.both||p.forearm||p.quality<23||p.hand!==g[0].hand||
+     !p.support||p.gap<.15||i&&p.t-g[i-1].t>.17)return false
+   const f=frames.find(a=>Math.abs(a.t-p.t)<.018)
+   const w=f?.wrists?.find(q=>q.id===p.hand+11)
+   return w&&w.y-p.y>.47*p.r&&w.y-p.y<1.65*p.r&&Math.abs(w.x-p.x)*p.ratio<1.14*p.r
+  })
+  const eligible=(technical||palm)&&!failed
+  e.action='팡셰 피벗'
+  e.metric='지지발 고정 / '+count+'회전 / '+(eligible?'수구 기술 확인':'수구 기술 미확인')
+  e.why=eligible?'같은 지지발로 반대 방향을 거쳐 돌아왔고 회전 중 수구 기술을 확인했습니다.':
+   '다리를 든 상태로 반대 방향을 거쳐 돌아왔습니다. 수구 기술의 인정 조건이 부족해 난도에는 합산하지 않았습니다.'
+  if(eligible){e.code='pencheTurn';e.rotations=count}
+ }
+}
+// Individual DB 2.6.3. Neither release nor retrieval is part of a leap
+// entirely inside a small throw. Keep its independently measured E faults.
+export function checkBallLeaps(events,ball){
+ for(const e of events){
+  if(!e.flight||!['split','stag'].includes(e.code))continue
+  const bounce=ball.impacts.find(g=>g.impact&&g.t>=e.start&&g.t<=e.end)
+  if(bounce){
+   e.metric='볼 바운드 / '+(e.metric||'도약 중 바닥 접촉')
+   e.why='공중에서 볼이 바닥에 닿고 다시 튀어 회수됐습니다. '+e.why
+  }else if(ball.arcs.some(a=>a.small&&a.freeFrom<=e.start&&a.freeTo>=e.end)){
+   e.code='jumpReview'
+   e.metric='작은 던지기 비행 중 / 난도 제외'
+   e.why='볼을 놓은 뒤 이륙했고 착지 뒤에 받았습니다. 작은 던지기의 비행 중에만 이뤄진 도약입니다.'
+  }
+ }
+}
 // The same scoring pass runs on live observations and exported measurements.
 // Older recordings have beat counts only. Never reconstruct missing timestamps.
 export function assessRecording(data){
@@ -1435,11 +1532,13 @@ export function assessRecording(data){
  }else if(type==='곤봉'||type==='자동'&&traces.some(e=>e.code==='clubTrace'||e.code==='circleReview'))
   events.push(...clubBases(frames,tracks.filter(p=>!p.r),events,rules))
  const ball=ballActions(balls,frames,events,rules)
+ checkBallLeaps(events,ball)
  events.push(...openingDecisions(frames,data.openings,[...events,...ball.events]))
  const fallsHere=falls.filter(e=>!controlledElsewhere(balls,e)&&!airborneAt(balls,e.t)&&!ball.impacts.some(b=>e.t>=b.start-.1&&e.t<=b.end+.1)&&
   !ball.losses.some(b=>Math.abs(e.t-b.t)<.48)&&
   !ball.events.some(b=>b.code.startsWith('drop')&&e.t>=b.start-.12&&e.t<=b.end+.12))
  events.push(...traces,...ball.events,...ball.losses,...fallsHere.map(e=>({...e})))
+ resolveTurns(events,frames,balls)
  const ending=confirmEnding(endingCue(frames,duration),frames,{duration,balls,stop,breaks:data.breaks})
  let music=data.music,beats
  if(onsets){
@@ -1477,6 +1576,8 @@ export function assessRecording(data){
   if(range&&window.found&&window.from>range.from)range.from=window.from
   const inside=p=>p.t>=window.from&&p.t<=window.to
   const clip=frames.filter(inside),primary=motionBeats(clip,judged.filter(inside))
+  for(const {impact:p} of ball.impacts)if(p&&inside(p)&&primary.every(m=>Math.abs(m.t-p.t)>.32))
+   primary.push({t:p.t,x:p.x,y:p.y,conf:.72,label:'볼 바운드'})
   for(const a of ball.accents){
    for(const [p,label] of [[a.release,'볼 던지기'],[a.catch,'볼 받기']]){
     if(!inside(p)||primary.some(m=>Math.abs(m.t-p.t)<.31))continue
@@ -1599,7 +1700,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   const {frames,duration,fps,type}=measurements
   if(Math.abs(duration-v.duration)>.65)return
   const {w,h}=sampleSize(v.videoWidth,v.videoHeight,'auto')
-  const vertical=measurements.vertical??await scanVertical(v,frames,signal)
+  const vertical=needsVertical(measurements)?await scanVertical(v,frames,signal):measurements.vertical
   const stags=measurements.stags??await scanStags(v,frames,fps,signal,measurements.balls)
   const profiles=measurements.profiles??await scanLeaps(v,frames,signal)
   const openings=measurements.openings??await scanOpenings(v,frames,signal)

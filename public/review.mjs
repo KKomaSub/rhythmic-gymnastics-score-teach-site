@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218f'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218g'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -180,6 +180,11 @@ export function feedback(e){
   if(label==='음악 강세')tip='이동 중 강박에 맞춰 팔이나 수구가 방향을 바꾸는 시점을 확인하세요.'
  }
  if(code==='balance'&&e.flatFoot)tip='지지발 뒤꿈치가 바닥에 닿았습니다. 발끝 지지와 발바닥 지지는 난도 값이 다릅니다.'
+ if(code==='passeLow'||code==='passeLower'){
+  part='골반과 다리'
+  action='파세 밸런스'
+  tip='골반을 수평으로 두고 든 무릎이 골반 높이에 왔을 때 자세를 고정하세요.'
+ }
  if(code==='dropEnd')tip='마지막 자세에서 수구가 멈출 때까지 손이나 몸으로 제어하세요.'
  if(code==='sideReview'&&!e.skill)action='사이드 밸런스 후보'
  if(e.skill&&rule[2]===0){
