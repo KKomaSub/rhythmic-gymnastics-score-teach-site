@@ -1,4 +1,4 @@
-import {floorCoverage} from './floor.mjs?v=261218g'
+import {floorCoverage} from './floor.mjs?v=261218h'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -198,7 +198,7 @@ export function gestures(frames,tracks,initial){
   for(const key of ['bx','by']){
    const sx=p[key]-a[key],sy=p[key]-b[key]
    if(!(sx*sy>.42)||path.some(q=>(q[key]-p[key])*sx>0))continue
-   add({...p,conf:.7},p,p.quality!=null?'볼 방향 전환':p.r?'후프 방향 전환':'곤봉 방향 전환',Math.min(Math.abs(sx),Math.abs(sy))/.58)
+   add({...p,conf:.7},p,p.silk?'리본 방향 전환':p.quality!=null?'볼 방향 전환':p.r?'후프 방향 전환':'곤봉 방향 전환',Math.min(Math.abs(sx),Math.abs(sy))/.58)
   }
  }
  const hits=initial.map(p=>({...p}))

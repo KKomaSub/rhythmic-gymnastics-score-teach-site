@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218g'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218g'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218g'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218g'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218h'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218h'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218h'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218h'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -29,7 +29,7 @@ function sample(){
  ]}
 }
 function rule(e){
- const r=rotationRule(e,state.table?.[e.code]||rules[e.code]||observations[e.code])
+ const r=rotationRule(e,state.table?.[e.code]||rules[e.code]||observations[e.code],state.points?.cycle)
  if(e.code==='lineOut'&&e.lineSubject&&e.action)return [r[0],e.action,...r.slice(2)]
  if(!r[2]&&e.skill)return [r[0],e.skill,0,r[3]]
  if(!e.flatFoot&&['sideHelp','sideHold','balance','horizontal'].includes(e.code))return [r[0],rules[e.code][1],...r.slice(2)]
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261218g',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261218h',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -234,9 +234,10 @@ function endPanel(card){
  const end=entries.find(e=>(losses.includes(e.code)||e.code.startsWith('catch'))&&Math.abs(e.t-at)<2.45)
  const lines=entries.filter(e=>e.code==='lineOut')
  const music=entries.find(e=>e.code==='endMusic')
- time.textContent=finish.pose?clock(at):'종료 시점 불명확'
- time.disabled=!media||!finish.pose
- time.onclick=()=>{pause();if(end)openScene(end);else jump(at)}
+ const floor=!finish.pose&&Number.isFinite(finish.floorAt)
+ time.textContent=finish.pose?clock(at):floor?'바닥 자세 '+clock(finish.floorAt):'종료 시점 불명확'
+ time.disabled=!media||!finish.pose&&!floor
+ time.onclick=()=>{pause();if(end)openScene(end);else jump(floor?finish.floorAt:at)}
  list.replaceChildren()
  const row=(label,detail,e)=>{
   const wrap=make('div'),value=make(e&&media?'button':'b',e?'fault':'',detail)
@@ -513,7 +514,7 @@ function share(s){
    player.scrollIntoView({block:'center'})
    const stream=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},preferCurrentTab:true,audio:false})
    if(state!==s||stream.getVideoTracks()[0].getSettings().displaySurface!=='browser'){stream.getTracks().forEach(t=>t.stop());return share(s)}
-   analyze(s,signal=>local({stream,apparatus:s.apparatus,signal,progress,player:yt,rect:()=>$('#media').getBoundingClientRect()}))
+   analyze(s,signal=>local({stream,cycle:s.cycle,apparatus:s.apparatus,signal,progress,player:yt,rect:()=>$('#media').getBoundingClientRect()}))
   }catch{share(s)}
  })
 }
@@ -527,6 +528,7 @@ function mode(){
 }
 function options(){
  $('#fileMode').closest('label').hidden=$('#apparatus').closest('label').hidden=mode()==='data'
+ $('#cycleField').hidden=!['pose','tab'].includes(mode())
  $('#quality').hidden=mode()!=='pose';$('#files').hidden=online;$('#links').hidden=!online
  $('#url').disabled=!online;$('#keyBox').hidden=mode()!=='gem';$('#tip').hidden=mode()!=='tab'
  $('#sendType').textContent=online?'공개 링크':'선택한 영상의 장면 이미지'
@@ -553,7 +555,7 @@ async function openMeasurements(file){
   const name=type==='자동'?'':type+' '
   const s={title:name+'연기 분석',kind:'data',pipeline:'measurements',uid:Date.now(),apparatus:type,
    duration,events,points:range,autoRange:range,music,ending,finish,readings,measurements,finished:true,
-   table:rules,edition:'FIG 2025–2028',source:pdf,mode:'저장한 측정값 재분석'}
+   table:rules,cycle:range?.cycle,edition:range?.cycle==='2022'?'FIG 2022–2024 난도':'FIG 2025–2028',source:pdf,mode:'저장한 측정값 재분석'}
   input.close();reset(s);select(current,false)
   const link=message=>status(message,'원본 영상 연결',()=>{
    const pick=$('#reopen');pick.value=''
@@ -569,7 +571,7 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='볼'&&!measurements.balls||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
+     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots)||type==='볼'&&!measurements.balls||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
       progress('수구와 경계선 분석 중')
       try{
@@ -607,6 +609,9 @@ $('#start').onsubmit=async event=>{
  if(method==='data')return openMeasurements(file)
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
  const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-8-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ if(['pose','tab'].includes(method)&&$('#cycle').value==='2022'){
+  s.cycle='2022';s.edition='FIG 2022–2024 난도';s.table=rules;s.source=pdf
+ }
  let sourceFile=file
  const precision=$('#precision').value
  input.close();reset(s)
@@ -620,7 +625,7 @@ $('#start').onsubmit=async event=>{
   if(id&&s.duration===1)s.duration=Math.max(90,...result.events.map(e=>e.t+2))
   return result
  }))
- else if(method==='pose')analyze(s,signal=>local({url:mediaUrl,file:sourceFile,apparatus,precision,signal,progress}))
+ else if(method==='pose')analyze(s,signal=>local({cycle:s.cycle,url:mediaUrl,file:sourceFile,apparatus,precision,signal,progress}))
  else if(method==='watch')status('원하는 시각에서 장면을 기록하세요.','장면 기록',manual)
 }
 function info(name){pause();body.replaceChildren();$('#info h2').textContent=name;if(!$('#info').open)$('#info').showModal()}
@@ -660,6 +665,10 @@ async function ruleInfo(){
  info('채점 규정')
  $('#info').scrollTop=0
  body.append(make('h2','',state.edition||'FIG 2025–2028'),make('p','','개인전 기준입니다. 가산점은 인정 가능한 난도 값입니다.'))
+ if(state.cycle==='2022'){
+  body.append(link('FIG 2022–2024 원문','https://www.gymnastics.sport/publicdir/rules/files/en_2022-2024%20RG%20Code%20of%20Points.pdf'),
+   make('p','','신체난도 9개, 회전 던지기 5개, 수구난도 20개까지 반영합니다. 공통 동작과 감점은 현행 분석 기준을 사용합니다.'))
+ }
  body.append(link('FIG 공식 목록','https://www.gymnastics.sport/site/rules/index.php'))
  const note=make('p','','규정 확인 중');body.append(note)
  const block=make('div');body.append(block)

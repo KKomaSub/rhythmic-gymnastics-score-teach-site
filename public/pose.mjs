@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261218g'
+import {features} from './core.mjs?v=261218h'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -15,7 +15,7 @@ async function blaze(){
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
 async function tensor(detail=true){
- const worker=new Worker('/inference.mjs?v=261218g')
+ const worker=new Worker('/inference.mjs?v=261218h')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -228,6 +228,20 @@ export async function tracker(w,h,precision){
        Math.hypot((f.hips.x-near.hips.x)*ratio,f.hips.y-near.hips.y)>size*(1.05+dt*5))continue
     return {f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.32?[v.p[i].x,v.p[i].y]:null)}
    }
+  },
+  async rotated(src,t,seed){
+   if(!model)return []
+   const box=square(seed.hips.x*w,seed.hips.y*h,seed.size*h*5.9)
+   const out=[]
+   for(const a of [Math.PI/2,-Math.PI/2,Math.PI]){
+    const v=await infer(src,box,t,a)
+    if(!v)continue
+    const f=v.f
+    if(f.conf<.29||Math.abs(f.size/seed.size-1)>.57||
+       Math.hypot((f.hips.x-seed.hips.x)*ratio,f.hips.y-seed.hips.y)>1.34*seed.size)continue
+    out.push({f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.32?[v.p[i].x,v.p[i].y]:null)})
+   }
+   return out
   },
   async inclined(src,t,seed){
    if(!model)return

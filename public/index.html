@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261218g">
-<script type="module" src="/app.mjs?v=261218g"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261218h">
+<script type="module" src="/app.mjs?v=261218h"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -68,6 +68,12 @@
 <div class="dh"><h2 id="scoreTitle">채점 내역</h2><button data-icon="x" aria-label="닫기"></button></div>
 <div id="scorePreview"></div>
 <div id="scoreCounts"></div>
+<details id="compare">
+<summary>중계 점수표 비교</summary>
+<p>난도, 예술, 실시, 벌점이 한 줄이고 아래에 종목 점수가 있는 사진을 선택하세요.</p>
+<button type="button" id="pickPanel">점수표 사진 선택</button><input id="panelFile" type="file" accept="image/*" hidden>
+<div aria-live="polite" id="comparison"></div>
+</details>
 <div id="scoreEvidence"></div>
 <details id="scoreRange"><summary>연기 구간</summary>
 <form id="scoreForm">
@@ -90,6 +96,7 @@
 <label class="field">분석 방식<select id="method"><option value="gem">Gemini 영상 분석</option><option value="tab">탭 공유로 자세 분석 (PC)</option><option value="watch">직접 장면 기록</option></select></label>
 </div><div id="keyBox" hidden><input type="password" id="key" autocomplete="off" placeholder="개인 Gemini API 키" aria-label="Gemini API 키"><p><span id="sendType">공개 링크</span>를 Google에 전송합니다. 키는 저장하지 않으며 사용료가 발생할 수 있습니다. <a target="_blank" rel="noopener" href="https://aistudio.google.com/apikey">키 발급</a></p></div>
 <p id="tip" hidden>재생 화면에서 탭 공유를 시작하세요. 현재 탭만 선택해 주세요.</p>
+<label id="cycleField" class="field">난도 기준<select id="cycle"><option value="2025">FIG 2025–2028</option><option value="2022">FIG 2022–2024</option></select></label>
 <label class="field">수구<select id="apparatus"><option>자동</option><option>리본</option><option>후프</option><option>볼</option><option>곤봉</option><option>줄</option></select></label>
 <p id="error" class="minus"></p><button class="primary wide" id="submit">분석 시작</button>
 </form></dialog>

@@ -264,3 +264,14 @@ details[open]>summary.scoreRowTitle>span:after{transform:rotate(225deg);vertical
 #endResult .fault{color:#b82645;font-weight:650}
 #boundary{position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none}
 #boundary line{stroke:#ffe867;stroke-width:4;stroke-linecap:round;filter:drop-shadow(0 0 2px #402428)}
+#compare{border:1px solid #e6e7eb;border-radius:12px;margin:14px 0 12px;padding:10px 12px;font-size:14px}
+#compare summary{cursor:pointer;font-weight:650}
+#compare p,#comparison{font-size:13px;color:#545c70;line-height:1.5}
+#pickPanel{border:1px solid #d9dce2;padding:8px 10px;border-radius:9px;font-weight:650}
+#comparison:not(:empty){margin-top:10px}
+#comparison table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:right}
+#comparison th:first-child{text-align:left}
+#comparison td,#comparison th{padding:5px 0;white-space:nowrap}
+#comparison tbody tr{border-top:1px solid #eceef2}
+#comparison tbody tr:last-child{font-weight:750;color:#191c21}
+#comparison .different{color:#bc2142}
