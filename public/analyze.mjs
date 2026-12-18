@@ -1,9 +1,9 @@
-import {rules,validEvents,detect,skillNames,rotationSequences} from './core.mjs?v=261218b'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218b'
-import {equipment,endingCue,hoopDifficulty,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218b'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218b'
-import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218b'
-import {tracker} from './pose.mjs?v=261218b'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance} from './core.mjs?v=261218c'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218c'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218c'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218c'
+import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218c'
+import {tracker} from './pose.mjs?v=261218c'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -313,6 +313,83 @@ export async function scanAxis(v,frames,tracks,signal,progress=()=>{}){
  }
  return axis
 }
+// 64 x 48 patch centred on the planted ankle, 32 px per torso length.
+// Look for a broad, continuous contact edge under a narrower lower leg.
+// A mat line, shoe shadow or the ankle coordinate alone is insufficient.
+export function soleProfile(gray){
+ if(gray?.length!==64*48)return
+ const at=(x,y)=>gray[y*64+x]
+ const base=[]
+ for(let y=33;y<47;y++)for(let x=0;x<64;x++)if(x<9||x>54||y>42)base.push(at(x,y))
+ base.sort((a,b)=>a-b)
+ const floor=base[base.length>>1]
+ if(floor<85||base[Math.floor(.85*base.length)]-base[Math.floor(.15*base.length)]>24)return
+ const dark=(x,y)=>floor-at(x,y)>Math.max(35,floor*.19)
+ const edge=[]
+ for(let x=0;x<64;x++){
+  let y=40
+  while(y>=22&&(!dark(x,y)||!dark(x,y-1)||floor-at(x,y+3)>32))y--
+  if(y>=22)edge.push({x,y})
+ }
+ if(edge.length<12||edge.length>31)return
+ const l=edge[0].x,r=edge.at(-1).x,width=r-l+1
+ if(width>28||edge.length<width*.93||l<4||r>59||l>31||r<33)return
+ const line=edge.map(p=>p.y).sort((a,b)=>a-b),bottom=line[line.length>>1]
+ if(bottom<24||bottom>39||line.filter(y=>Math.abs(y-bottom)<=2).length<edge.length*.87)return
+ const rise=edge.slice(-4).reduce((s,p,i)=>s+p.y-edge[i].y,0)/4
+ if(Math.abs(rise)>Math.min(2.75,width*.14))return
+ const shin=[]
+ for(let x=0;x<64;x++)if(dark(x,bottom-8)&&dark(x,bottom-10))shin.push(x)
+ if(shin.length<3||shin.length>width*.7||shin.at(-1)-shin[0]>shin.length+2)return
+ const ankle=shin[shin.length>>1]
+ if(Math.abs(ankle-32)>8||ankle<l||ankle>r||Math.max(r-ankle,ankle-l)<width*.53)return
+ if(edge.filter(p=>dark(p.x,bottom-2)&&!dark(p.x,bottom+4)).length<width*.7)return
+ return {width,rise,dir:r-ankle>ankle-l?1:-1}
+}
+export async function scanSupport(v,frames,signal){
+ const balances=detect(frames).filter(e=>standingBalance(e.code)&&e.end-e.start>=.32)
+ const ctx=canvas(64,48).getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(64*48)
+ const soles=[]
+ let remaining=72
+ for(const e of balances){
+  const rows=frames.filter(f=>f.t>=e.start&&f.t<=e.end&&f.anchor?.visibility>=.54&&
+   f.conf>=.44&&f.size*v.videoHeight>=24&&f.tilt<137)
+  let last=-1
+  for(const f of rows){
+   if(f.t-last<Math.max(.062,(e.end-e.start)/8)||f.t>=v.duration||f.t-(soles.at(-1)?.t??-1)<.051)continue
+   const s=f.size*v.videoHeight,x=f.anchor.x*v.videoWidth,y=f.anchor.y*v.videoHeight
+   if(x<s||x+s>=v.videoWidth||y<s*.75||y+s*.75>=v.videoHeight)continue
+   if(--remaining<0)return soles
+   signal.throwIfAborted()
+   last=f.t
+   try{await seek(v,f.t,signal)}catch{signal.throwIfAborted();return soles}
+   ctx.drawImage(v,x-s,y-.75*s,2*s,1.5*s,0,0,64,48)
+   const pixels=ctx.getImageData(0,0,64,48).data
+   for(let i=0;i<gray.length;i++)gray[i]=(pixels[i*4]+2*pixels[i*4+1]+pixels[i*4+2])>>2
+   const sample=soleProfile(gray)
+   // Include unsuccessful views in the denominator. Store no pixels.
+   soles.push({t:f.t,...sample})
+  }
+ }
+ return soles
+}
+export function supportValue(e,frames,soles=[]){
+ if(!standingBalance(e.code)||!(e.end-e.start>=.32))return e
+ const rows=frames.filter(f=>f.t>=e.start&&f.t<=e.end&&f.anchor&&f.conf>=.4)
+ if(rows.length<4||rows.some(f=>f.heelLift>.14))return e
+ const mid=rows[rows.length>>1]
+ if(rows.some(f=>Math.hypot((f.anchor.x-mid.anchor.x)*mid.ratio,f.anchor.y-mid.anchor.y)>.34*mid.size))return e
+ const seen=soles.filter(a=>a.t>=e.start&&a.t<=e.end&&rows.some(f=>Math.abs(a.t-f.t)<.001))
+ const profile=seen.filter(a=>a.width>=12&&a.width<=28&&Math.abs(a.rise)<=Math.min(2.75,a.width*.14))
+ const direct=rows.filter(f=>Number.isFinite(f.heelLift))
+ const flat=direct.filter(f=>Math.abs(f.heelLift)<.065)
+ const repeated=g=>g.length>=3&&g.at(-1).t-g[0].t>=.22
+ const present=repeated(profile)&&profile.length>=seen.length*.65&&profile.every(p=>
+   p.dir===profile[0].dir&&Math.abs(p.width/profile[0].width-1)<.33)
+ if(!present&&!(repeated(flat)&&flat.length>=direct.length*.8&&flat.length>=rows.length*.6))return e
+ return {...e,flatFoot:true,metric:'발바닥 지지 / '+(present?profile:flat).length+'프레임',
+   why:'뒤꿈치와 앞꿈치가 함께 닿은 자세가 이어져 밸런스 난도에서 0.100점을 뺐습니다.'}
+}
 export async function local({url,file,signal,progress,stream,player,rect,apparatus='자동',precision='auto'}){
  const v=document.createElement('video');v.muted=true;v.playsInline=true
  try{
@@ -403,7 +480,11 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
     frames.sort((a,b)=>(a?.t??Infinity)-(b?.t??Infinity));skeleton.sort((a,b)=>a.t-b.t)
    }
   }
-  let axis
+  let axis,soles
+  if(!stream&&precision!=='fast'&&skeleton.length){
+   progress('밸런스 지지발 확인 중',.97)
+   soles=await scanSupport(v,frames.filter(Boolean),signal)
+  }
   if(!stream&&['후프','자동'].includes(apparatus)){
    axis=await scanAxis(v,frames.filter(Boolean),gear.tracks,signal,p=>progress('후프 회전 정밀 분석 중',p))
   }
@@ -414,7 +495,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    stop=beats.stop;breaks=beats.breaks;levels=beats.levels
    onsets=beats.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])
   }
-  const data={w,h,fps,duration,precision,type:apparatus,axis,onsets,stop,breaks,levels,frames:frames.filter(Boolean),
+  const data={w,h,fps,duration,precision,type:apparatus,axis,soles,onsets,stop,breaks,levels,frames:frames.filter(Boolean),
    apparatus:gear.tracks,falls:gear.falls,floor:camera.floor,rims:gear.rims}
   const {events,music,ending,range,finish}=assessRecording(data)
   const readings=readFrames(frames)
@@ -434,7 +515,7 @@ const readFrames=frames=>frames.filter(Boolean).map(f=>({t:f.t,tilt:f.tilt,wide:
 // Use the same detectors as video input. No model download or remote API.
 export function replayMeasurements(raw){
  const d=raw?.measurements??raw
- const {frames,fps,apparatus=[],onsets,falls=[],floor=[],rims=[],axis=[]}=d||{}
+ const {frames,fps,apparatus=[],onsets,falls=[],floor=[],rims=[],axis=[],soles=[]}=d||{}
  const invalid=()=>{throw Error('Relevé에서 저장한 전체 측정값 JSON을 선택하세요.')}
  const point=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)
  const sequence=(a,max)=>Array.isArray(a)&&a.length<=max&&a.every((v,i)=>Number.isFinite(v?.t)&&
@@ -445,6 +526,12 @@ export function replayMeasurements(raw){
       !Number.isFinite(f.tilt)||!Number.isFinite(f.ratio)||i&&f.t===frames[i-1].t)||
     !apparatus.every(point))invalid()
  const located=p=>point(p)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1
+ if(!sequence(soles,72)||soles.some((p,i)=>i&&p.t-soles[i-1].t<.05||
+    p.width!=null&&(!Number.isInteger(p.width)||p.width<12||p.width>28||!Number.isFinite(p.rise)||![-1,1].includes(p.dir)))||
+    frames.some(f=>f.heelLift!=null&&(!Number.isFinite(f.heelLift)||Math.abs(f.heelLift)>.75)||
+      f.obliquity!=null&&(!Number.isFinite(f.obliquity)||Math.abs(f.obliquity)>67)||
+      f.wrists!=null&&(!Array.isArray(f.wrists)||f.wrists.length>2||new Set(f.wrists.map(p=>p?.id)).size!==f.wrists.length||
+       f.wrists.some(p=>!located(p)||![15,16].includes(p.id)||!Number.isFinite(p.dx)||!Number.isFinite(p.dy)||Math.hypot(p.dx,p.dy)>1.881))))invalid()
  const tracked=p=>located(p)&&Number.isFinite(p.r)&&p.r>0&&p.r<.5&&Number.isFinite(p.ratio)&&p.ratio>0
  if(!sequence(axis,18000)||axis.some((p,i)=>p.t>frames.at(-1).t+.2||i&&p.t<=axis[i-1].t||
    !Number.isFinite(p.width)||p.width<0||p.width>4||!Number.isFinite(p.cx)||Math.abs(p.cx)>2||
@@ -462,12 +549,13 @@ export function replayMeasurements(raw){
  if(!Number.isFinite(duration)||duration<=0||duration<last-.02)invalid()
  const type=['후프','곤봉','리본','볼','줄'].includes(d.type)?d.type:'자동'
  const {w,h,stop,breaks,levels}=d
+ if(stop!=null&&(!Number.isFinite(stop)||stop<0||stop>duration))invalid()
  if(levels!=null&&(!Array.isArray(levels)||levels.length>6001||levels.length>duration*10+2||
    levels.some(n=>!Number.isFinite(n)||n< -80||n>30)))invalid()
  if(breaks!=null&&(!Array.isArray(breaks)||breaks.length>1000||!breaks.every(Number.isFinite)))invalid()
  const music=d.music&&['beats','hits','compared','aligned'].every(k=>Number.isFinite(d.music[k]))?
   {beats:d.music.beats,hits:d.music.hits,compared:d.music.compared,aligned:d.music.aligned}:undefined
- const data={frames,fps,w,h,duration,type,apparatus,...(d.axis?{axis}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
+ const data={frames,fps,w,h,duration,type,apparatus,...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
  const result=assessRecording(data)
  return {...result,duration,type,measurements:{...data,music:result.music,ending:result.ending,range:result.range},readings:readFrames(frames)}
 }
@@ -476,7 +564,7 @@ export function replayMeasurements(raw){
 export function assessRecording(data){
  const {frames,apparatus:tracks=[],type='자동',fps=10,onsets,stop,falls=[]}=data
  const duration=data.duration??((frames.at(-1)?.t??0)+1/fps)
- const events=detect(frames)
+ const events=detect(frames).map(e=>supportValue(e,frames,data.soles))
  for(const jump of reviewJumps(events,frames,fps)){
   const i=events.findIndex(e=>['air','spread','pivot','lift'].includes(e.code)&&Math.abs(e.t-jump.t)<.38)
   if(i>=0)events.splice(i,1)
@@ -486,7 +574,7 @@ export function assessRecording(data){
  const rings=tracks.filter(p=>p.r)
  const axis=['후프','자동'].includes(type)&&data.axis?.length?axisDifficulty(frames,rings,data.axis):[]
  if(type==='후프'||type==='자동'&&(axis.length||traces.some(e=>e.radius))){
-  events.push(...hoopDifficulty(rings,events),...axis,
+  events.push(...hoopDifficulty(rings,events),...axis,...hoopAdjustments(frames,rings),
    ...hoopBases(frames,rings,events,rules),...smallHoopThrows(rings,events,rules))
  }else if(type==='곤봉'||type==='자동'&&traces.some(e=>e.code==='clubTrace'||e.code==='circleReview'))
   events.push(...clubBases(frames,tracks.filter(p=>!p.r),events,rules))
@@ -542,6 +630,12 @@ export function assessRecording(data){
   judged.push(...faults)
  }
  const clean=validEvents(judged,duration,true)
+ // End-of-file, applause and a short music break cannot invalidate a DB.
+ // Only the sustained final silence detected by musicStop qualifies.
+ if(ending?.weight>=2.3&&Number.isFinite(stop)&&duration-stop>=.9&&Math.abs(ending.t-stop)<=2.4&&
+   beats?.filter(b=>b.t>=stop-3&&b.t<stop).length>=4){
+  for(const e of clean)if(rules[e.code]?.[2]>0&&(e.end??e.t)>stop+1/(2*fps))e.afterMusic=true
+ }
  const loss=clean.find(e=>last(e)&&['drop0','drop1','drop2','dropOut','dropEnd','dropSpare','catchHelp','catchBody'].includes(e.code))
  const held=tracks.filter(p=>p.t>=nearEnd-.45&&p.t<=nearEnd+.5&&p.gap<.24&&p.free===false&&p.count>=31)
  const pause=ending?.weight>=2.3&&data.breaks?.find(t=>Math.abs(t-nearEnd)<.56)
@@ -633,13 +727,14 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   const {frames,duration,fps,type}=measurements
   if(Math.abs(duration-v.duration)>.65)return
   const {w,h}=sampleSize(v.videoWidth,v.videoHeight,'auto')
+  const soles=measurements.soles??await scanSupport(v,frames,signal)
   const axis=measurements.axis??(['후프','자동'].includes(type)?
    await scanAxis(v,frames,measurements.apparatus,signal,progress):undefined)
   const audio=!measurements.levels&&await audioTrack(file,duration,signal)
   const sound={levels:audio?.levels??measurements.levels,breaks:audio?.breaks??measurements.breaks,
    stop:audio?.stop??measurements.stop,onsets:measurements.onsets?.length?measurements.onsets:
    audio?.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])}
-  if(measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis})
+  if(measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis,soles})
   const ending=endingCue(frames,duration),at=ending?.t??duration
   const camera=floorCamera(w,h),side=240,rims=[]
   const ctx=canvas(side,side).getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
@@ -665,6 +760,6 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
       p=>({x:(x0+p.x*span/side)/w,y:(y0+p.y*span/side)/h}))
    if(rim&&rim.x>0&&rim.x<1&&rim.y>0&&rim.y<1)rims.push(rim)
   }
-  return replayMeasurements({...measurements,...sound,axis,floor:camera.floor,rims})
+  return replayMeasurements({...measurements,...sound,axis,soles,floor:camera.floor,rims})
  }finally{v.removeAttribute('src');v.load()}
 }

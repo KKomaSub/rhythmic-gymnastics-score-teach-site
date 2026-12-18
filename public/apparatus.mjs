@@ -652,6 +652,60 @@ export function carpetLoss(rims,ending,duration){
  }
 }
 
+// A late change of direction after an inversion can be followed by a
+// corrective lunge under the hoop. Require a reach, a support change
+// in body coordinates, a reversal of travel AND a sustained controlled
+// catch. Neither ordinary running nor displacement on screen suffices.
+export function hoopAdjustments(frames,rings){
+ const out=[]
+ const held=p=>p.count>=32&&p.gap<.21&&!p.free&&p.hands>0&&p.r>0&&p.ground<-.3
+ const sole=(p,f)=>(p.x-f.hips.x)*f.ratio/f.size
+ for(let j=0;j<rings.length;j++){
+  const ring=rings[j]
+  if(!held(ring)||out.some(e=>ring.t-e.t<1.8))continue
+  const start=ring.t
+  if(rings.slice(Math.max(0,j-18),j).some(p=>p.t>start-.94&&held(p)))continue
+  const trail=rings.slice(j,j+6).filter(p=>p.t-start<.45&&held(p))
+  if(trail.length<3||trail.at(-1).t-start<.175||trail.some((p,i)=>i&&
+   (p.t-trail[i-1].t>.22||Math.abs(p.r/ring.r-1)>.22||
+    Math.hypot((p.x-trail[i-1].x)*ring.ratio,p.y-trail[i-1].y)>ring.r*.83)))continue
+  // Hand support is measured on the floor. A nearby split jump or
+  // a shoulder-label swap cannot create an apparent flight.
+  const hands=frames.filter(f=>f.t>=start-3.2&&f.t<start-1.05&&f.tilt>=140&&
+   f.conf>=.36&&f.contacts?.some(p=>p.id===15||p.id===16))
+  if(hands.length<2||!hands.some((p,i)=>i&&p.t-hands[i-1].t<=.23))continue
+  const g=frames.filter(f=>f.t>hands.at(-1).t&&f.t<start+.23&&f.tilt<38&&f.conf>=.39)
+  if(g.length<10||g.at(-1).t<start+.075||g.some((p,i)=>i&&
+    (p.t-g[i-1].t>.27||Math.abs(p.size/g[i-1].size-1)>.42||
+     Math.hypot((p.hips.x-g[i-1].hips.x)*p.ratio,p.hips.y-g[i-1].hips.y)>p.size*1.03)))continue
+  const high=g.filter(f=>f.t>=start-.62&&f.t<start+.04&&f.wrist?.visibility>.4&&f.reach>.44)
+  if(high.length<2||high.at(-1).t-high[0].t<.09||!high.some(f=>f.reach>.85))continue
+  const peak=high.reduce((a,b)=>a.reach>b.reach?a:b)
+  if(g.filter(f=>f.t>peak.t&&f.wrist&&f.reach<.34).length<2||
+     !g.some(f=>f.t<high[0].t&&f.reach<-.4&&f.t>start-1.2))continue
+  const run=g.filter(f=>f.anchor?.visibility>.41&&f.t>=peak.t-.85&&f.t<=peak.t+.025)
+  if(run.length<5||run.some((p,i)=>i&&p.t-run[i-1].t>.215))continue
+  const turn=run[0],dir=Math.sign(peak.hips.x-turn.hips.x)
+  const offset=f=>(f.hips.x-turn.hips.x)*f.ratio*dir/turn.size
+  if(offset(peak)<1.25||!g.some(p=>p.t<turn.t-.24&&p.t>turn.t-.92&&offset(p)>.42)||
+    run.some((p,i)=>i&&offset(p)-offset(run[i-1])<-.22))continue
+  const lunge=run.find(f=>{
+   const feet=f.contacts?.filter(p=>p.id>=27).map(p=>sole(p,f)*dir)||[]
+   return Math.min(...feet)<-.26&&Math.max(...feet)>1.03&&Math.max(...feet)-Math.min(...feet)>1.48
+  })
+  if(!lunge||!run.some(f=>f.t>lunge.t&&sole(f.anchor,f)*dir>.29)||
+    !run.some(f=>f.t<=lunge.t&&sole(f.anchor,f)*dir<-.3))continue
+  // Limit to the short adjustment case. Never infer a larger penalty
+  // from camera distance, or credit a high throw without a visible apex.
+  const switches=run.filter((p,i)=>i&&sole(p.anchor,p)*dir>.27&&sole(run[i-1].anchor,run[i-1])*dir<-.15)
+  if(!switches.length||switches.length>2||offset(peak)>3.15)continue
+  out.push({t:peak.t,start:turn.t,end:trail[0].t,x:peak.wrist.x,y:peak.wrist.y,
+   code:'catch1',action:'후프 받기',metric:'이동 방향 전환 / 지지발 교체',
+   why:'회전 뒤 이동 방향을 바꾸고 발을 길게 내디딘 직후 머리 위로 손을 뻗어 후프를 받았습니다.'})
+ }
+ return out
+}
+
 // Count actual support changes, not distance travelled by a panning camera.
 function recoverySteps(frames,start,end){
  const rows=frames.filter(f=>f.t>=start-.08&&f.t<=end+.07&&f.conf>=.4)

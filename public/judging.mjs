@@ -96,6 +96,61 @@ export function axisDifficulty(frames,tracks,profiles=[]){
  return credits
 }
 
+// Accents of the lower body can fall between two wrist beats. Track
+// foot separation within a frame (not screen velocity during a pan).
+// Measure a turn through the vertical rather than a left/right label flip.
+export function travellingBeats(frames){
+ const peaks=[]
+ const distance=f=>{
+  if(!f.anchor||f.tilt>43||f.conf<.44||!f.thighVisible)return
+  const foot=k=>f.contacts?.find(p=>p.id===k||p.id===k+2||p.id===k+4)
+  const l=foot(27),r=foot(28)
+  if(l&&r)return Math.abs(l.x-r.x)*f.ratio/f.size
+ }
+ const width=new Map(frames.map(f=>[f,distance(f)])),contact=f=>f.contacts?.some(p=>p.id===15||p.id===16)
+ for(let i=1;i<frames.length-1;i++){
+  const f=frames[i]
+  if(f.conf<.45||!(f.size>0))continue
+  const rows=frames.slice(Math.max(0,i-20),i+21).filter(a=>Math.abs(f.t-a.t)<.46)
+  if(rows.length<5||rows.some((a,j)=>j&&(a.t-rows[j-1].t>.205||!stable(a,rows[j-1]))))continue
+  const sides=[rows.filter(a=>a.t<f.t-.085),rows.filter(a=>a.t>f.t+.085)]
+  const peak=(metric,min,point,label)=>{
+   const v=metric(f)
+   if(!point||rows.some(a=>metric(a)>v)||!sides.every(g=>g.some(a=>a.conf>=.42&&v-metric(a)>=min)))return
+   peaks.push({t:f.t,x:point.x,y:point.y,conf:f.conf,label})
+  }
+  if(width.get(f)>=1.23&&width.get(f)<=2.8){
+   const open=a=>width.get(a)
+   if(rows.some(a=>a!==f&&Math.abs(a.t-f.t)<.185&&open(a)>.72))
+    peak(open,.69,f.anchor,'스텝 벌리기')
+  }
+  if(f.tilt>155&&rows.filter(contact).length>=2&&
+    rows.some(a=>a!==f&&a.tilt>137&&a.conf>.36&&Math.abs(a.t-f.t)<.185))
+   peak(a=>a.tilt,54,f.hips,'손 짚고 회전')
+  // View the whole arc of a raised leg. A brief single-frame swap of
+  // knees or an extreme value without neighbouring elevation is ignored.
+  const lifted=a=>a.conf>=.4&&a.thighVisible&&a.anchor&&a.tilt<30&&a.leg?.visibility>=.4
+  if(lifted(f)&&f.height>-.25&&rows.some(a=>a!==f&&lifted(a)&&Math.abs(a.t-f.t)<.18&&
+      a.height>f.height-.35)&&!rows.some(a=>a.tilt>45))
+   peak(a=>lifted(a)?a.height:NaN,.52,f.leg,'다리 들기')
+  // Follow the same wrist through a reversal. In particular the lower
+  // arm can be doing the work while the other arm remains overhead.
+  if(f.tilt<40&&f.conf>=.49)for(const w of f.wrists||[]){
+   const arm=a=>a.tilt<46&&Math.abs(a.facing-f.facing)<.58&&a.wrists?.find(p=>p.id===w.id)
+   const trace=rows.filter(arm)
+   if(trace.length<5||trace.some((a,j)=>j&&a.t-trace[j-1].t>.21)||
+      sides.some(g=>g.filter(arm).length<2))continue
+   for(const axis of ['dx','dy']){
+    const sign=Math.sign(w[axis]),value=a=>arm(a)?.[axis]*sign
+    if(value(f)<.87||!trace.some(a=>a!==f&&Math.abs(a.t-f.t)<.17&&value(a)>.65))continue
+    if(sides.every(g=>g.some(a=>a.conf>.49&&value(a)<value(f)-.6)))
+     peak(value,.6,w,axis==='dx'?'팔 뻗기':sign<0?'팔 올리기':'팔 내리기')
+   }
+  }
+ }
+ return peaks
+}
+
 // Add motion landmarks in athlete coordinates. Compare a joint to its
 // own incoming and outgoing motion, never to the opposite limb.
 export function gestures(frames,tracks,initial){
@@ -151,6 +206,9 @@ export function gestures(frames,tracks,initial){
   if(existing){
    if(!existing.label&&Math.abs(existing.t-p.t)<.08)existing.label=p.label
   }else hits.push(p)
+ }
+ for(const p of travellingBeats(samples).sort((a,b)=>b.conf-a.conf)){
+  if(!hits.some(a=>Math.abs(a.t-p.t)<.31))hits.push(p)
  }
  return hits.sort((a,b)=>a.t-b.t)
 }
@@ -280,6 +338,46 @@ export function phrasingFaults(marks,events,levels){
    why:action+' 시점이 주변 강세와 어긋났습니다. 앞뒤 '+h.pulse.beats+'박을 대조했습니다.'})
  }
  return faults
+}
+
+// A 8.2.2 also works in the reverse direction. Require a distinct accent
+// in both bands and an uninterrupted view of arms, feet AND apparatus.
+// Missing detections are not evidence that an accent was ignored.
+export function missedAccents(frames,tracks,events,beats,notes,hits,marks,levels){
+ const out=[]
+ if(!levels?.length||!tracks.length||!frames.length||marks.length<4)return out
+ for(const b of beats){
+  const t=b.t
+  if(!(b.strength>0&&b.low?.strength>0&&Math.abs(t-b.low.t)<.081)||troubled(events,t)||
+     hits.some(p=>Math.abs(p.t-t)<.31)||out.some(p=>Math.abs(p.t-t)<1.2)||
+     events.some(p=>t>=(p.start??p.t)-.4&&t<=(p.end??p.t)+.4&&p.code!=='hoopTrace'&&p.code!=='clubTrace'))continue
+  const near=notes.filter(a=>Math.abs(a.t-t)<3)
+  const n=near.find(p=>Math.abs(p.t-t)<.05),m=median(near.map(a=>a.power))
+  if(near.length<8||!n||n.power<m*2||Math.min(b.strength,b.low.strength)<m*.62||
+     near.some(a=>a!==n&&Math.abs(a.t-t)<.52&&a.power>.76*n.power)||quietAt(levels,t))continue
+  const pulse=localMeter(near,t)
+  if(!pulse||pulse.beats<7||pulse.cover<.65||Math.abs(pulse.offset)>.065||
+     ![-1,1].every(d=>marks.some(p=>p.on&&p.conf>.5&&(p.t-t)*d>.35&&(p.t-t)*d<2.55)))continue
+  const g=frames.filter(f=>Math.abs(f.t-t)<.29),a=g[0]
+  if(g.length<5||a.t>t-.19||g.at(-1).t<t+.19||g.some((f,i)=>f.conf<.48||!f.anchor||
+     !f.thighVisible||f.wrists?.length!==2||f.tilt>24||f.wide>49||f.height>-.28||
+     i&&(!stable(f,g[i-1])||f.t-g[i-1].t>.17)))continue
+  // A neutral pause can be expressive. Only consider continuous, even
+  // travelling through the beat, without a stop, an impulse or reversal.
+  const speeds=g.slice(1).map((f,i)=>dist(f.hips,g[i].hips,f)/(f.t-g[i].t))
+  const v=median([...speeds])
+  if(v<.65||v>4||speeds.some(s=>Math.abs(s-v)>.42*v)||dist(a.hips,g.at(-1).hips,a)<.78*v*span(g)||
+    g.some(f=>Math.abs(f.tilt-a.tilt)>9||Math.abs(f.wide-a.wide)>16||Math.abs(f.facing-a.facing)>.26||
+      f.wrists.some(w=>!a.wrists.some(q=>q.id===w.id&&Math.hypot(q.dx-w.dx,q.dy-w.dy)<.32))))continue
+  const gear=tracks.filter(p=>Math.abs(p.t-t)<.3&&(p.r?p.count>=32&&p.gap<.26:p.score>=350))
+  if(gear.length<3||gear[0].t>t-.14||gear.at(-1).t<t+.14||
+    gear.some((p,i)=>!Number.isFinite(p.bx+p.by)||!!p.r!==!!gear[0].r||
+     Math.hypot(p.bx-gear[0].bx,p.by-gear[0].by)>.3||i&&p.t-gear[i-1].t>.22))continue
+  out.push({t,...g[g.length>>1].hips,code:'rhythm',action:'음악 강세',
+   metric:'주변 강세의 '+(n.power/m).toFixed(1)+'배',
+   why:'이동 중 음악의 강세가 두드러졌지만 양팔과 다리, 수구 움직임에 뚜렷한 변화가 없었습니다.'})
+ }
+ return out
 }
 
 // Waits in neutral stance between two active movements. Require the feet,
@@ -440,6 +538,8 @@ export function artistry(data,events,beats,hits,range,ending,table){
  const off=marks.length>=5?phrasingFaults(marks,events,levels):[]
  const links=transitions(frames,tracks,events,notes,levels,window)
  const faults=report.faults=[...off,...links.faults.filter(q=>!off.some(e=>Math.abs(q.t-e.t)<.6))]
+ const missed=missedAccents(frames,tracks,events,beats.filter(inside),notes,hits,marks,levels)
+ for(const e of missed)if(faults.every(q=>Math.abs(q.t-e.t)>=1.2))faults.push(e)
  const delay=events.find(e=>['drop0','drop1','drop2'].includes(e.code)&&e.end-e.t>=4&&
   e.t>=window.from&&e.end<=window.to)
  if(delay)faults.push({code:'continuity',t:delay.t,x:delay.x,y:delay.y,start:delay.t,end:delay.end,

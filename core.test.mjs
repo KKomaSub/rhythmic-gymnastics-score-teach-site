@@ -1392,3 +1392,153 @@ test('beat tips distinguish a late leg movement from an early arm cue',()=>{
  assert.equal(early.part,'어깨와 팔')
  assert.match(early.tip,/늦춰/)
 })
+
+import {soleProfile,supportValue} from './public/analyze.mjs'
+import {missedAccents,travellingBeats} from './public/judging.mjs'
+import {hoopAdjustments} from './public/apparatus.mjs'
+
+test('heel contact requires an ankle, a broad sole and a visible free floor beneath it',()=>{
+ const patch=(width=20,slope=0,ankle=true)=>{
+  const pixels=new Uint8Array(64*48).fill(199)
+  for(let y=4;y<37;y++)for(let x=0;x<64;x++){
+   const d=y-Math.round(slope*(x-27))
+   if((ankle&&x>=29&&x<=35&&y<30)||(x>=27&&x<27+width&&d>=26&&d<=30))pixels[y*64+x]=78
+  }
+  return soleProfile(pixels)
+ }
+ assert.deepEqual(patch(),{width:20,rise:0,dir:1})
+ assert.equal(patch(9),undefined)
+ assert.equal(patch(20,.35),undefined)
+ assert.equal(patch(20,0,false),undefined)
+ assert.equal(patch(32),undefined)
+ assert.equal(soleProfile(new Uint8Array(64*48).fill(45)),undefined)
+})
+test('a flat balancing foot changes DB only once, never E or the next balance',()=>{
+ const frames=highHold(),db=detect(frames).find(p=>p.code==='balance')
+ const sample=frames.map(({t})=>({t,width:18,rise:1,dir:-1}))
+ const flat=supportValue(db,frames,sample)
+ assert.equal(flat.flatFoot,true)
+ assert.equal(scorecard([flat]).result.body,200)
+ const full=validEvents([flat],2,true)
+ assert.equal(scorecard(full,e=>rotationRule(e)).result.body,200)
+ assert.equal(scorecard(full).deductions.e,0)
+ assert.equal(scorecard([db]).result.body,300)
+ assert.equal(validEvents([flat],2)[0].flatFoot,undefined)
+ assert.equal(supportValue(db,frames,sample.slice(0,2)),db)
+ assert.equal(supportValue(db,frames.map(f=>({...f,heelLift:.24})),sample),db)
+ assert.equal(supportValue(db,frames.map(f=>({...f,heelLift:.02}))).flatFoot,true)
+ assert.equal(supportValue({...db,code:'split'},frames,sample).flatFoot,undefined)
+ assert.equal(supportValue(db,frames.map((f,i)=>({...f,anchor:{x:.1*i,y:.67}})),sample),db)
+})
+test('bad sole profiles, duplicated wrists and invalid final sound times cannot enter a replay',()=>{
+ const frames=highHold()
+ for(const extra of [{soles:[{t:1,width:800,rise:1,dir:1}]},{soles:[{t:1},{t:1.01}]},
+  {stop:5},{frames:frames.map(f=>({...f,wrists:[{x:.3,y:.2,dx:0,dy:1,id:15},{x:.32,y:.22,dx:0,dy:1,id:15}]}))}])
+  assert.throws(()=>replayMeasurements({duration:2,fps:10,frames,...extra}))
+})
+test('recoveries exclude additional handling faults but keep separate balance, artistic and line calls',()=>{
+ const rows=[{code:'drop2',start:1,t:2,end:6.2},{code:'elbow',t:1.2},{code:'knee',t:3},
+  {code:'hoopPlane',t:3.1},{code:'step',t:3.2},{code:'lineOut',t:3.3},{code:'connection',t:3.4},
+  {code:'rhythm',t:3.5},{code:'continuity',t:2,start:2,end:6.2},
+  {code:'daHoop',t:4},{code:'split',t:4.2},{code:'foot',t:6.3}]
+ const c=scorecard(rows)
+ assert.deepEqual(c.entries.a.map(e=>e.code),['continuity'])
+ assert.deepEqual(c.entries.e.map(e=>e.code),['elbow','drop2','step','foot'])
+ assert.equal(c.result.d,0)
+ assert.equal(c.result.p,300)
+ const short=scorecard([{code:'drop1',t:2,end:4},{code:'rhythm',t:3},{code:'knee',t:3},{code:'knee',t:4.5}])
+ assert.equal(short.result.a,9900)
+ assert.equal(short.result.e,9200)
+})
+test('one rotating DB takes one balance fault and the higher trajectory error wins',()=>{
+ const spin={code:'turn',t:3,start:1,end:5}
+ const trouble=[{code:'slide',t:1.4},{code:'sway',t:2.3},{code:'step',t:4.1}]
+ const caught=[{code:'catch1',start:1,t:1.2,end:2,metric:'길게 관찰'},{code:'catch2',t:3.4}]
+ const c=scorecard([spin,...trouble,...caught,{code:'heel',t:4.2}])
+ assert.deepEqual(c.entries.e.map(e=>e.code),['catch2','step','heel'])
+ assert.equal(scorecard([spin,...trouble,{code:'slide',t:5.8}]).result.e,9600)
+ assert.equal(scorecard([{code:'fall',t:1.25},{code:'sway',t:1}]).result.e,9300)
+ assert.equal(scorecard([{code:'step',t:1.5},{code:'sway',t:1,manual:true}]).result.e,9900)
+})
+test('a difficulty starting outside the carpet or extending past definite music end is ineligible',()=>{
+ const line={code:'lineOut',t:4.1,start:4,end:4.4,lineSubject:'body',edge:[.3,.3,.8,.3]}
+ const db={code:'split',t:4.5,start:4.2,end:4.7}
+ assert.equal(scorecard([line,db]).result.body,0)
+ assert.equal(scorecard([line,{...db,start:3.85}]).result.body,300)
+ assert.equal(scorecard([{...line,lineSubject:'gear'},db]).result.body,300)
+ assert.equal(scorecard([{...db,afterMusic:true}]).result.body,0)
+ assert.equal(scorecard([{...db,code:'daHoop',afterMusic:true}]).result.app,0)
+ assert.equal(scorecard([{...db,afterMusic:true},{code:'knee',t:4.5}]).result.e,9900)
+})
+test('chronological DA and R limits include attempts invalidated by losses',()=>{
+ const list=(code,n)=>Array.from({length:n},(_,i)=>({code,t:i*3+1}))
+ const lost={code:'drop0',t:1}
+ assert.equal(scorecard([...list('daHoop',16),lost]).entries.app.length,14)
+ assert.equal(scorecard([...list('risk',5),lost]).entries.body.length,3)
+ assert.equal(scorecard([...list('daHoop',15),{code:'passReview',t:.2}]).entries.app.length,15)
+ const split={code:'split',t:1}
+ assert.equal(scorecard([split,{code:'split',t:2.7}]).result.body,600)
+ assert.equal(scorecard([split,{code:'turn',t:1.9},{code:'split',t:2.7}]).result.body,400)
+})
+test('sustained asymmetry needs a full frontal balance, never a single twist or missing hip',()=>{
+ const g=highHold().map(a=>({...a,facing:.62,obliquity:-19}))
+ const db={code:'balance',t:1.4,start:1,end:1.8}
+ const count=seq=>executionChecks(seq,[db]).filter(e=>e.code==='shoulderLevel').length
+ assert.equal(count(g),1)
+ assert.equal(count(g.map((a,i)=>({...a,obliquity:i===4?-24:0}))),0)
+ assert.equal(count(g.map((a,i)=>({...a,facing:i%2?.6:-.6}))),0)
+ assert.equal(count(highHold()),0)
+})
+test('a small but repeated bend requires the same fixed foot and a visibly displaced knee',()=>{
+ const g=highHold().map(a=>({...a,anchor:{...a.anchor,visibility:.81},
+  plant:{point:{x:.511,y:.583,visibility:.83},angle:162,side:'오른쪽'}}))
+ const db={code:'balance',t:1.4,start:1,end:1.8}
+ const count=seq=>executionChecks(seq,[db]).filter(e=>e.code==='supportKnee').length
+ assert.equal(count(g),1)
+ assert.equal(count(g.map(a=>({...a,plant:{...a.plant,point:{x:.495,y:.58,visibility:.8}}}))),0)
+ assert.equal(count(g.map(a=>({...a,anchor:{...a.anchor,visibility:.45}}))),0)
+ assert.equal(count(g.slice(0,5)),0)
+})
+test('the working wrist can reverse below the raised hand, cuts and label swaps do not mark time',()=>{
+ const rows=Array.from({length:9},(_,i)=>({t:i/10,conf:.7,tilt:1,ratio:1,size:.1,
+  facing:.5,hips:{x:.5,y:.5},shoulders:{x:.5,y:.4},
+  wrists:[{id:15,dx:0,dy:-1.5,x:.45,y:.2},{id:16,dx:1.4-.27*Math.abs(i-4),dy:.1,x:.65,y:.41}]}))
+ assert.deepEqual(travellingBeats(rows).map(p=>p.t),[.4])
+ assert.equal(travellingBeats(rows.map((a,i)=>i<4?a:{...a,t:a.t+2})).length,0)
+ assert.equal(travellingBeats(rows.map((a,i)=>i<4?a:{...a,wrists:a.wrists.slice(0,1)})).length,0)
+})
+test('ignored accents need evidence in two bands, a continuous movement and a visible apparatus',()=>{
+ const notes=regularMusic.map(p=>p.t===6?{...p,strength:4,low:{t:6,strength:3}}:p)
+ const seq=Array.from({length:7},(_,i)=>({t:5.7+i/10,hips:{x:.4+.016*i,y:.55},
+  shoulders:{x:.4+.016*i,y:.45},conf:.7,ratio:1,size:.1,facing:.6,
+  tilt:5,anchor:{x:.4,y:.74},height:-.6,thighVisible:true,wide:23,
+  wrists:[{id:15,dx:.4,dy:.65},{id:16,dx:-.3,dy:.67}]}))
+ const gear=seq.map(p=>({t:p.t,r:.08,bx:.4,by:-.34,count:35,gap:.02}))
+ const marks=[4,5,7,8].map(t=>({t,on:true,conf:.7}))
+ const run=(f=seq,tr=gear,m=notes,h=marks)=>missedAccents(f,tr,[],m,attacks(m),h,marks,Array(180).fill(-22))
+ assert.equal(run().length,1)
+ assert.deepEqual(run(seq,[]),[])
+ assert.deepEqual(run(seq,gear,regularMusic),[])
+ assert.deepEqual(run(seq,gear,notes,[...marks,{t:6.1}]),[])
+ assert.deepEqual(run(seq.map(f=>({...f,hips:{x:.5,y:.5}}))),[])
+ assert.deepEqual(run(seq.filter((f,i)=>i!==3)),[])
+})
+test('a hoop adjustment needs travel reversal, transfer of support, a reach and control',()=>{
+ const hand=t=>({t,conf:.68,tilt:163,contacts:[{id:15}]})
+ const lead=[hand(.1),hand(.2)]
+ const path=[.46,.45,.44,.43,.42,.4,.4,.41,.43,.45,.47,.49,.51,.53,.55,.56,.57,.57,.57]
+ const flight=path.map((x,i)=>({t:.6+i/10,hips:{x,y:.6},size:.08,ratio:1,conf:.7,tilt:12,
+  reach:i===13?1:i===12?.65:-.6,wrist:{x:x+.04,y:.44,visibility:.7},
+  anchor:{x:x+(i<10?-.035:.03),y:.72,visibility:.9},
+  contacts:i===9?[{id:27,x:x-.04},{id:28,x:x+.10}]:[]}))
+ const rings=[2.1,2.2,2.3].map(t=>({x:.56,y:.59,count:35,hands:1,gap:.05,free:false,ground:-.6,r:.08,ratio:1,t}))
+ const find=(rows=flight,tr=rings)=>hoopAdjustments([...lead,...rows],tr)
+ assert.equal(find()[0]?.code,'catch1')
+ assert.deepEqual(find(flight,rings.slice(0,2)),[])
+ assert.deepEqual(find(flight,rings.map(a=>({...a,free:true}))),[])
+ assert.deepEqual(find(flight.map(p=>({...p,contacts:[]}))),[])
+ assert.deepEqual(find(flight.map(p=>({...p,anchor:{...p.anchor,x:p.hips.x+.02}}))),[])
+ assert.deepEqual(find(flight.map((p,i)=>i<=5?{...p,hips:{...p.hips,x:.4}}:p)),[])
+ assert.deepEqual(find(flight.map(a=>({...a,reach:0}))),[])
+ assert.deepEqual(hoopAdjustments(flight,rings),[])
+})

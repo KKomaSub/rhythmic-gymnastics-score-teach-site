@@ -63,6 +63,7 @@ export const rules={
  sideHold:['밸런스','사이드 밸런스 무보조',6,'발꿈치를 들고 손으로 다리를 잡지 않은 채 옆 스플릿과 수평 상체를 유지하며 수구 기술을 수행하는 난도입니다.',89],
  sideHelp:['밸런스','사이드 밸런스 보조',4,'발꿈치를 들고 손으로 다리를 잡은 채 옆 스플릿과 수평 상체를 유지하며 수구 기술을 수행하는 난도입니다.',89],
  elbow:['신체','팔꿈치 굽힘',-1,'곧게 뻗는 동작에서 팔꿈치가 굽은 경우입니다.',121],
+ shoulderLevel:['신체','어깨와 골반 비대칭',-1,'직립 난도에서 양쪽 어깨와 골반이 평행하게 유지되지 않았습니다.',121],
  supportKnee:['신체','지지 무릎 굽힘',-1,'지지 다리를 펴는 균형 자세에서 무릎이 굽은 경우입니다.',121],
  horizontal:['밸런스','수평 밸런스',2,'발끝으로 서서 다리를 옆이나 뒤로 수평으로 펴고 수구 기술을 함께 수행하는 자세입니다.',88],
  splitLarge:['점프','스플릿 형태 부족',-5,'스플릿의 각도 편차가 20°를 넘으면 해당 난도는 인정되지 않습니다.',72],
@@ -111,7 +112,15 @@ export const rules={
 }
 // FIG 12.2.5 and 12.11. Count full turns inside one DB, not separate DBs.
 export const rotationBase={fouettePair:2,pencheTurn:1,turn:1}
+export const standingBalance=code=>rules[code]?.[0]==='밸런스'&&rules[code][2]>0
 export function rotationRule(e,r=rules[e.code]||observations[e.code]){
+ if(e.flatFoot===true&&standingBalance(e.code)){
+  if(r.flatAdjusted)return r
+  const name=e.code==='balance'?'사이드 밸런스':r[1]
+  const result=[r[0],name+' (발바닥 지지)',Math.max(0,r[2]-1),'발바닥 전체를 댄 밸런스는 난도에서 0.100점을 뺍니다.',84]
+  Object.defineProperty(result,'flatAdjusted',{value:true})
+  return result
+ }
  if(!Object.hasOwn(rotationBase,e.code))return r
  const min=rotationBase[e.code]
  const count=Number.isInteger(e.rotations)&&e.rotations>=min&&e.rotations<=10?e.rotations:min
@@ -225,7 +234,10 @@ function conflicts(a,b){
 }
 function priority(e){
  const span=bounded(e)?Math.min(3,e.end-e.start):0
- return (e.manual?100:0)+(points(e)?10:0)+(e.code==='dropEnd'?6:0)+span+(e.metric?1:0)+(e.why?.length? .1:0)
+ // For mutually exclusive trajectory and balance faults the greatest
+ // penalty wins, even if the weaker observation covers more frames.
+ const gravity=['sway','catch1','catchHelp'].includes(decision(e))?Math.max(0,-points(e)):0
+ return (e.manual?100:0)+(points(e)?10:0)+(e.code==='dropEnd'?6:0)+gravity*5+span+(e.metric?1:0)+(e.why?.length? .1:0)
 }
 export function reconcile(list){
  const byTime=(a,b)=>a.t-b.t
@@ -233,18 +245,23 @@ export function reconcile(list){
  // Two separated observations of the same segment in a single long
  // one-leg element still count once (individual E 2.1.1.3). Do not
  // merge across separate DBs, flight phases or acrobatic elements.
- const holds=list.filter(a=>bounded(a)&&bodyCredit(a)&&['밸런스','회전'].includes(category(a)))
+ const holds=list.filter(a=>bounded(a)&&bodyCredit(a))
  const owner=new Map()
  for(const e of list){
-  if(e.flight||!['knee','foot','armReview'].includes(decision(e))||points(e)>=0)continue
-  const parent=holds.filter(a=>a.start<=e.t&&a.end>=e.t)
+  if(points(e)>=0||!(category(e)==='수구'&&!losses.includes(e.code)||
+    ['knee','foot','armReview','shoulderLevel','sway','slide','heel'].includes(decision(e))))continue
+  const parent=holds.filter(a=>a.start<=e.t&&a.end>=e.t&&(!e.flight||a.flight))
   if(parent.length===1)owner.set(e,parent[0])
  }
  // Anchor a cluster on the strongest observation so a chain cannot swallow a later action.
  for(const e of [...new Set(list)].sort((a,b)=>priority(b)-priority(a)||byTime(a,b))){
   const hit=kept.find(a=>{
-   if(owner.has(e)&&owner.has(a)&&decision(a)===decision(e)){
+   if(owner.has(e)&&owner.has(a)){
     const x=owner.get(a),y=owner.get(e)
+    // E 2.1.7. One rotation can have a slide or a balance loss.
+    if(x===y&&category(x)==='회전'&&['sway','slide'].includes(decision(e))&&
+       ['sway','slide'].includes(decision(a)))return true
+    if(decision(a)!==decision(e))return conflicts(a,e)
     if(x===y)return true
     if(x.end<=y.start||y.end<=x.start)return false
    }
@@ -277,7 +294,9 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic})=>({code,t,x,y,
+  ...(local&&afterMusic===true&&rules[code]?.[2]>0?{afterMusic:true}:{}),
+  ...(local&&flatFoot===true&&standingBalance(code)?{flatFoot:true}:{}),
   ...(local&&['danceMissing','dynamicMissing'].includes(code)&&Number.isFinite(routineStart)&&Number.isFinite(routineEnd)&&
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
@@ -288,7 +307,7 @@ export function validEvents(list,length,local=false){
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daFloorRoll','floorRollReview','dropLoose',...losses,'catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events
@@ -319,6 +338,22 @@ export function features(p,ratio,t){
  const arms=[15,16].filter(i=>ok(i,.35)&&dist(q[i],shoulders)<size*2.1)
  const wrist=arms.sort((a,b)=>q[a].y-q[b].y)[0]
  const out={t,size,ratio,head:ok(0,.3)?p[0]:null,hips:{x:hips.x/ratio,y:hips.y},shoulders:{x:shoulders.x/ratio,y:shoulders.y},tilt,conf,facing,wrist:p[wrist],reach:wrist?(shoulders.y-q[wrist].y)/size:0}
+ // Retain each measured arm separately. The upper wrist can alternate on
+ // consecutive frames, so a maximum of the two heights is not an arm path.
+ for(const i of arms)if(ok(i,.46)&&ok(i-4,.48)&&ok(i-2,.4)){
+  const reach=dist(q[i],q[i-4])/size
+  if(reach<.42||reach>1.88)continue
+  out.wrists??=[]
+  out.wrists.push({id:i,x:p[i].x,y:p[i].y,dx:(q[i].x-q[i-4].x)/size,dy:(q[i].y-q[i-4].y)/size})
+ }
+ // Compare two lines in the same image to cancel camera roll. Do not
+ // estimate the slope of a foreshortened or swapped hip line.
+ if(tilt<24&&Math.abs(facing)>.45&&[11,12,23,24].every(i=>ok(i,.54))&&
+    (q[24].x-q[23].x)*Math.sign(facing)>size*.29){
+  const slope=i=>Math.atan((q[i+1].y-q[i].y)/(q[i+1].x-q[i].x))*180/Math.PI
+  if(Math.abs(slope(11))<39&&Math.abs(slope(23))<27)
+   out.obliquity=slope(11)-slope(23)
+ }
  // Store only plausible contacts. A high free foot cannot trigger a line call.
  const contacts=[]
  for(const i of [27,28]){
@@ -358,6 +393,9 @@ export function features(p,ratio,t){
   if(ok(ankle,.31)&&Math.abs(q[ankle].y-hips.y)<.61*size&&Math.abs(q[ankle].x-hips.x)>1.06*size)out.stretched=true
  }
  const anchor=[27,28].find(i=>ok(i,.32)&&q[i].y>hips.y+size*1.06&&Math.abs(q[i].x-hips.x)<.8*size)
+ if(anchor&&ok(anchor+2,.62)&&ok(anchor+4,.62)&&dist(q[anchor+2],q[anchor+4])>.28*size&&
+    dist(q[anchor+2],q[anchor+4])<.74*size&&dist(q[anchor],q[anchor+2])<.32*size)
+  out.heelLift=(q[anchor+4].y-q[anchor+2].y)/size
  if(anchor){
   out.anchor=p[anchor]
   // A missing free ankle says nothing about the visible support knee.
@@ -598,8 +636,13 @@ function uprightHolds(seq){
    delta(mid.anchor,a.anchor)<.4&&delta(mid.hips,a.hips)<.55
   const before=seq.findLast(a=>a.t<=first.t&&a.t<peaks[0].t&&below(a))
   const after=seq.find(a=>a.t>=last.t&&a.t>peaks.at(-1).t&&below(a))
-  if(before&&after&&after.t-before.t<.999&&after.t>=last.t&&before.t<=first.t)
-   add('brief','진입 전부터 다리를 내릴 때까지도 1초가 되지 않습니다.','고정 '+(after.t-before.t).toFixed(2)+'초 미만')
+  if(before&&after&&after.t-before.t<.999&&after.t>=last.t&&before.t<=first.t){
+   // Two ankles projected onto the same point can be one duplicated
+   // landmark. Check that an occlusion does not conceal a longer hold.
+   const continued=seq.some(a=>a.t>after.t&&a.t<after.t+.33&&a.t-first.t>=.99&&
+    a.height>.57&&a.reach>.72&&a.anchor&&delta(mid.anchor,a.anchor)<.35)
+   if(!continued)add('brief','고정 자세가 1초보다 짧게 관찰됐습니다.','고정 관찰 '+duration.toFixed(2)+'초')
+  }
  }
  for(const f of seq){
   if(!high(f))continue
@@ -630,6 +673,18 @@ export function executionChecks(seq,events){
   }
   const inclined=['pencheSpin','pencheTurn','inclineTurn'].includes(code)
   const pivot=inclined||['splitSpin','splitPivotFree','splitPivotHeld'].includes(code)
+  if(['balance','uprightFree','passe','horizontal'].includes(code)&&end-start>=.5){
+   const front=rows.filter(a=>Number.isFinite(a.obliquity)&&a.anchor&&a.tilt<16&&a.conf>=.55&&
+    a.thighVisible&&a.t>start+.035&&a.t<end-.035)
+   const delta=median(front.map(a=>a.obliquity))
+   const held=front.filter(a=>Math.abs(a.obliquity-delta)<6&&Math.abs(a.obliquity)>=13)
+   if(Math.abs(delta)>=16&&held.length>=4&&held.length>=.78*front.length&&separated(held,.32)&&
+      held.every((a,i)=>a.facing*held[0].facing>0&&(!i||sameView(a,held[i-1])))){
+    const f=held[held.length>>1]
+    put(f,'shoulderLevel',f.shoulders,'직립 자세에서 어깨선과 골반선의 기울기 차이가 이어졌습니다.',
+     '어깨와 골반 '+Math.round(Math.abs(delta))+'° / '+held.length+'프레임')
+   }
+  }
   // The raised ankle can be obscured throughout an otherwise well-seen hold.
   // Require a steady support, a raised thigh, a persistent flexion on the
   // same side and a clear time span. Exclude entry/exit and intentional pliés.
@@ -638,6 +693,28 @@ export function executionChecks(seq,events){
     (a.wide>=143&&a.height>=.45||code==='passe'&&a.shape==='passe'||code==='horizontal'&&a.shape==='horizontal')&&
     !a.floor&&a.tilt<141&&a.t>=start+.04&&a.t<=end-.04)
    const bent=leg.filter(a=>a.plant.angle>=138&&a.plant.angle<155)
+   // For a subtler bend demand a second, independent check: the knee
+   // stays to one side of the hip-to-ankle line while the foot is fixed.
+   // Only check a high upright split, not a plié or a rotating leg.
+   if(['balance','uprightFree'].includes(code)){
+    const fixed=rows.filter(a=>a.thighVisible&&a.conf>=.47&&a.plant?.point?.visibility>=.71&&
+     a.anchor?.visibility>=.7&&a.wide>=157&&a.height>.78&&a.tilt<13)
+    const knee=fixed.filter(a=>a.plant.angle>=148&&a.plant.angle<166)
+    const f=knee[knee.length>>1]
+    const offset=a=>{
+     const {point:p}=a.plant
+     const s=(p.y-a.hips.y)/(a.anchor.y-a.hips.y)
+     return (p.x-(a.hips.x+s*(a.anchor.x-a.hips.x)))*a.ratio/a.size
+    }
+    if(knee.length>=5&&knee.length>=.72*fixed.length&&separated(knee,.28)&&
+      knee.every((a,i)=>a.plant.side===f.plant.side&&Math.abs(a.plant.angle-f.plant.angle)<9&&
+       (!i||sameView(a,knee[i-1]))&&offset(a)*Math.sign(offset(f))>.09&&
+       Math.hypot((a.anchor.x-f.anchor.x)*f.ratio,a.anchor.y-f.anchor.y)<.16*f.size)){
+     const angle=Math.round(median(knee.map(a=>a.plant.angle)))
+     if(angle<=163)put(f,'supportKnee',f.plant.point,f.plant.side+' 지지발이 고정된 채 무릎이 굽어 있습니다.',
+      '지지 무릎 '+angle+'° / '+knee.length+'프레임',f.plant.side)
+    }
+   }
    if(bent.length>=4&&separated(bent,.28)&&bent.length>=.78*leg.length){
     const f=bent[Math.floor(bent.length/2)],side=f.plant.side
     const angle=Math.round(median(bent.map(a=>a.plant.angle)))

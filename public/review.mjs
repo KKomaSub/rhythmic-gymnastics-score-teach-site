@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218b'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218c'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -99,6 +99,7 @@ const coaching={
  knee:['무릎','스플릿 도약','도약 정점에서 허벅지부터 발목까지 한 선이 되는지 옆에서 확인하세요.'],
  supportKnee:['무릎','균형 잡기','다리를 들기 전에 지지발 위에 골반을 두고, 고정하는 동안 무릎 각도를 유지하세요.'],
  elbow:['팔꿈치','팔 뻗기','양팔을 펴는 안무라면 팔꿈치가 손목보다 먼저 접히지 않게 끝까지 뻗어 보세요.'],
+ shoulderLevel:['어깨와 팔','직립 균형','다리를 들어 올릴 때 어깨가 한쪽으로 올라가지 않게 골반선과 나란히 맞춰 보세요.'],
  armReview:['팔꿈치','팔 뻗기','같은 높이로 뻗는 안무인지 확인하고, 양쪽 팔꿈치가 펴지는 시점을 맞춰 보세요.'],
  foot:['발목과 발끝','발끝 처리','다리를 뻗을 때 발목부터 발끝까지 이어지는 선을 확인하세요.'],
  landing:['발목과 발끝','착지','착지할 때 발끝에서 발바닥으로 무게를 옮기며 무릎을 부드럽게 굽혀 보세요.'],
@@ -164,7 +165,9 @@ export function feedback(e){
    /다리|무릎/.test(label)?'골반과 다리':/상체/.test(label)?'몸통과 중심':'전신'
   const direction=e.metric?.endsWith('늦음')?'앞당겨':e.metric?.endsWith('빠름')?'늦춰':'맞춰'
   tip='음악의 강세를 들으며 '+label+' 시점을 조금 '+direction+' 보세요. 의도한 엇박이면 유지하세요.'
+  if(label==='음악 강세')tip='이동 중 강박에 맞춰 팔이나 수구가 방향을 바꾸는 시점을 확인하세요.'
  }
+ if(code==='balance'&&e.flatFoot)tip='지지발 뒤꿈치가 바닥에 닿았습니다. 발끝 지지와 발바닥 지지는 난도 값이 다릅니다.'
  if(code==='dropEnd')tip='마지막 자세에서 수구가 멈출 때까지 손이나 몸으로 제어하세요.'
  if(code==='sideReview'&&!e.skill)action='사이드 밸런스 후보'
  if(e.skill&&rule[2]===0){

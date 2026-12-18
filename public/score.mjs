@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218b'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218c'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -26,7 +26,16 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  const {events:ordered,duplicates}=reconcile(events.filter(e=>e.t>=from&&e.t<=to))
  for(const e of duplicates.keys())if(component(e,lookup(e)))skipped.set(e,'같은 장면 중복')
  const lost=ordered.filter(e=>losses.includes(e.code))
+ // Only a confirmed retrieval interval is evidence of an interruption.
+ // start may refer to the launch. Recovery begins at the actual loss.
+ const recoveries=lost.filter(e=>['drop0','drop1','drop2','dropSpare','dropOut'].includes(e.code)&&
+   Number.isFinite(e.end)&&e.end>e.t)
+ const overlaps=(a,b)=>Math.max(a.start??a.t,b.start??b.t)<=Math.min(a.end??a.t,b.end??b.t)
+ const halted=ordered.filter(e=>e.code==='support'||e.code==='fall'||/^catch[23]$/.test(e.code))
+ const outside=events.filter(e=>e.code==='lineOut'&&e.lineSubject==='body'&&e.edge?.length===4&&
+  Number.isFinite(e.start)&&e.start<=e.t&&e.end>=e.t)
  const body=[],risk=[],apparatus=[]
+ let lastBody,daCount=0,rCount=0
  for(const e of ordered){
   const r=rotationRule(e,lookup(e)),key=component(e,r)
   if(!key)continue
@@ -34,14 +43,41 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   // A miss overrides the trajectory/catch of that attempt only. Independent
   // balance errors and a separately verified line penalty still apply.
   const during=f=>f.t>=(e.start??e.t)&&f.t<=(e.end??e.t)
-  if(e.code.startsWith('catch')&&lost.some(f=>during(f)||e.t>=f.start&&e.t<=f.end||Math.abs(f.t-e.t)<.42)){
+  if(e.code.startsWith('catch')&&lost.some(f=>overlaps(f,e)||Math.abs(f.t-e.t)<.42)){
    skipped.set(e,'같은 수구 놓침에 포함');continue
   }
-  if((key==='body'||key==='app')&&ordered.some(f=>(losses.includes(f.code)||['support','fall'].includes(f.code))&&during(f))){
+  const recovery=recoveries.find(d=>e.t>=d.t&&e.t<d.end)
+  // DA and R are evaluated in chronological order, including attempts
+  // rejected for execution. Do not consume a slot for another reading
+  // of the same base or a DA that belongs to an R.
+  if(key==='app'&&ordered.some(r=>r.code==='risk'&&overlaps(e,r))){
+   skipped.set(e,'회전이 있는 던지기에 포함');continue
+  }
+  if(key==='app'&&apparatus.some(({e:d})=>overlaps(e,d)&&trackedBase(d)&&trackedBase(e))){
+   skipped.set(e,'같은 수구 동작');continue
+  }
+  if(key==='app'&&++daCount>15){skipped.set(e,'수구난도 한도');continue}
+  if(e.code==='risk'&&++rCount>4){skipped.set(e,'인정 개수 초과');continue}
+  if(key==='body'||key==='app'){
+   if(e.afterMusic){skipped.set(e,'음악 종료 후 난도');continue}
+   if(Number.isFinite(e.start)&&outside.some(d=>d.start<=e.start&&e.start<=d.end)){
+    skipped.set(e,'경기장 밖에서 시작한 난도');continue
+   }
+  }
+  if((key==='body'||key==='app')&&(recoveries.some(d=>d.t<=(e.end??e.t)&&d.end>(e.start??e.t))||
+     ordered.some(f=>(losses.includes(f.code)||['support','fall'].includes(f.code))&&during(f)))){
    skipped.set(e,'난도 중 수구 또는 균형 상실');continue
   }
-  if(e.code==='connection'&&lost.some(d=>Math.abs(d.t-e.t)<.42)){
-   skipped.set(e,'수구 놓침으로 인한 정지');continue
+  // FIG E 2.4.3 and A 7.2.3, 10.3. Preserve a distinct loss of
+  // balance, a new loss and line penalties. A brief loss still has rhythm.
+  if(recovery&&key==='e'&&!losses.includes(e.code)&&!['sway','step','support','fall'].includes(e.code)){
+   skipped.set(e,'수구 회수 중 실시 감점 제외');continue
+  }
+  if(e.code==='rhythm'&&recovery&&recovery.end-recovery.t>=4){
+   skipped.set(e,'4초 이상 연기 중단에 포함');continue
+  }
+  if(e.code==='connection'&&(recovery||lost.some(d=>Math.abs(d.t-e.t)<.42)||halted.some(d=>overlaps(d,e)))){
+   skipped.set(e,'기술 실수로 인한 정지');continue
   }
   if(['danceMissing','dynamicMissing'].includes(e.code)&&(from>e.routineStart||to<e.routineEnd)){
    skipped.set(e,'전체 연기에서만 적용');continue
@@ -49,11 +85,11 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   const val=Math.round(r[2]*100)
   const box=({frontHeld:'frontFree',backHeld:'backFree',ringFree:'backFree',uprightFree:'balance',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
-  if(key==='body'&&e.code!=='risk'&&prev&&(!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||e.code==='fouettePair'||e.code==='pencheTurn')){
+  if(key==='body'&&e.code!=='risk'&&prev&&(lastBody!==prev||!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||e.code==='fouettePair'||e.code==='pencheTurn')){
    skipped.set(e,'반복 난도');continue
   }
   prior.set(box,e)
-  if(key==='body'){(e.code==='risk'?risk:body).push({e,val});continue}
+  if(key==='body'){lastBody=e;(e.code==='risk'?risk:body).push({e,val});continue}
   if(key==='app'){apparatus.push({e,val});continue}
   const count=counts.get(e.code)||0
   if((e.code==='rhythm'||e.code==='connection')&&count>=20){skipped.set(e,'항목별 감점 한도');continue}
@@ -68,18 +104,14 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
- const trackedBase=e=>['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce'].includes(e.code)
- const overlaps=(a,b)=>Math.max(a.start??a.t,b.start??b.t)<=Math.min(a.end??a.t,b.end??b.t)
+ function trackedBase(e){return ['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce'].includes(e.code)}
  const used=new Set()
  for(const {e,val} of apparatus){
-  if(entries.body.some(d=>d.code==='risk'&&overlaps(e,d))){skipped.set(e,'회전이 있는 던지기에 포함');continue}
-  if(entries.app.some(d=>overlaps(e,d)&&trackedBase(d)&&trackedBase(e))){skipped.set(e,'같은 수구 동작');continue}
   if(Number.isFinite(e.dbAt)){
    const parent=entries.body.find(a=>a.t===e.dbAt&&e.start>=a.start&&e.end<=a.end&&a.code!=='risk')
    if(!parent||used.has(parent)){skipped.set(e,'연결된 신체난도 미인정 또는 중복');continue}
    used.add(parent)
   }
-  if(entries.app.length>=15){skipped.set(e,'수구난도 한도');continue}
   entries.app.push(e);base.app+=val;taken.set(e,val)
  }
  // Keep the actual deductions separate from the remaining panel scores.
