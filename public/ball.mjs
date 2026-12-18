@@ -56,6 +56,61 @@ function tone(a,b){
 }
 // Identify the colour from repeated, moving hand contacts across this
 // recording. No palette, file name, score, competition or venue is assumed.
+// Search for a single physical arc through measured disks on both sides
+// of a dropout. The apex may be above the video. Never insert samples at
+// predicted positions. Use the fit to associate points, not to award DA.
+export function linkedFlights(points){
+ const flights=[]
+ const strong=points.filter(p=>p.quality>=21).sort((a,b)=>a.t-b.t)
+ const low=p=>p.by>=-2.36&&p.by<1.1&&Math.abs(p.bx)<2.1&&p.quality>=23
+ for(let i=0;i<strong.length;i++){
+  const a=strong[i]
+  if(!low(a)||a.t<(flights.at(-1)?.end??-1)-.1)continue
+  // Anchor the arc at the last controlled sample before release.
+  if(a.held&&strong[i+1]?.held&&strong[i+1].t-a.t<.14&&
+     strong[i+1].hand===a.hand&&dist(a,strong[i+1])<1.2)continue
+  let best
+  const mid=[]
+  for(let j=i+1;j<strong.length&&strong[j].t-a.t<2.66;j++){
+   const b=strong[j],dt=b.t-a.t
+   if(!b.held&&b.by<-2.38&&b.quality>=21&&Math.abs(b.bx)<2.85)mid.push(b)
+   if(dt<1.17||mid.length<3||mid.length>68||!low(b)||Math.abs(b.r/a.r-1)>.49)continue
+   const near=mid.filter(q=>q.t>a.t+.051&&q.t<b.t-.051&&q.r/a.r>.53&&q.r/a.r<1.65&&
+     Math.abs(q.x-a.x-(q.t-a.t)/dt*(b.x-a.x))*a.ratio<.95*a.size)
+   if(near.length<3||near.length>38||!near.some(p=>p.by< -7.15))continue
+   const unit=median([a,b,...near].map(p=>p.size))
+   if(unit<.68*a.size||unit>1.35*a.size||Math.abs(b.x-a.x)*a.ratio>unit*5.8||
+      Math.abs(a.y-b.y)>unit*4.6)continue
+   const fit=near.map(q=>{
+    const u=(q.t-a.t)/dt,h=(a.y+u*(b.y-a.y)-q.y)/unit,k=4*u*(1-u)
+    return {q,h,k,rise:h/k}
+   })
+   const rise=median(fit.map(v=>v.rise))
+   if(rise<8.4||rise>27||rise/dt**2<2.2||rise/dt**2>6.3)continue
+   const tol=Math.max(.81,rise*.108)
+   const ok=fit.filter(f=>Math.abs(f.h-f.k*rise)<tol)
+   const g=[a]
+   for(const {q} of ok)if(q.t-g.at(-1).t>=.046)g.push(q)
+   g.push(b)
+   if(g.length<5||g[1].t-a.t>.466||b.t-g.at(-2).t>.417||
+    (a.y-g[1].y)/(g[1].t-a.t)<6*unit||(b.y-g.at(-2).y)/(b.t-g.at(-2).t)<6*unit||
+    g[1].t-a.t>dt*.38||b.t-g.at(-2).t>dt*.38)continue
+   const peak=g.reduce((x,y)=>x.y<y.y?x:y)
+   // Both the release and the return are observed. A flight too short
+   // to clear the height threshold on screen remains unclassified.
+   if((a.y-peak.y)/unit<7.3||g.some((q,k)=>k&&(
+     Math.abs(q.x-g[k-1].x)*a.ratio>unit*(.52+5.8*(q.t-g[k-1].t))||
+     (q.y-g[k-1].y)*(q.t<=peak.t?1:-1)>.15*unit)))continue
+   if(strong.slice(i+1,j).some(q=>q.held&&q.t>a.t+.23&&q.t<b.t-.18&&q.quality>=25))continue
+   const score=g.length*2-ok.reduce((n,p)=>n+Math.abs(p.h-p.k*rise),0)+b.quality*.12
+   if(!best||score>best.score)best={score,start:a.t,t:peak.t,end:b.t,release:a,catch:b,
+    samples:g,high:(a.y-peak.y)/unit>=8.4}
+  }
+  if(best)flights.push(best)
+ }
+ return flights
+}
+
 export function selectBall(groups,automatic=false){
  const votes=new Map()
  for(const group of groups){
@@ -83,12 +138,13 @@ export function selectBall(groups,automatic=false){
   if(score>weight){colour=c;weight=score}
  }
  if(!colour)return []
- const result=[]
+ const result=[],disks=[]
  let last,prior
  for(const group of groups){
   let chosen,best=-Infinity
   for(const p of group){
    if(!tone(colour,p)||p.quality<16||p.nearHead)continue
+   if(p.quality>=21&&(disks.at(-3)?.t!==p.t))disks.push(p)
    let rank=p.quality+Math.max(0,1-p.gap)*8-(p.nearBody?3:0)
    const dt=p.t-last?.t
    if(dt>0&&dt<.245){
@@ -110,7 +166,14 @@ export function selectBall(groups,automatic=false){
   }
  }
  // Isolated circles (balloons or printed logos) must not create events.
- const cleaned=result.filter((p,i)=>[result[i-1],result[i+1]].some(q=>q&&Math.abs(q.t-p.t)<.23&&dist(p,q)<2.15))
+ let cleaned=result.filter((p,i)=>[result[i-1],result[i+1]].some(q=>q&&Math.abs(q.t-p.t)<.23&&dist(p,q)<2.15))
+ // Recover fast disks filtered out by the nearest-neighbour pass.
+ // A static background disk cannot bridge a throw by colour alone.
+ for(const f of linkedFlights(disks)){
+  cleaned=cleaned.filter(q=>q.t<f.start-.046||q.t>f.end+.046)
+  for(const {u,v,light,nearHead,nearBody,...p} of f.samples)cleaned.push(p)
+ }
+ cleaned.sort((a,b)=>a.t-b.t)
  if(automatic){
   const held=cleaned.filter(p=>p.held)
   if(held.length<22||held.length<cleaned.length*.2||new Set(held.map(p=>Math.floor(p.t))).size<8)return []
@@ -156,7 +219,7 @@ export function ballCamera(type){
    ctx.drawImage(src,hips.x*src.width-4*scale,hips.y*src.height-12*scale,8*scale,15*scale,0,0,w,h)
    const pixels=ctx.getImageData(0,0,w,h).data
    const group=[]
-   for(const disk of discs(pixels,w,h,unit,type==='볼')){
+   for(const disk of discs(pixels,w,h,unit,true)){
     const bx=disk.x/unit-4,by=disk.y/unit-12
     const x=hips.x+bx*size/ratio,y=hips.y+by*size
     if(x<=0||x>=1||y<=0||y>=1)continue
@@ -205,7 +268,13 @@ export function ballCamera(type){
      const sat=Math.max(pixels[lower],pixels[lower+1],pixels[lower+2])-Math.min(pixels[lower],pixels[lower+1],pixels[lower+2])
      if(sat>23||pixels[lower+1]<pixels[bg+1]-26||pixels[lower+1]<104)support++
     }
-    group.push({t,x,y,bx,by,ratio,size,r,gap,ground,hand,held,free,both,behind,front,forearm,nearBody,under,support,
+    const clearArms=[2,3,4,5].every(i=>points[i]&&distance(points[i])>.64)&&[4,5].every(i=>{
+    const a=points[i],b=points[i-2],dx=b[0]-a[0],dy=b[1]-a[1]
+    const u=Math.max(0,Math.min(1,((bx-a[0])*dx+(by-a[1])*dy)/(dx*dx+dy*dy)))
+    return distance([a[0]+u*dx,a[1]+u*dy])>.46
+   })
+   group.push({t,x,y,bx,by,ratio,size,r,gap,ground,hand,held,free,both,behind,front,forearm,nearBody,under,support,
+    ...(clearArms?{clearArms:true}:{}),
      u:disk.u,v:disk.v,light:disk.light,quality:disk.quality})
    }
    groups.push(group)
@@ -230,6 +299,7 @@ export function validBalls(path,duration){
   p.r/p.size>.14&&p.r/p.size<.41&&Math.abs(p.bx)<4&&Math.abs(p.by)<12&&
   p.gap>=0&&p.quality>=16&&p.quality<=32&&[4,5,null].includes(p.hand)&&
   (p.ground===null||Number.isFinite(p.ground))&&Number.isInteger(p.support)&&p.support>=0&&p.support<=5&&
+  (p.clearArms==null||typeof p.clearArms==='boolean'&&(!p.clearArms||!p.held&&p.gap>.635))&&
   bool.every(k=>typeof p[k]==='boolean')&&(!p.held||!p.free&&p.hand!=null&&p.gap<.515)&&
   (!p.free||p.gap>.665)&&(!p.both||p.held)&&(!p.front||!p.behind))
 }
@@ -370,13 +440,256 @@ export function controlledElsewhere(path,e){
    g.every((q,i)=>Math.hypot((q.x-e.x)*q.ratio,q.y-e.y)>q.size&&(!i||continues(q,g[i-1])))
 }
 
+// A failed reception can start at the body and finish several bounces
+// later. Require an incoming ball, a deflection, TWO unassisted low
+// reversals away from the body and actual pursuit ending in a secure grip.
+// Do not infer steps from screen displacement (the camera follows the ball).
+export function deflectedLosses(path,frames){
+ const out=[]
+ for(let i=3;i<path.length-6;i++){
+  const hit=path[i],before=path[i-1],after=path[i+1]
+  if(hit.t<(out.at(-1)?.end??-1)+.2||hit.held||hit.support>1||hit.gap<.95||
+    hit.y<=before.y||hit.y<=after.y||Math.abs(hit.bx)<1.65)continue
+  const run=[hit]
+  for(let j=i-1;j>=0&&hit.t-path[j].t<.95;j--){
+   const p=path[j]
+   if(p.held||p.quality<21||run[0].t-p.t>.163||dist(p,run[0])>2.1)break
+   run.unshift(p)
+  }
+  const k=run.findLastIndex((p,j)=>j&&Math.abs(p.bx)<.69&&p.by<.1&&p.by>-1.94&&
+    run[j-1].y<p.y-.55*p.size&&run[j+1]?.y<p.y-.08*p.size)
+  if(k<1||run.length-k<4||hit.t-run[k].t<.26)continue
+  const contact=run[k],side=Math.sign(hit.bx),away=run.slice(k+1)
+  if(away.some((p,j)=>p.gap<.72||p.bx*side<.42||j&&(p.bx-away[j-1].bx)*side<-.46)||
+    !away.some(p=>p.free)||!away.some(p=>p.y<contact.y-.21*p.size))continue
+  const trail=[hit]
+  for(let j=i+1;j<path.length&&path[j].t-hit.t<1.55;j++){
+   const p=path[j]
+   if(p.quality<21||p.t-trail.at(-1).t>.159||dist(p,trail.at(-1))>1.26)break
+   trail.push(p)
+   if(p.held&&trail.at(-2).held)break
+  }
+  const caught=trail.at(-2)
+  if(!caught?.held||!trail.at(-1).held||caught.t-hit.t<.42)continue
+  const loose=trail.slice(0,-2),r=median(loose.map(p=>p.r)),unit=median(loose.map(p=>p.size))
+  if(loose.length<5||loose.some(p=>p.held||p.bx*side<1.18||p.r/r<.68||p.r/r>1.41)||
+    Math.abs(caught.r/r-1)>.37||caught.bx*side<.84)continue
+  const peak=loose.reduce((a,b)=>a.y<b.y?a:b),j=loose.indexOf(peak)
+  const second=loose.slice(j+1).find((p,n)=>p.t-hit.t>.29&&p.t-peak.t>.11&&
+    p.y>loose[j+n].y&&trail[j+n+2].y<p.y-.29*r)
+  if(!second||j<2||second.t-hit.t>.89||second.t>=caught.t-.068||
+    hit.y-peak.y<1.73*r||second.y-peak.y<1.04*r||second.y-caught.y<1.05*r||
+    loose.some(p=>p.t<second.t-.006&&(p.gap<.84||p.support>1))||
+    loose.some((p,n)=>n&&p.t<=second.t&&(p.y-loose[n-1].y)*(n<=j?1:-1)>.27*r))continue
+  // Floor evidence can come from neighbouring feet when the athlete
+  // is seated and the actual contact frame lacks a visible ankle.
+  const floor=loose.some(p=>Math.abs(p.t-second.t)<.153&&p.ground!=null&&Math.abs(p.ground)<.32)
+  if(!floor||!(nearFloor(hit)||hit.by>-.52&&hit.by<.53&&second.by>-.35))continue
+  const g=frames.filter(f=>f.t>=hit.t-.08&&f.t<=caught.t+.07&&f.conf>.32&&f.hips)
+  if(g.length<5||span(g)<.39||g.some((f,n)=>n&&f.t-g[n-1].t>.226))continue
+  const seated=g.filter(f=>Number.isFinite(f.feet)&&Math.abs(f.feet-f.hips.y)<1.16*unit)
+  const separation=p=>side*p.bx*p.size/unit
+  const closure=Math.max(...loose.map(separation))-separation(caught)
+  // Short recovery from sitting to knees. The simultaneous transfer of
+  // support and closing gap distinguish a chase from a stationary catch.
+  if(seated.length<3||g.some(f=>f.anchor)||closure<.74||closure>2.85||
+    g.at(-1).tilt-g[0].tilt<19||g[0].hips.y-g.at(-1).hips.y<.65*unit||
+    caught.t-hit.t>1.15||!loose.some(p=>p.gap>1.23&&p.gap<8&&p.t>hit.t))continue
+  out.push({...locate(hit,'drop1',[contact,caught],'바닥 반동 2회 / 이동 후 회수',
+   '몸에 맞고 멀어진 볼이 손에 닿지 않고 두 번 튀었습니다. 몸을 일으켜 짧게 이동한 뒤 다시 잡았습니다.'),action:'볼 받기와 회수'})
+ }
+ return out
+}
+
 function inDB(events,p,table){
  return events.find(e=>e.code!=='risk'&&table[e.code]?.[2]>0&&table[e.code][0]!=='수구'&&e.start<=p.t&&e.end>=p.t)
 }
+// Calibrate height from upright leg length near release. When the feet
+// are hidden fall back to the more conservative torso multiple.
+function clearsHeight(arc,frames){
+ const near=frames.filter(f=>f.t>=arc.start-.85&&f.t<=arc.start+.38&&f.anchor&&f.conf>.4&&
+  f.bend>158&&f.tilt<18&&f.size>.7*arc.release.size&&f.size<1.4*arc.release.size)
+ if(near.length<3)return arc.high
+ const height=median(near.map(f=>f.anchor.y-f.hips.y+1.79*f.size))
+ if(!Number.isFinite(height)||height<2.65*arc.release.size)return arc.high
+ const peak=Math.min(...arc.samples.map(q=>q.y))
+ return arc.release.y-peak>2*height
+}
+// A decreasing leg separation after a sideways correction, followed
+// by another adjustment on the other foot. Reject a run, turn, jump,
+// loss or a continuous dance step in the direction of travel.
+function footCorrection(arc,frames){
+ const g=[]
+ for(const f of frames){
+  if(f.t<arc.start+.15||f.t>arc.end-.015||f.tilt>17||f.conf<.39||f.wide>47||!f.anchor)continue
+  const feet=[0,1].map(i=>f.contacts?.find(p=>p.id>=27&&p.id%2===1-i))
+  if(!feet.every(Boolean)||Math.abs(feet[0].y-feet[1].y)>.25*f.size)continue
+  const x=feet.map(p=>(p.x-f.hips.x)*f.ratio/f.size)
+  g.push({f,t:f.t,x,width:Math.abs(x[0]-x[1])})
+ }
+ if(g.length<7||span(g)<.61||g.at(-1).t<arc.end-.23)return
+ const peak=g.reduce((a,b)=>a.width>b.width?a:b)
+ const before=g.filter(p=>p.t<peak.t-.17&&p.t>peak.t-.63&&p.width<.4).sort((a,b)=>a.width-b.width)[0]
+ const after=g.find(p=>p.t>peak.t+.11&&p.width<.4)
+ if(!before||!after||peak.width<.7||peak.t<arc.end-1.02||after.t-before.t>1.05)return
+ const rows=g.filter(p=>p.t>=before.t&&p.t<=after.t)
+ if(rows.length<5||rows.filter(p=>p.width>.53).length<2||
+    rows.some((p,i)=>i&&(p.t-rows[i-1].t>.175||p.f.facing*before.f.facing<-.04||
+      (p.x[0]-p.x[1])*(peak.x[0]-peak.x[1])<=0)))return
+ const diff=(a,b)=>a.x.map((x,i)=>Math.abs(x-b.x[i]))
+ const left=diff(peak,before),right=diff(peak,after)
+ const leading=left.indexOf(Math.max(...left))
+ if(left[leading]<.43||right[1-leading]<.20||peak.width-after.width<.42)return
+ return {code:'catch1',start:before.t,t:peak.t,end:arc.end,...peak.f.anchor,action:'볼 받기',
+  metric:'낙하지점으로 발 위치 조정',why:'볼이 내려올 때 한쪽 발을 옆으로 벌리고 반대쪽 발을 당겨 받는 위치를 맞췄습니다.'}
+}
+// Count a rotation only after the shoulders have shown front, profile,
+// back, the opposite profile and the original face. A sign flip or a
+// half turn followed by an unwind cannot satisfy this sequence.
+export function flightTurns(frames,arc){
+ const g=frames.filter(f=>f.t>=arc.start&&f.t<=arc.end&&f.conf>=.39&&f.tilt<38&&f.anchor)
+ const phases=[]
+ let consecutive=0,turns=0,last
+ for(const f of g){
+  const sector=Math.abs(f.facing)>.44?(f.facing>0?0:2):
+   f.profileSide&&Math.abs(f.facing)<.31?(f.profileSide>0?1:3):null
+  if(sector==null)continue
+  if(last&&(f.t-last.t>.221||!Number.isFinite(f.anchor.x+last.anchor.x)||
+    Math.hypot((f.hips.x-last.hips.x)*f.ratio,f.hips.y-last.hips.y)>f.size*.76||
+    Math.abs(f.size/last.size-1)>.32))phases.length=0
+  last=f
+  const a=phases.at(-1)
+  if(a?.sector===sector)continue
+  const delta=a?(sector-a.sector+4)%4:0
+  if(a&&(delta===2||f.t-a.t>.355||f.t-a.t<.05||
+     phases.length>=2&&(a.sector-phases.at(-2).sector+4)%4!==delta)){
+   phases.length=0
+   if(delta!==2&&f.t-a.t<=.355&&f.t-a.t>=.05)phases.push(a)
+  }
+  phases.push({sector,t:f.t,f})
+  if(phases.length<5)continue
+  const q=phases.slice(-5)
+  if(span(q)<.37||span(q)>1.16)continue
+  turns=1
+  if(phases.length<9)continue
+  const pair=phases.slice(-9),first=span(pair.slice(0,5)),second=span(q)
+  if(first<.37||first>1.16||Math.max(first,second)>Math.min(first,second)*1.56)continue
+  const mid=pair[4].f
+  const near=g.filter(p=>Math.abs(p.t-mid.t)<.21)
+  const offset=p=>(p.anchor.x-p.hips.x)*p.ratio/p.size
+  if(near.length<3||near.some((p,k)=>k&&Math.abs(offset(p)-offset(near[k-1]))>.51))continue
+  consecutive=2
+ }
+ return consecutive||turns
+}
+// A certified torso rebound uses two bases and one shared criterion.
+// Both hands and both elbows must be observed away from the point of
+// contact. A change of direction at a missing wrist is not enough.
+function reboundBase(arc,path,frames,i){
+ const p=arc.catch,q=path[i+1],s=path[i+2]
+ if(!arc.high||!p.clearArms||p.held||p.gap<.8||p.support<2||p.quality<24||
+    p.ground==null||p.ground>-.86||!q||!s||q.held||s.held||q.t-p.t>.165||s.t-q.t>.165||
+    q.y>p.y-.45*p.size||s.y>q.y-.22*p.size||s.gap<.84||
+    Math.abs(s.x-p.x)*p.ratio>.83*p.size||Math.abs(q.r/p.r-1)>.48||Math.abs(s.r/p.r-1)>.48)return
+ const f=frames.find(a=>Math.abs(a.t-p.t)<.036&&a.conf>.45&&a.tilt>48&&a.tilt<133&&a.shoulders)
+ if(!f||!f.hips)return
+ const dx=(f.shoulders.x-f.hips.x)*f.ratio/f.size,dy=(f.shoulders.y-f.hips.y)/f.size
+ const along=p.bx*dx+p.by*dy,above=(dy*p.bx-dx*p.by)*Math.sign(dx)
+ if(along<.12||along>.86||above<.14||above>.55)return
+ const recovery=path.slice(i+3,i+28).filter(a=>a.t-p.t<1.65)
+ const j=recovery.findIndex(a=>a.held)
+ if(j<1||!recovery[j+1]?.held||!continues(recovery[j+1],recovery[j])||
+    recovery.slice(0,j+1).some((a,k)=>nearFloor(a)||a.t-(k?recovery[k-1]:s).t>.24))return
+ return locate(p,'daCatchRebound',[p,q],'높은 던지기 / 몸통 반동 / 손 미사용',
+  '높게 던진 볼이 손과 팔에 닿지 않고 몸통에서 바로 튀어 올랐습니다. 이어진 두 기술을 한 번만 합산했습니다.')
+}
+
+export function linkedActions(path,frames,events,table){
+ const out=[],flights=linkedFlights(path)
+ for(const arc of flights){
+  arc.high=clearsHeight(arc,frames)
+  const {release:a,catch:b}=arc
+  const i=path.indexOf(b),next=path[i+1],prev=path[path.indexOf(a)-1]
+  const secure=b.held&&next?.held&&continues(next,b)
+  const body=b.support>=1&&Math.abs(b.bx)<.66&&b.by<0&&
+    path.slice(i+1,i+4).some(q=>q.t-b.t<.32&&q.quality>23&&q.support>=1&&Math.abs(q.bx)<.8&&
+      q.by<0&&Math.abs(q.r/b.r-1)<.44&&dist(b,q)<1.42)
+  const turns=arc.high?flightTurns(frames,arc):0
+  if(turns)arc.rotating=true
+  if(!turns){
+   const rebound=reboundBase(arc,path,frames,i)
+   if(rebound){out.push(rebound);continue}
+  }
+  if(!secure&&!body)continue
+  if(secure&&b.both&&b.front&&next.both&&next.front&&!b.behind&&!next.behind)
+   out.push(locate(b,'ballHands',[b,next],'양손 접촉 / 비행 후 회수',
+    '볼이 내려오자 양손이 동시에 닿아 함께 받았습니다.'))
+  const step=footCorrection(arc,frames)
+  if(step)out.push(step)
+  // Only a secured reception following a high throw can earn a new
+  // base. Each end has to show both criteria independently of the fit.
+  if(!arc.high||!secure||nearFloor(next)||nearFloor(b))continue
+  if(turns){
+   if(turns===2&&prev?.held&&a.held&&continues(a,prev)&&!events.some(e=>
+      e.t>=arc.start&&e.t<=arc.end&&(e.code==='fall'||e.code==='support'||e.code.startsWith('drop'))))
+    out.push(locate(b,'risk',[a,b],'높은 던지기 / 연속 2회전 / 받기',
+     '볼이 떠 있는 동안 같은 방향으로 두 바퀴를 돌고 볼을 받았습니다.'))
+   continue
+  }
+  for(const [p,q,v] of [[prev,a,a],[b,next,b]]){
+   if(!p?.held||!q.held||!continues(q,p)||p.hand!==q.hand)continue
+   const behind=p.behind&&q.behind,under=p.under&&q.under
+   const db=inDB(events,v,table),whole=db&&db.start<=p.t&&db.end>=q.t
+   const labels=[behind&&'시야 밖',under&&'다리 아래',whole&&'신체난도'].filter(Boolean)
+   if(labels.length<2||v===b&&(p.both||q.both)&&!behind)continue
+   const item=locate(v,v===a?'daThrow':'daCatch',[p,q],labels.join(' / '),
+    '높은 던지기의 상승과 하강을 확인했고 같은 동작에서 두 조건이 함께 보입니다.')
+   if(whole&&labels.length===2)item.dbAt=db.t
+   out.push(item)
+  }
+ }
+ return {flights,out}
+}
+
+// Viewed along the body axis, the moving leg can be fully hidden. Preserve
+// the visible support and lift as a non-scoring movement in that case.
+export function supportedLifts(path,frames){
+ const out=[]
+ const near=p=>p.quality>=22&&Math.abs(p.bx)<.63&&p.by<-.08&&p.by>-1.45&&!nearFloor(p)
+ for(let i=0;i<path.length-6;i++){
+  const a=path[i]
+  if(!near(a)||a.t<(out.at(-1)?.end??-1)+.35)continue
+  const group=[a]
+  for(let j=i+1;j<path.length;j++){
+   const q=path[j]
+   if(!near(q)||q.t-group.at(-1).t>.17||q.t-a.t>1.65||
+      Math.abs(q.r/a.r-1)>.49||Math.hypot((q.x-a.x)*q.ratio,q.y-a.y)>1.38*a.r)break
+   group.push(q)
+  }
+  if(span(group)<.55||group.filter(p=>p.support>=3&&p.ground<-.93).length<4)continue
+  const hands=group.findIndex((p,k)=>p.held&&group[k+1]?.held)
+  if(hands<2||group.slice(0,hands).filter(p=>p.support>=2&&p.gap>.7&&p.gap<5).length<2)continue
+  const lift=path.slice(i+group.length,i+group.length+7),b=group.at(-1)
+  const raised=lift.findIndex(p=>p.by< -1.41&&p.ground< -2.05&&b.y-p.y>2.5*b.r)
+  if(raised<1||lift[raised].t-b.t>.47||lift.slice(0,raised+1).some((p,j)=>{
+   const prev=j?lift[j-1]:b
+   return p.t-prev.t>.165||p.quality<22||Math.abs(p.r/b.r-1)>.47||
+    p.y-prev.y>.34*b.r||Math.abs(p.x-b.x)*b.ratio>1.48*b.r
+  }))continue
+  const base=frames.filter(f=>f.t>=a.t&&f.t<=b.t&&f.anchor&&f.conf>.33)
+  if(base.length<4||span(base)<.34||base.some(f=>Math.abs(f.anchor.x-base[0].anchor.x)*a.ratio>2.1*a.r))continue
+  const p=group[hands-1]
+  out.push({...locate(p,'ballLift',[a,lift[raised]],'상체 가까이 유지 후 들어 올리기',
+   '상체 가까이 있던 볼을 손으로 들어 올렸습니다. 다리 각도와 수구 기술이 모두 보여야 난도에 반영합니다.'),action:'볼 받치고 들어 올리기'})
+ }
+ return out
+}
+
 // Accept a measured departure and a measured return only. Fast camera
 // motion, switching hands and a cut to a different athlete do not count.
 export function ballActions(path,frames,events,table){
- const out=bodyRolls(path,frames),impacts=[],arcs=[],losses=[]
+ const out=[...bodyRolls(path,frames),...deflectedLosses(path,frames)],impacts=[],arcs=[],losses=[]
+ for(const e of supportedLifts(path,frames))if(!out.some(p=>p.end>=e.start&&e.end>=p.start))out.push(e)
  let grip=[]
  function finishGrip(){
   if(grip.length>=5&&span(grip)>=.46&&grip.filter(p=>p.quality>=20).length>=3&&
@@ -438,7 +751,7 @@ export function ballActions(path,frames,events,table){
   }
   if(curved<(g.length-2)*.58)continue
   const height=(p.y-top.y)/p.size
-  const high=height>8.4&&span(g)>.95
+  const high=span(g)>.95&&clearsHeight({release:p,start:p.t,samples:g,high:height>8.4},frames)
   arcs.push({t:top.t,start:p.t,end:last.t,high})
   const next=path[j]
   if(last.both&&last.front&&next.both&&next.front&&!last.behind&&!next.behind)
@@ -460,6 +773,16 @@ export function ballActions(path,frames,events,table){
  }
  finishGrip()
  const accents=flightAccents(path)
- for(const a of [...accents,...highDescents(path)])if(!arcs.some(b=>Math.abs(a.t-b.t)<.32))arcs.push(a)
+ const linked=linkedActions(path,frames,events,table)
+ for(const f of linked.flights)if(f.rotating){
+  for(let i=out.length-1;i>=0;i--)if(['daThrow','daCatch','daSmall'].includes(out[i].code)&&
+    out[i].t>=f.start-.16&&out[i].t<=f.end+.16)out.splice(i,1)
+ }
+ for(const e of linked.out)if(!out.some(x=>x.code===e.code&&Math.abs(x.t-e.t)<.23))out.push(e)
+ for(const f of linked.flights){
+  if(!arcs.some(g=>g.start<f.end&&g.end>f.start))arcs.push(f)
+  if(!accents.some(g=>g.start<f.end&&g.end>f.start))accents.push(f)
+ }
+ for(const a of [...accents,...highDescents(path)])if(!arcs.some(b=>Math.abs(a.t-b.t)<.32||a.start<b.end&&a.end>b.start))arcs.push(a)
  return {events:out,arcs,impacts,losses,accents}
 }

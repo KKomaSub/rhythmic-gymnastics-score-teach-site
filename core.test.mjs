@@ -1816,3 +1816,206 @@ test('unrelated and malformed contour samples never produce a rotation',()=>{
  for(const patch of [{at:null},{angle:120},{ends:0},{n:-1},{x:25}])
   assert.throws(()=>replayMeasurements({...data,openings:[{...views[0],...patch}]}))
 })
+
+import {linkedFlights,linkedActions,deflectedLosses,flightTurns} from './public/ball.mjs'
+import {stagDecisions,verticalDecisions} from './public/analyze.mjs'
+import {unmarkedChanges,kneeBeats} from './public/judging.mjs'
+
+function testFlight(missing=true){
+ const path=[]
+ for(let i=-1;i<=17;i++){
+  if(missing&&i>=5&&i<=11)continue
+  const u=Math.max(0,Math.min(1,i/16)),h=4*u*(1-u)*10.5,held=i<=0||i>=16
+  path.push(diskPoint(1+i*.1,{x:.4+.1*u,y:.74-.07*h,bx:.1,by:-.6-h,
+   r:.016,size:.07,held,gap:held?.3:2,free:!held,behind:i>=16,under:i>=16}))
+ }
+ return path
+}
+function twoTurns(){
+ return Array.from({length:9},(_,i)=>({t:1.1+i*.15,tilt:0,conf:.7,
+  facing:[.7,0,-.7,0][i%4],profileSide:[0,1,0,-1][i%4],
+  anchor:{x:.4,y:.75},hips:{x:.4,y:.55},ratio:1,size:.08}))
+}
+test('a gap at the apex preserves both visible ends without fabricating a catch or a height',()=>{
+ const path=testFlight()
+ assert.ok(validBalls(path,3))
+ const [flight]=linkedFlights(path)
+ assert.equal(flight.start,1)
+ assert.equal(flight.end,2.6)
+ assert.ok(flight.samples.every(p=>path.includes(p)))
+ assert.equal(flight.high,false)
+ const run=g=>linkedActions(g,[],[],rules).out.map(e=>e.code)
+ assert.deepEqual(run(path),[])
+ const high=testFlight(false)
+ assert.deepEqual(run(high),['daCatch'])
+ assert.deepEqual(run(high.slice(0,-1)),[])
+ assert.deepEqual(run(high.map(q=>({...q,under:false}))),[])
+ assert.deepEqual(linkedFlights(path.filter(p=>p.t<2)),[])
+ assert.deepEqual(linkedFlights(high.map(p=>p.t===1.8?{...p,held:true,gap:.2,free:false}:p)),[])
+})
+test('count distinct profiles in one direction in flight and prevent simultaneous DA and R',()=>{
+ const g=twoTurns(),arc={start:1,end:2.6}
+ assert.equal(flightTurns(g,arc),2)
+ assert.equal(flightTurns(g.map(f=>({...f,profileSide:-f.profileSide,facing:-f.facing})),arc),2)
+ assert.equal(flightTurns(g.map(f=>({...f,profileSide:Math.abs(f.profileSide)})),arc),0)
+ assert.equal(flightTurns(g.filter((_,i)=>i!==4),arc),0)
+ assert.equal(flightTurns(g.map((f,i)=>i===4?{...f,facing:-.7}:f),arc),0)
+ const high=testFlight(false),codes=(frames,events=[])=>ballActions(high,frames,events,rules).events.map(e=>e.code)
+ assert.deepEqual(codes(g),['risk'])
+ assert.deepEqual(codes(g,[{code:'fall',t:2}]),[])
+ assert.deepEqual(codes(g.slice(0,5)),[])
+ assert.deepEqual(codes([]),['daCatch'])
+})
+test('a continuous trunk rebound requires arm clearance and a controlled second reception',()=>{
+ const path=testFlight(false).slice(0,-1),b=path.at(-1)
+ Object.assign(b,{held:false,gap:1.2,ground:-1.5,support:4,clearArms:true,bx:.5,by:-.26,behind:false,under:false})
+ for(const [i,dy] of [.07,.12,.09,.04,.02].entries()){
+  path.push({...b,t:b.t+.1*(i+1),y:b.y-dy,by:b.by-dy/b.size,held:i>=3,gap:i>=3?.3:1.3,clearArms:false,support:0})
+ }
+ const g=[{t:b.t,conf:.8,hips:{x:.5,y:.5},shoulders:{x:.57,y:.5},tilt:90,size:.07,ratio:1}]
+ const run=p=>linkedActions(p,g,[],rules).out
+ assert.deepEqual(run(path).map(p=>p.code),['daCatchRebound'])
+ assert.equal(scorecard(run(path)).result.app,400)
+ assert.deepEqual(run(path.slice(0,-1)),[])
+ assert.deepEqual(run(path.map(p=>({...p,clearArms:false}))),[])
+ assert.equal(validBalls(path.map(p=>({...p,clearArms:true})),4),false)
+})
+test('a deflection, two bounces and travel to recover cost once, intentional contact does not',()=>{
+ const positions=[[-.1,-2,-2.8],[0,-1.2,-1.1],[-.8,-1.65,-1.4],[-1.35,-1.7,-1.35],
+  [-1.8,-1.35,-1],[-2.3,-.9,-.6],[-2.8,-.3,-.2],[-2.9,-.95,-.8],[-3.1,-1.3,-.9],
+  [-3.2,-1.7,-.7],[-2.7,-1.53,-.2],[-2.4,-1.18,.6],[-2,-1.4,.4],[-1.6,-1.92,0],[-1.35,-2.1,-.4]]
+ const path=positions.map(([bx,y,by],i)=>diskPoint(1+i*.1,{x:.6+.05*bx,y:.55+.05*y,
+  size:.05,r:.012,bx,by,held:i>=13,gap:i>=13?.3:1.6,free:i>=2&&i<=11,ground:i===11?0:null}))
+ const g=path.map(({t},i)=>{
+  const y=.55-.05*Math.max(0,(i-6)/6)
+  return {t,conf:.7,hips:{x:.6,y},feet:y+.03,tilt:5+Math.max(0,i-6)*6}
+ })
+ const loss=deflectedLosses(path,g)
+ assert.deepEqual(loss.map(p=>p.code),['drop1'])
+ const c=scorecard([...loss,{t:1.6,code:'daCatch'},{t:1.6,code:'catch1'}])
+ assert.equal(c.result.e,9300)
+ assert.equal(c.result.app,0)
+ assert.deepEqual(deflectedLosses(path.map((p,i)=>i===8?{...p,held:true,gap:.1,free:false}:p),g),[])
+ assert.deepEqual(deflectedLosses(path.map(p=>({...p,ground:null})),g),[])
+ assert.deepEqual(deflectedLosses(path,g.map(f=>({...f,tilt:9}))),[])
+ assert.deepEqual(deflectedLosses(path.slice(0,-1),g),[])
+})
+test('a stag needs a pair of matching outlines, an airborne shape and concurrent handling for DB',()=>{
+ const frames=Array.from({length:5},(_,i)=>({t:.9+i/10,anchor:i===0||i===4?{x:.5,y:.7}:null,conf:.7,tilt:7,size:.09}))
+ const profiles=[1.1,1.14].map((t,i)=>({at:1.1,t,opening:171-i*3,dir:1,returned:12,straight:36,x:.55,y:.5}))
+ const balls=[.95,1.04,1.14,1.24,1.34,1.44,1.54].map((t,i)=>diskPoint(t,{
+  held:i<2||i>=5,gap:i<2||i>=5?.2:2,free:i>=2&&i<5,y:[.63,.55,.42,.3,.36,.46,.5][i]}))
+ const run=(views=profiles,points=balls,body=frames)=>stagDecisions([{t:1.1,code:'jumpReview'}],views,body,points)
+ assert.deepEqual(run().map(e=>e.code),['stag','splitSmall'])
+ assert.deepEqual(run(profiles.map(p=>({...p,opening:180}))).map(e=>e.code),['stag'])
+ assert.equal(scorecard(run()).result.body,200)
+ assert.equal(scorecard(run(profiles,[])).result.body,0)
+ assert.equal(scorecard(run(profiles,balls.slice(0,5))).result.body,0)
+ assert.deepEqual(run(profiles.slice(1)).map(e=>e.code),['jumpReview'])
+ assert.deepEqual(run(profiles,balls,frames.slice(1)).map(e=>e.code),['jumpReview'])
+ const short=profiles.map(p=>({...p,opening:165}))
+ assert.deepEqual(run(short,[]).map(e=>e.code),['splitMedium'])
+ assert.equal(scorecard(run(short)).result.e,9700)
+ assert.equal(scorecard(run(short.map(p=>({...p,opening:148})))).result.body,0)
+ assert.equal(danceCapacity([],run(short,[]),[],{from:0,to:16},rules).possible,1)
+})
+test('an occluded ankle cannot by itself cause a short balance deduction',()=>{
+ const frames=Array.from({length:7},(_,i)=>({t:1+i/10,ratio:1,size:.08,tilt:4,conf:.7,
+  anchor:{x:.5,y:.75,visibility:.8},hips:{x:.5,y:.55},leg:{x:i===3?.501:.55},
+  height:i===0||i===6?.05:.85,wide:i===2?157:60,thighVisible:i!==3}))
+ const profiles=[1.24,1.29,1.34,1.39].map(t=>({t,at:1.2,angle:10,n:52,ends:12,edges:14,x:.52,y:.5}))
+ const run=(g=frames,v=profiles,e=[])=>verticalDecisions(g,v,e)
+ assert.deepEqual(run().map(p=>p.code),['brief'])
+ assert.equal(run()[0].metric,'고정 시간 최대 0.60초')
+ assert.deepEqual(run(frames,profiles.slice(1)),[])
+ assert.deepEqual(run(frames,profiles,[{code:'brief',t:1.3}]),[])
+ assert.deepEqual(run(frames.slice(0,-1)),[])
+ assert.deepEqual(run(frames.map((f,i)=>i===3?{...f,anchor:{x:.535,y:.75,visibility:.7}}:f)),[])
+ assert.deepEqual(run(frames,profiles.map(p=>({...p,edges:3}))),[])
+})
+test('musical contrast needs sustained audio change and clear, unchanged body and apparatus movement',()=>{
+ const frames=Array.from({length:71},(_,i)=>({t:i/10,ratio:1,size:.1,conf:.7,
+  hips:{x:.5,y:.5},shoulders:{x:.5,y:.4},tilt:i%2?8:5,wide:i%2?24:12,facing:.3}))
+ const notes=frames.filter((_,i)=>i%4===0)
+ const tracks=frames.map(f=>diskPoint(f.t,{held:true,gap:.2,bx:.1,by:-.3}))
+ const levels=frames.map((_,i)=>i<35?-20:-10)
+ const run=(audio=levels,g=frames,gear=tracks,hits=[])=>unmarkedChanges(g,gear,[],notes,hits,audio,{from:0,to:7})
+ assert.equal(run().length,1)
+ assert.equal(scorecard(run()).result.a,9900)
+ assert.deepEqual(run(levels.map(()=>-15)),[])
+ assert.deepEqual(run(levels,frames,[]),[])
+ assert.deepEqual(run(levels,frames,tracks,notes),[])
+ assert.deepEqual(run(levels,frames.map((f,i)=>i<35?f:{...f,wide:i%2?85:15})),[])
+ assert.deepEqual(run(levels,frames.filter(f=>f.t<3||f.t>4)),[])
+})
+test('knee accents require flexion and recovery with a consistent supporting leg',()=>{
+ const frames=[177,174,167,153,139,155,171,176,178].map((supportAngle,i)=>({
+  t:i/10,conf:.68,ratio:1,size:.09,tilt:9,anchor:{x:.5,y:.7},thighVisible:true,
+  hips:{x:.5,y:.5},facing:.7,supportAngle}))
+ assert.equal(kneeBeats(frames).length,1)
+ assert.deepEqual(kneeBeats(frames.map(f=>({...f,supportAngle:170}))),[])
+ assert.deepEqual(kneeBeats(frames.slice(0,6)),[])
+ assert.deepEqual(kneeBeats(frames.map(f=>({...f,anchor:null}))),[])
+})
+
+import {floorCoverage} from './public/floor.mjs'
+import {supportedLifts} from './public/ball.mjs'
+test('use the centre and all four projected zones only on complete, fixed views of the mat',()=>{
+ const lines=[[.2,.2,.8,.2],[.8,.2,.9,.8],[.9,.8,.1,.8],[.1,.8,.2,.2]].map(edge=>({edge,side:1,width:.004}))
+ const floor=Array.from({length:401},(_,i)=>({t:i/5,lines}))
+ const window={from:0,to:80}
+ const route=[[.25,.25],[.75,.25],[.82,.73],[.19,.7],[.5,.48]]
+ const frames=Array.from({length:801},(_,i)=>{
+  const [x,y]=route[Math.min(4,Math.floor(i/160))]
+  return {t:i/10,conf:.7,ratio:1.6,size:.06,contacts:[{id:27,x,y}]}
+ })
+ assert.equal(floorCoverage(frames,floor,window),undefined)
+ const miss=frames.map(f=>f.t>=31.99&&f.t<48?{...f,contacts:[{id:28,x:.51,y:.6}]}:f)
+ const e=floorCoverage(miss,floor,window)
+ assert.equal(e.code,'floorUse')
+ assert.match(e.why,/아래쪽 오른편/)
+ const events=validEvents([e],81,true)
+ assert.equal(scorecard(events).result.a,9700)
+ assert.equal(scorecard([...events,{code:"split",t:8}],undefined,{from:.1,to:80}).result.a,10000)
+ assert.equal(floorCoverage(miss,floor.slice(0,300),window),undefined)
+ assert.equal(floorCoverage(miss.filter(f=>f.t<31||f.t>35),floor,window),undefined)
+ assert.equal(floorCoverage(miss,floor.map(p=>({...p,lines:lines.slice(0,3)})),window),undefined)
+ const reversed=floor.map(r=>({...r,lines:r.lines.map(l=>({...l,side:-1,edge:l.edge.map((x,i)=>i%2?x:1-x)}))}))
+ assert.match(floorCoverage(miss.map(f=>({...f,contacts:f.contacts.map(p=>({...p,x:1-p.x}))})),reversed,window).why,/아래쪽 왼편/)
+})
+test('two different apparatus bases wholly inside one DB occupy a single credit',()=>{
+ const pose={t:5,code:'balance',start:3.9,end:6.9}
+ const first={code:'daThrow',t:4.1,start:4,end:4.2}
+ const second={code:'daCatch',t:5.9,start:5.8,end:6}
+ assert.equal(scorecard([pose,first,second]).result.app,200)
+ assert.equal(scorecard([pose,first,{...second,dbAt:5}]).result.app,200)
+ assert.equal(scorecard([{...pose,end:5.4},first,second]).result.app,500)
+ assert.equal(scorecard([first,second]).result.app,500)
+})
+test('a supported lift with hidden knees stays observable without inventing a difficulty',()=>{
+ const g=Array.from({length:11},(_,i)=>diskPoint(2+i/10,{r:.018,size:.07,ground:i>=9?-3:-1.7,
+  bx:.16,by:i>=9?-1.64:-.61,y:.5-Math.max(0,i-7)*.029,support:4,held:i>=4&&i<=7,gap:i>=4&&i<=7?.2:1.1}))
+ const frames=g.map(p=>({t:p.t,conf:.62,anchor:{x:.5,y:.66}}))
+ const events=supportedLifts(g,frames)
+ assert.deepEqual(events.map(p=>p.code),['ballLift'])
+ assert.equal(scorecard(events).has,false)
+ assert.deepEqual(supportedLifts(g.slice(0,8),frames),[])
+ assert.deepEqual(supportedLifts(g.map(p=>({...p,support:0})),frames),[])
+ assert.deepEqual(supportedLifts(g,[]),[])
+})
+test('fast release from the forearm must occur in the air, match the measured ascent and end in a catch',()=>{
+ const views=[2.1,2.14].map(t=>({t,at:2.1,returned:13,straight:35,dir:1,opening:164,x:.48,y:.6}))
+ views[0].launch=[1.967,2,2.033].map((t,i)=>({t,x:.52,y:.54-.036*i,r:.021}))
+ const frames=[1.967,2,2.033,2.1,2.16,2.24].map((t,i)=>({t,anchor:i===0||i===5?{x:.5,y:.65}:null,
+  tilt:12,conf:.7,size:.08,ratio:1,shoulders:{x:.47,y:i===0?.54:.504},
+  wrists:[{x:.56,y:i===0?.54:.504}]}))
+ const balls=[.426,.34,.29,.345,.49,.53].map((y,i)=>diskPoint(2.07+i/10,{y,held:i>=4,free:i<4,gap:i<4?1.5:.3}))
+ const run=(path=balls,g=frames,profiles=views)=>scorecard(stagDecisions([{t:2.1,code:'jumpReview'}],profiles,g,path))
+ assert.equal(run().result.body,200)
+ assert.equal(run().result.e,9700)
+ assert.equal(run(balls.slice(0,-1)).result.body,0)
+ assert.equal(run(balls.map(p=>({...p,x:.73}))).result.body,0)
+ assert.equal(run(balls.map((p,i)=>i===3?{...p,ground:0}:p)).result.body,0)
+ assert.equal(run(balls,frames.map(f=>({...f,wrists:[]}))).result.body,0)
+ assert.equal(run(balls,frames.map((f,i)=>i===1?{...f,anchor:{x:.5,y:.7}}:f)).result.body,0)
+})

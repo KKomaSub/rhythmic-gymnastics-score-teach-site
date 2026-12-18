@@ -1,3 +1,4 @@
+import {floorCoverage} from './floor.mjs?v=261218f'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -207,7 +208,7 @@ export function gestures(frames,tracks,initial){
    if(!existing.label&&Math.abs(existing.t-p.t)<.08)existing.label=p.label
   }else hits.push(p)
  }
- for(const p of travellingBeats(samples).sort((a,b)=>b.conf-a.conf)){
+ for(const p of [...travellingBeats(samples),...kneeBeats(samples)].sort((a,b)=>b.conf-a.conf)){
   if(!hits.some(a=>Math.abs(a.t-p.t)<.31))hits.push(p)
  }
  return hits.sort((a,b)=>a.t-b.t)
@@ -460,15 +461,24 @@ export function danceCapacity(frames,events,stops,window,table){
  for(const e of events)if(['pencheSpin','fouetteSpin','splitSpin'].includes(e.code)&&e.end-e.start>1.25&&
     frames.filter(f=>f.t>=e.start&&f.t<=e.end&&f.wide>140).length>=3)
   blocks.push({start:e.start,end:e.end,t:e.t})
+ for(const e of events){
+  if(e.code==='fouetteOpen'&&e.end-e.start>=1.25||
+    e.code==='brief'&&e.end-e.start>.27&&e.action==='직립 스플릿 밸런스'||
+    e.flight&&['splitSmall','splitMedium','splitLarge'].includes(e.code)&&e.action==='사슴 도약')
+   blocks.push({t:e.t,start:e.start,end:e.end})
+ }
  const windows=[]
  let start=window.from
  for(const b of [...blocks.sort((a,b)=>a.start-b.start),{start:window.to,end:window.to}]){
   if(b.start-start>=7.999){
-   for(let t=start;t+7.999<=b.start;t+=8){
+   for(let t=start;t+7.999<=b.start;){
     const seen=frames.filter(f=>f.t>=t&&f.t<t+8)
     const fixed=seen.length>45&&span(seen)>7.65&&seen.every((f,i)=>!i||f.t-seen[i-1].t<.28)&&
       seen.every(f=>dist(f.hips,seen[0].hips,f)<.58&&f.tilt<30&&f.wide<29)
-    if(!fixed)windows.push(t)
+    // A stationary opening does not prevent a later eight-second
+    // sequence from starting as soon as the athlete travels.
+    if(!fixed){windows.push(t);t+=8}
+    else t+=.1
    }
   }
   start=Math.max(start,b.end)
@@ -538,6 +548,80 @@ function introduction(frames,tracks,notes,window){
  return {code:'introLong',t:a.t,...a.hips,start:a.t,end:g.at(-1).t,metric:'시작 자세 '+span(g).toFixed(1)+'초',
   why:'음악이 시작된 뒤 첫 동작까지 같은 자세와 수구 위치가 4초 이상 이어졌습니다.'}
 }
+// A phrase boundary must be audible on each side, sustained for more
+// than a beat and supported by the motion of more than one segment.
+// Reject fades, missing frames, changing zoom and active gear accents.
+export function unmarkedChanges(frames,tracks,events,notes,hits,levels,window){
+ if(!levels?.length||levels.length<window.to*10-4||frames.length<22||!tracks.length)return []
+ const activity=[]
+ for(let i=1;i<frames.length;i++){
+  const a=frames[i-1],b=frames[i],dt=b.t-a.t
+  if(dt<.035||dt>.21||Math.min(a.conf,b.conf)<.37||!stable(a,b)||!a.shoulders||!b.shoulders)continue
+  const body=Math.abs(b.tilt-a.tilt)/50+Math.abs(b.facing-a.facing)*.64
+  const leg=Number.isFinite(b.wide+a.wide)?Math.abs(b.wide-a.wide)/64:undefined
+  const hand=b.wrist&&a.wrist&&b.wristSide===a.wristSide?
+   Math.hypot(b.reach-a.reach,(b.wrist.x-b.shoulders.x)*b.ratio/b.size-(a.wrist.x-a.shoulders.x)*a.ratio/a.size):undefined
+  if(!Number.isFinite(body)||!Number.isFinite(leg)&&!Number.isFinite(hand))continue
+  activity.push({t:b.t,body:body/dt,move:(body+Math.min(.99,Math.max(leg||0,hand||0)))/dt,point:b.hips})
+ }
+ const changes=[]
+ for(let i=Math.ceil(window.from*10)+24;i<window.to*10-24;i++){
+  const t=i/10
+  if(troubled(events,t)||quietAt(levels,t))continue
+  const pre=levels.slice(i-18,i),post=levels.slice(i,i+18)
+  const a=median([...pre]),b=median([...post]),gap=Math.abs(b-a),sign=Math.sign(b-a)
+  if(gap<7||Math.min(a,b)<-40||[0,9].some(j=>
+    (median(post.slice(j,j+9))-median(pre.slice(j,j+9)))*sign<gap*.6))continue
+  // Centre the check on the change itself. A pronounced movement on
+  // the beat must also clear nearby, overlapping audio windows.
+  if((median(post.slice(0,4))-median(pre.slice(-4)))*sign<gap*.61)continue
+  const before=notes.filter(p=>p.t<t&&p.t>=t-2),after=notes.filter(p=>p.t>=t&&p.t<t+2)
+  if(Math.min(before.length,after.length)<3)continue
+  const near=activity.filter(p=>Math.abs(p.t-t)<1.8)
+  if(near.length<20||span(near)<3.2||near.some((p,j)=>j&&p.t-near[j-1].t>.32))continue
+  const left=near.filter(p=>p.t<t),right=near.filter(p=>p.t>=t)
+  if(Math.min(left.length,right.length)<9)continue
+  const speed=g=>median(g.map(p=>p.move)),ratio=(speed(right)+.5)/(speed(left)+.5)
+  const body=g=>median(g.map(p=>p.body))
+  const trunk=(body(right)+.5)/(body(left)+.5)
+  // A clearly reflected contrast in any direction, including an
+  // intentional counterpoint, is sufficient to avoid this inference.
+  if(Math.min(speed(left),speed(right))<1||ratio<.85||ratio>1.18||trunk<.79||trunk>1.26)continue
+  const gear=tracks.filter(p=>Math.abs(p.t-t)<.65&&Number.isFinite(p.bx+p.by)&&
+   (p.quality!=null?p.quality>=22:p.r?p.count>=34:p.score>=340))
+  if(gear.length<6||gear[0].t>t-.36||gear.at(-1).t<t+.36||
+     gear.some((p,j)=>j&&(p.t-gear[j-1].t>.23||Math.hypot(p.bx-gear[j-1].bx,p.by-gear[j-1].by)>1)))continue
+  if(hits.some(p=>Math.abs(p.t-t)<.36)||events.some(p=>Math.abs(t-p.t)<.43))continue
+  const point=right[0].point
+  changes.push({code:'rhythm',t,...point,action:'음악 강약 전환',gap,metric:'음량 변화 약 '+Math.round(gap)+' dB',
+   why:'음악의 강약이 크게 바뀌는 동안 몸통과 팔다리의 속도가 비슷했고 수구에도 뚜렷한 강조가 보이지 않았습니다.'})
+ }
+ const out=[]
+ for(const c of changes.sort((a,b)=>b.gap-a.gap))if(out.every(p=>Math.abs(c.t-p.t)>3.6))out.push(c)
+ return out.sort((a,b)=>a.t-b.t)
+}
+
+// A sustained bend must also be supported by the knee angle. Pure
+// camera zoom changes apparent hip height without flexing the knee.
+export function kneeBeats(frames){
+ const out=[]
+ const leg=f=>f.anchor&&f.conf>.38&&f.tilt<33&&f.thighVisible&&Number.isFinite(f.supportAngle)
+ for(let i=1;i<frames.length-1;i++){
+  const f=frames[i]
+  if(!leg(f)||f.supportAngle>151)continue
+  const g=frames.slice(Math.max(0,i-20),i+21).filter(a=>Math.abs(a.t-f.t)<.48&&leg(a))
+  if(g.length<6||g.some((p,j)=>p.supportAngle<f.supportAngle||j&&(p.t-g[j-1].t>.215||!stable(p,g[j-1]))))continue
+  const before=g.filter(a=>a.t<f.t-.105),after=g.filter(a=>a.t>f.t+.105)
+  if(![before,after].every(v=>v.length>=2&&v.some(a=>a.supportAngle>163&&a.supportAngle-f.supportAngle>=23)))continue
+  const close=g.filter(p=>Math.abs(p.t-f.t)<.135&&p.supportAngle<159&&p.conf>.41)
+  if(close.length<2||!close.some(a=>a.conf>.52)||g.some(a=>Math.abs(a.facing-f.facing)>.57))continue
+  const strength=median(close.map(p=>p.conf))
+  if(out.some(p=>Math.abs(p.t-f.t)<.35))continue
+  out.push({t:f.t,...f.supportKnee||f.hips,conf:strength,label:'무릎 굽히기'})
+ }
+ return out
+}
+
 export function artistry(data,events,beats,hits,range,ending,table){
  const {levels,duration}=data
  const window=musicWindow(range,ending,levels,duration)
@@ -551,6 +635,8 @@ export function artistry(data,events,beats,hits,range,ending,table){
  const faults=report.faults=[...off,...links.faults.filter(q=>!off.some(e=>Math.abs(q.t-e.t)<.6))]
  const missed=missedAccents(frames,tracks,events,beats.filter(inside),notes,hits,marks,levels)
  for(const e of missed)if(faults.every(q=>Math.abs(q.t-e.t)>=1.2))faults.push(e)
+ for(const e of unmarkedChanges(frames,tracks,events,notes,hits,levels,window))
+  if(faults.every(q=>Math.abs(q.t-e.t)>=1.2))faults.push(e)
  const delay=events.find(e=>['drop0','drop1','drop2'].includes(e.code)&&e.end-e.t>=4&&
   e.t>=window.from&&e.end<=window.to)
  if(delay)faults.push({code:'continuity',t:delay.t,x:delay.x,y:delay.y,start:delay.t,end:delay.end,
@@ -558,6 +644,8 @@ export function artistry(data,events,beats,hits,range,ending,table){
  const intro=introduction(frames,tracks,notes,window)
  if(intro)faults.push(intro)
  if(!completeView(frames,notes,marks,window,ending))return report
+ const coverage=floorCoverage(frames,data.floor,window)
+ if(coverage)faults.push(coverage)
  const throws=(data.arcs||[]).filter(a=>a.high&&inside(a)&&a.start<a.t&&a.t<a.end)
  const dance=danceCapacity(frames,[...events,...faults,...(data.rhythm||[])],[...links.stops,...throws],window,table)
  const changes=contrasts(frames,tracks,notes,marks,levels,window)

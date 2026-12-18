@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218e'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218f'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -79,7 +79,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   if(e.code==='connection'&&(recovery||lost.some(d=>Math.abs(d.t-e.t)<.42)||halted.some(d=>overlaps(d,e)))){
    skipped.set(e,'기술 실수로 인한 정지');continue
   }
-  if(['danceMissing','dynamicMissing'].includes(e.code)&&(from>e.routineStart||to<e.routineEnd)){
+  if(['danceMissing','dynamicMissing','floorUse'].includes(e.code)&&(from>e.routineStart||to<e.routineEnd)){
    skipped.set(e,'전체 연기에서만 적용');continue
   }
   const val=Math.round(r[2]*100)
@@ -104,14 +104,18 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
- function trackedBase(e){return ['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daThrow','daRoll'].includes(e.code)}
+ function trackedBase(e){return ['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(e.code)}
  const used=new Set()
  for(const {e,val} of apparatus){
-  if(Number.isFinite(e.dbAt)){
-   const parent=entries.body.find(a=>a.t===e.dbAt&&e.start>=a.start&&e.end<=a.end&&a.code!=='risk')
-   if(!parent||used.has(parent)){skipped.set(e,'연결된 신체난도 미인정 또는 중복');continue}
-   used.add(parent)
+  // One DA per body difficulty, including when an independent pair of
+  // apparatus criteria made the DB criterion unnecessary.
+  const required=Number.isFinite(e.dbAt)
+  const parent=entries.body.find(a=>a.code!=='risk'&&(!required||a.t===e.dbAt)&&
+    e.start>=a.start&&e.end<=a.end)
+  if(required&&!parent||parent&&used.has(parent)){
+   skipped.set(e,'연결된 신체난도 미인정 또는 중복');continue
   }
+  if(parent)used.add(parent)
   entries.app.push(e);base.app+=val;taken.set(e,val)
  }
  // Keep the actual deductions separate from the remaining panel scores.
@@ -170,7 +174,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
   const b=build('button','','scoreScene')
   b.type='button'
   const rhythm=e.code==='rhythm'&&e.action
-  const text=build('span',rhythm?e.action+' 박자':lookup(e)[1])
+  const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':lookup(e)[1])
   if(e.metric&&['수구','예술'].includes(lookup(e)[0]))text.append(build('small',e.metric))
   const at=Math.round(e.t*10)
   b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))

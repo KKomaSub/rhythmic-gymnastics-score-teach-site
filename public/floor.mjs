@@ -243,3 +243,85 @@ export function boundaryEvents({frames,floor=[],apparatus=[],falls=[],balls=[],d
  }
  return {events:events.sort((a,b)=>a.t-b.t),samples:times.size}
 }
+
+// Recover the square only when all four finite lines enclose the carpet.
+// Each corner must be supported by both adjacent strips. A broadcast crop
+// or a room with a second set of red lines cannot define a missing zone.
+function squareView(row,ratio){
+ if(row.lines.length!==4)return
+ const edges=row.lines.map(l=>segment(l,ratio))
+ if(edges.some(a=>!a||a.len<.32))return
+ const points=[]
+ const onStrip=(l,p)=>{
+  const [x,y,X,Y]=l.edge
+  const fraction=((p.x-x)*(X-x)*ratio*ratio+(p.y-y)*(Y-y))/(l.len*l.len)
+  return fraction>=-.18&&fraction<=1.18
+ }
+ for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){
+  const a=edges[i],b=edges[j],det=a.u*b.v-a.v*b.u
+  if(Math.abs(det)<.31)continue
+  const r=a.u*a.x*ratio+a.v*a.y,s=b.u*b.x*ratio+b.v*b.y
+  const p={x:(b.v*r-a.v*s)/det/ratio,y:(a.u*s-b.u*r)/det}
+  if(p.x<0||p.x>1||p.y<0||p.y>1||!onStrip(a,p)||!onStrip(b,p)||edges.some(l=>l.dist(p)<-.002))continue
+  points.push(p)
+ }
+ if(points.length!==4)return
+ const [a,b,c,d]=points.sort((a,b)=>a.y-b.y)
+ const [tl,tr]=a.x<b.x?[a,b]:[b,a],[bl,br]=c.x<d.x?[c,d]:[d,c]
+ if(Math.min(bl.y,br.y)-Math.max(tl.y,tr.y)<.27||
+    Math.min(tr.x-tl.x,br.x-bl.x)<.28||Math.max(Math.abs(a.y-b.y),Math.abs(c.y-d.y))>.13)return
+ // Project the unit square onto the measured quadrilateral, then invert
+ // the two linear equations at each observed foot contact.
+ const dx=tl.x-tr.x+br.x-bl.x,dy=tl.y-tr.y+br.y-bl.y
+ const u=tr.x-br.x,v=tr.y-br.y,w=bl.x-br.x,z=bl.y-br.y
+ const den=u*z-w*v
+ if(Math.abs(den)<.054)return
+ const g=(dx*z-w*dy)/den,h=(u*dy-dx*v)/den
+ if(Math.min(1+g,1+h,1+g+h)<.35)return
+ return {corners:[tl,tr,br,bl],t:row.t,project(p){
+  const ax=tr.x-tl.x+g*(tr.x-p.x),ay=tr.y-tl.y+g*(tr.y-p.y)
+  const bx=bl.x-tl.x+h*(bl.x-p.x),by=bl.y-tl.y+h*(bl.y-p.y)
+  const k=ax*by-ay*bx,x=p.x-tl.x,y=p.y-tl.y
+  return [(x*by-y*bx)/k,(ax*y-ay*x)/k]
+ }}
+}
+
+// Use the five regions in the space-use diagram, with an outward margin.
+// Losing the feet near a zone, a cut or an unsupported interval abstains.
+export function floorCoverage(frames,floor,window){
+ const {from,to}=window,seconds=to-from,ratio=frames[0]?.ratio
+ if(!ratio||seconds<74||seconds>96||!floor?.length)return
+ const maps=floor.filter(row=>row.t>=from-.24&&row.t<=to+.24).map(row=>squareView(row,ratio)).filter(Boolean)
+ if(maps.length<seconds*2||maps[0].t>from+.32||maps.at(-1).t<to-.32||
+    maps.some((m,i)=>i&&(m.t-maps[i-1].t>.52||m.corners.some((p,k)=>{
+     const q=maps[i-1].corners[k]
+     return Math.hypot((p.x-q.x)*ratio,p.y-q.y)>.025
+    }))))return
+ const zones=[[0,0],[1,0],[1,1],[0,1],[.5,.5]].map(([x,y])=>({x,y,min:Infinity}))
+ let j=0,count=0,last=from
+ for(const f of frames){
+  if(f.t<from||f.t>to)continue
+  const feet=contacts(f).filter(p=>p.id>=27)
+  if(!feet.length)continue
+  while(j+1<maps.length&&Math.abs(maps[j+1].t-f.t)<Math.abs(maps[j].t-f.t))j++
+  if(Math.abs(maps[j].t-f.t)>.24)continue
+  if(f.t-last>.45)return
+  last=f.t
+  count++
+  for(const foot of feet){
+   const [x,y]=maps[j].project(foot)
+   if(!Number.isFinite(x+y)||Math.min(x,y)<-.08||Math.max(x,y)>1.08)return
+   for(const q of zones){
+    const dist=Math.hypot(q.x-x,q.y-y)
+    if(dist<q.min){q.min=dist;q.point=foot;q.t=f.t}
+   }
+  }
+ }
+ if(count<seconds*3.5||to-last>.45)return
+ const absent=zones.filter(q=>q.min>(q.x===.5?.26:.44))
+ if(!absent.length)return
+ const q=absent[0],place=q.x===.5?'중앙':(q.y?'화면 아래쪽 ':'화면 위쪽 ')+(q.x?'오른편':'왼편')
+ return {code:'floorUse',t:q.t,x:q.point.x,y:q.point.y,action:'경기장 활용',routineStart:from,routineEnd:to,
+  metric:'이동이 닿지 않은 구역 '+absent.length+'곳',
+  why:place+' 구역에 들어간 발 위치가 보이지 않습니다. 가장 가까이 갔던 장면입니다.'}
+}

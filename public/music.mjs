@@ -161,7 +161,7 @@ export function motionBeats(frames,events){
   hits.push({t:a.t,x:p.x,y:p.y,conf:a.conf,source,uncertain})
  }
  for(const e of events){
-  if(e.code!=='split'||!e.flight)continue
+  if(!['split','stag'].includes(e.code)||!e.flight)continue
   const land=rows.find(f=>f.t>=e.end-.025&&f.t<e.end+.12&&f.anchor&&f.reliable)
   if(land&&rows.some(f=>f.t>land.t&&f.t-land.t<.2&&f.anchor&&f.tilt<55))accept(land,land.anchor,'landing')
  }

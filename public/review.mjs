@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218e'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218f'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -75,6 +75,8 @@ const coaching={
  fouetteSpin:['발목과 발끝','포에테 피벗 후보','발꿈치를 딛고 다시 올라설 때마다 뻗은 다리가 같은 높이로 돌아오는지 확인하세요.'],
  fouettePair:['발목과 발끝','포에테 피벗','지지발을 딛는 위치와 다리를 펴는 타이밍을 첫 회전과 비교하세요.'],
  flowReview:['전신','동작 연결','준비 동작이 길어지는지 음악의 강세와 비교하세요.'],
+ floorUse:['전신','경기장 활용','매트 중앙과 네 모서리 쪽을 지나도록 동선을 고르게 나눠 보세요.'],
+ ballLift:['수구','볼 받치고 들어 올리기','지지발을 고정하고 볼을 놓치지 않도록 손으로 부드럽게 이어 받으세요.'],
  danceMissing:['전신','댄스 스텝','발을 바꿔가며 이동하는 스텝을 두 종류 이상 섞어 8초씩 두 구간을 구성해 보세요.'],
  dynamicMissing:['전신','강약 변화와 효과','음악의 강약이 바뀌는 지점에 동작 크기와 속도를 함께 바꿔 보세요.'],
  introLong:['전신','시작 자세','음악이 시작되면 4초가 지나기 전에 첫 동작을 시작해 보세요.'],
@@ -143,7 +145,10 @@ export function normalizeName(s){return aliases.get(s)||s}
 export function feedback(e){
  const {code}=e,rule=rules[code]||observations[code]
  let [part,action,tip]=coaching[code]||[]
- if(['split','splitReview','splitSmall','splitMedium','splitLarge'].includes(code)){
+ if(code==='stag'||e.action==='사슴 도약'){
+  part='골반과 다리';action='사슴 도약'
+  tip='앞발을 허벅지 가까이 접고 도약 정점에서 뒷다리를 길게 펴세요.'
+ }else if(['split','splitReview','splitSmall','splitMedium','splitLarge'].includes(code)){
   part='골반과 다리';action='스플릿 도약'
   tip=code==='splitReview'?'정점 앞뒤의 다리 각도를 비교하고 양 무릎과 발목이 모두 보이는 장면에서 확인하세요.':code==='split'?'정점에서 양쪽 무릎을 편 채 수구 기술까지 함께 완성했는지 확인하세요.':
    '도약 정점에서 앞다리와 뒷다리가 동시에 가장 멀리 뻗도록 타이밍을 맞춰 보세요.'

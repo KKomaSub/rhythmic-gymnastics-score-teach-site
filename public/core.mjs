@@ -12,6 +12,7 @@ export const rules={
  fouettePair:['회전','포에테 피벗 2회',3,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
  daAxis:['수구','몸 위 후프 축 회전 난도',3,'바닥 자세를 유지하면서 손에서 놓은 후프가 몸 위에서 자체 축을 중심으로 회전합니다.',65],
  daThrow:['수구','높은 던지기 난도',2,'수구를 서 있는 키의 두 배보다 높게 던지고 해당 수구의 기준 두 가지를 충족합니다.',65],
+ daCatchRebound:['수구','높은 던지기 후 몸통 반동',4,'높은 던지기 받기와 신체 반동을 끊김 없이 연결하고 두 동작에 같은 기준을 적용합니다.',66],
  daCatch:['수구','높은 던지기 후 받기 난도',3,'높게 던진 수구를 받는 동안 유효한 기준 두 가지를 확인하세요.',65],
  daSmall:['수구','작은 던지기와 받기 난도',2,'작은 던지기와 받기에 적용되는 기준 두 가지를 확인하세요.',65],
  daTransfer:['수구','손을 쓰지 않는 전달 난도',2,'손을 쓰지 않고 다른 신체 부위로 수구를 전달하며 별도 기준을 충족합니다.',65],
@@ -42,7 +43,7 @@ export const rules={
  bodyFew:['예술','신체 표현 부족',-6,'충분한 전신 표현이 두 구간 미만이거나 표현이 없는 순간이 네 번 이상입니다.',114],
  faceFew:['예술','표정 표현 부족',-3,'표정 표현이 두 구간 미만이거나 무표정 또는 집중한 표정이 네 번 이상입니다.',114],
  dynamicMissing:['예술','강약 변화와 효과 부족',-3,'필요한 강약 변화 또는 효과 두 개 중 한 개가 부족합니다.',114],
- floorUse:['예술','경기장 활용 부족',-3,'연기 전체에서 경기장 공간을 충분히 활용하지 못했습니다.',115],
+ floorUse:['예술','경기장 활용 부족',-3,'연기 전체에서 경기장 공간을 충분히 활용하지 못했습니다.',112],
  continuity:['예술','연기 흐름 중단',-6,'큰 기술 실수로 연기 흐름이 4초 이상 끊겼습니다.',115],
  introLong:['예술','음악 전주 초과',-3,'동작 전 음악 전주가 4초 이상입니다.',115],
  musicNorm:['예술','음악 규정 위반',-3,'사용한 음악이 경기 음악 규정을 충족하지 않습니다.',115],
@@ -74,6 +75,7 @@ export const rules={
  foot:['신체','발끝 이완',-1,'발끝이 다리의 연장선을 따라 펴지지 않았습니다.',121],
  splitSmall:['점프','스플릿 각도 부족',-1,'스플릿에서 180°까지 10° 이내로 부족할 때의 감점입니다.',72],
  splitMedium:['점프','스플릿 각도 부족',-3,'스플릿에서 180°까지 11°에서 20° 부족할 때의 감점입니다.',72],
+ stag:['점프','사슴 도약',2,'공중에서 앞 무릎을 깊이 접고 뒷다리를 뻗어 앞 허벅지와 뒷다리를 180°로 벌립니다.',80],
  split:['점프','스플릿 립',3,'공중에서 다리를 180°로 벌리고 수구 기술을 수행하면 인정됩니다.',78],
  landing:['점프','무거운 착지',-1,'착지 충격을 부드럽게 흡수하지 못했습니다.',121],
  balance:['밸런스','사이드 밸런스 다리 잡기',3,'발끝으로 서서 다리를 옆으로 180° 들어 1초 유지하고 수구 기술을 수행하면 인정됩니다.',89],
@@ -147,6 +149,7 @@ export function youtube(s){
 export const skillNames=['사이드 밸런스','누워엇자','파세 밸런스','파세 피벗','스플릿 립','아라베스크','아티튀드','팡셰','링 밸런스','프런트 밸런스','사이드 스케일','바닥 스플릿','카트휠','팡셰 피벗','스플릿 피벗','포에테 피벗','시저스 립','코사크 점프','링 점프','일루전','데벨로페','샤세']
 export const losses=['drop0','drop1','drop2','dropEnd','dropOut','dropSpare']
 export const observations={
+ ballLift:['수구','볼 받치고 들어 올리기',0,'상체 가까이 유지한 볼을 손으로 들어 올렸습니다.'],
  jumpReview:['점프','도약 정점 확인',0,'도약 전후와 공중 자세를 확인하세요.'],
  flightReview:['수구','던지기와 받기 확인',0,'수구의 비행과 받기 위치를 확인하세요.'],
  dropPath:['수구','수구 낙하 확인',0,'손에서 바닥 쪽으로 이동한 물체가 수구인지 확인하세요.'],
@@ -193,7 +196,7 @@ export const observations={
 // Codes in the same row describe alternatives for one decision, not cumulative points.
 const alternatives=[
  ['characterMost','characterSome','characterFew'],['bodySome','bodyFew'],
- ['split','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound'],['daAirBoomerang','daFloorBoomerang'],
+ ['split','stag','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound','daCatchRebound'],['daAirBoomerang','daFloorBoomerang'],
  ['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower','legLarge'],['pivotSmall','pivotMedium'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
@@ -301,7 +304,7 @@ export function validEvents(list,length,local=false){
  .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic})=>({code,t,x,y,
   ...(local&&afterMusic===true&&rules[code]?.[2]>0?{afterMusic:true}:{}),
   ...(local&&flatFoot===true&&standingBalance(code)?{flatFoot:true}:{}),
-  ...(local&&['danceMissing','dynamicMissing'].includes(code)&&Number.isFinite(routineStart)&&Number.isFinite(routineEnd)&&
+  ...(local&&['danceMissing','dynamicMissing','floorUse'].includes(code)&&Number.isFinite(routineStart)&&Number.isFinite(routineEnd)&&
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
@@ -311,7 +314,7 @@ export function validEvents(list,length,local=false){
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events
@@ -339,9 +342,11 @@ export function features(p,ratio,t){
  const conf=body.reduce((s,i)=>s+p[i].visibility,0)/12
  const tilt=angle({x:hips.x,y:hips.y-1},hips,shoulders)
  const facing=ok(11,.38)&&ok(12,.38)?(q[12].x-q[11].x)/size:0
+ const side=ok(0,.48)&&ok(11,.38)&&ok(12,.38)&&Math.abs(facing)<.31&&(q[0].x-shoulders.x)/size
  const arms=[15,16].filter(i=>ok(i,.35)&&dist(q[i],shoulders)<size*2.1)
  const wrist=arms.sort((a,b)=>q[a].y-q[b].y)[0]
  const out={t,size,ratio,head:ok(0,.3)?p[0]:null,hips:{x:hips.x/ratio,y:hips.y},shoulders:{x:shoulders.x/ratio,y:shoulders.y},tilt,conf,facing,wrist:p[wrist],reach:wrist?(shoulders.y-q[wrist].y)/size:0}
+ if(Math.abs(side)>.21&&Math.abs(side)<.82&&tilt<38)out.profileSide=Math.sign(side)
  // Retain each measured arm separately. The upper wrist can alternate on
  // consecutive frames, so a maximum of the two heights is not an arm path.
  for(const i of arms)if(ok(i,.46)&&ok(i-4,.48)&&ok(i-2,.4)){

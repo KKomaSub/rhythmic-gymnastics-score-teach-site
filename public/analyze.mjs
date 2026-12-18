@@ -1,10 +1,10 @@
-import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance} from './core.mjs?v=261218e'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218e'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218e'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218e'
-import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218e'
-import {controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218e'
-import {tracker} from './pose.mjs?v=261218e'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance} from './core.mjs?v=261218f'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218f'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218f'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218f'
+import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218f'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218f'
+import {tracker} from './pose.mjs?v=261218f'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -663,6 +663,363 @@ export function openingDecisions(frames,views=[],events=[]){
  return out
 }
 
+// A stag leap has one straight rear leg, one bent front knee and a
+// returning shin. Measure those branches directly when the two ankles
+// merge in the pose estimate. The 200px square is 5 torso lengths wide.
+export function stagOutline(gray,dir){
+ const value=(x,y)=>gray[100+x*dir+200*(100+y)]
+ const floor=[]
+ for(let y=-48;y<=48;y+=6)for(const x of [-78,-73,-68,56,62,68])floor.push(value(x,y))
+ const bg=middle(floor)
+ if(!Number.isFinite(bg)||bg<89||floor.filter(v=>Math.abs(v-bg)>25).length>14)return
+ const ink=(x,y)=>value(x,y)<bg-24
+ const spans=x=>{
+  const out=[]
+  let a
+  for(let y=-62;y<=60;y++){
+   if(ink(x,y)){a??=y;continue}
+   if(a!=null&&y-a>=3)out.push({x,y:(y+a-1)/2,w:y-a,top:a,base:y-1})
+   a=undefined
+  }
+  return out
+ }
+ const tail=[]
+ for(let x=-53;x<=-14;x++){
+  const g=spans(x).filter(p=>p.w>=4&&p.w<17&&p.y>-.96*Math.abs(x)-9&&p.y<.55*Math.abs(x)+9)
+  if(g.length)tail.push(g)
+ }
+ if(tail.length<33)return
+ let best=[]
+ for(let y=-7;y<=7;y+=2)for(let k=-.32;k<=.91;k+=.04){
+  const fit=[]
+  for(const col of tail){
+   const p=col.find(a=>Math.abs(a.y-y-a.x*k)<3)
+   if(p)fit.push(p)
+  }
+  if(fit.length>best.length)best=fit
+ }
+ if(best.length<31||best[0].x> -49||best.at(-1).x< -19||middle(best.map(p=>p.w))<5)return
+ const slopes=[]
+ for(const a of best)for(const b of best)if(b.x-a.x>15)slopes.push((b.y-a.y)/(b.x-a.x))
+ const m=middle(slopes),hip=middle(best.map(p=>p.y-p.x*m))
+ if(Math.abs(hip)>8||m<-.28||m>.92)return
+ // No second straight leg, mat contact, or forward arm in the knee area.
+ let below=0,far=0
+ for(let y=-4;y<65;y++)for(let x=-30;x<=58;x+=2)if(ink(x,y)){
+  if(y>=43)below++
+  if(x>=39)far++
+ }
+ if(below>12||far>14)return
+ const front=[]
+ for(let x=11;x<=37;x++){
+  const p=spans(x).find(a=>a.w<=24&&a.y>hip+2&&a.y<=hip+35)
+  if(p)front.push(p)
+ }
+ if(front.length<10||front.at(-1).x<21||front.some((p,i)=>i&&p.x-front[i-1].x>2))return
+ const knee=front.slice(-5)
+ const x=middle(knee.map(p=>p.x)),y=middle(knee.map(p=>p.y))
+ if(Math.hypot(x,y-hip)<23||Math.hypot(x,y-hip)>39||middle(front.map(p=>p.w))<8)return
+ // A folded calf should return beneath the thigh, with visible space
+ // above the ankle. The rear leg or a shadow cannot count as the calf.
+ let returned=0,space=0
+ for(let u=-15;u<=6;u++){
+  const p=spans(u).find(a=>a.w>=4&&a.w<=15&&a.y>hip+8&&Math.abs(a.y-y)<10)
+  if(p){returned++;if(!ink(u,p.top-2)&&!ink(u,p.top-3))space++}
+ }
+ if(returned<7||space<4)return
+ const opening=180+(Math.atan(m)-Math.atan2(y-hip,x))*180/Math.PI
+ if(opening<119||opening>218)return
+ return {opening,returned,straight:best.length}
+}
+
+// Re-read contact in the existing leap crop. A wrist can be well beyond
+// a ball that rolls along the forearm before release. Require proximity
+// on two successive images and an independently observed departure.
+function alongArm(p,f){
+ if(!f?.shoulders||f.conf<.39||Math.abs(f.t-p.t)>.036)return false
+ const dx=(p.x-f.shoulders.x)*f.ratio,dy=p.y-f.shoulders.y
+ return f.wrists?.some(w=>{
+  const x=(w.x-f.shoulders.x)*f.ratio,y=w.y-f.shoulders.y,len=Math.hypot(x,y)
+  const at=(x*dx+y*dy)/(len*len)
+  return len>.83*f.size&&len<1.86*f.size&&at>.42&&at<1.23&&
+   Math.abs(dx*y-dy*x)/len<1.4*p.r&&Math.hypot(dx,dy)>.47*f.size
+ })
+}
+function launchTrace(crops,frames,first,last){
+ const match=(a,b)=>Math.abs(a.r/b.r-1)<.42&&Math.abs(a.x-b.x)*a.ratio<1.45*b.r&&
+  Math.hypot(a.u-b.u,a.v-b.v)<22&&Math.abs(a.light-b.light)<43&&
+  a.y-b.y>.3*b.r&&a.y-b.y<3.3*b.r
+ for(let i=1;i<crops.length-1;i++){
+  for(const p of crops[i]){
+   if(p.t<first-.002||p.t>last+.002||!alongArm(p,frames[i]))continue
+   const a=crops[i-1].find(q=>match(q,p)&&alongArm(q,frames[i-1]))
+   const b=crops[i+1].find(q=>match(p,q)&&!alongArm(q,frames[i+1]))
+   if(a&&b)return [a,p,b].map(({t,x,y,r})=>({t,x,y,r}))
+  }
+ }
+}
+// For a small throw the technical element also requires reception.
+// A drop, cut or prolonged gap cannot establish a completed element.
+function completedFlight(path,p,unit,ratio){
+ const g=path.filter(q=>q.t>p.t+.014&&q.t<p.t+2.7)
+ let peak=p,first,near
+ for(let i=0;i<g.length;i++){
+  const q=g[i],prev=g[i-1]||p
+  if(q.t-prev.t>.207||q.quality<20||q.ground!=null&&q.ground>-.32||
+     Math.abs(q.r/p.r-1)>.53||Math.abs(q.x-prev.x)*ratio>(.38+(q.t-prev.t)*7)*unit||
+     Math.abs(q.y-prev.y)>(.42+(q.t-prev.t)*21)*unit)return false
+  if(q.y<peak.y)peak=q
+  if(q.free&&q.y<p.y-.74*unit)first??=q
+  if(!first)continue
+  if(p.y-peak.y>8.4*unit&&q.t-p.t>.37)return true
+  if(q.held&&q.y>peak.y+.72*unit&&q.t-peak.t>.1)near??=q
+  if(near&&q.t-near.t>.66)return false
+  if(near&&q.held&&g[i+1]?.held&&g[i+1].t-q.t<.19&&
+    Math.hypot((g[i+1].x-q.x)*ratio,g[i+1].y-q.y)<1.8*unit)return true
+ }
+ return false
+}
+function seenRelease(samples,frames,path,start,end){
+ if(!samples?.length||path.length<4)return false
+ const [a,p,b]=samples
+ if(p.t<start-.002||p.t>end+.002)return false
+ const near=q=>frames.filter(f=>Math.abs(f.t-q.t)<.036).sort((x,y)=>Math.abs(x.t-q.t)-Math.abs(y.t-q.t))[0]
+ const f=near(p)
+ if(!alongArm(p,f)||!alongArm(a,near(a))||alongArm(b,near(b)))return false
+ const {size,ratio}=f
+ if(samples.some((q,i)=>q.r<.14*size||q.r>.41*size||i&&(
+  q.t-samples[i-1].t<.024||q.t-samples[i-1].t>.046||
+  Math.abs(q.x-samples[i-1].x)*ratio>1.5*q.r||samples[i-1].y-q.y<.29*q.r||samples[i-1].y-q.y>3.3*q.r)))return false
+ const moving=path.filter(q=>q.t>b.t&&q.t<p.t+.33)
+ if(moving.length<2||moving[0].t-b.t>.145||Math.abs(moving[0].x-b.x)*ratio>1.6*p.r||
+    moving[0].y>=b.y||!moving.some(q=>q.free&&q.y<p.y-1.36*size))return false
+ return completedFlight(path,p,size,ratio)
+}
+
+export async function scanStags(v,frames,fps,signal,balls=[]){
+ const views=[],candidates=reviewJumps(detect(frames),frames,fps).slice(0,8)
+ if(!candidates.length)return views
+ const ctx=canvas(200,200).getContext('2d',{willReadFrequently:true})
+ const gray=new Uint8Array(40000)
+ for(const e of candidates){
+  const g=frames.filter(f=>Math.abs(f.t-e.t)<.265&&f.tilt<41&&f.conf>.31&&!f.anchor)
+  if(g.length<3||g.at(-1).t-g[0].t<.085)continue
+  const unit=middle(g.map(f=>f.size)),r=v.videoHeight*unit
+  if(r<28||g.some(f=>Math.abs(f.size/unit-1)>.37))continue
+  const crops=[],poses=[],from=views.length
+  const inspect=balls.some(p=>Math.abs(p.t-e.t)<.36&&p.free&&p.by< -1.6)
+  for(let i=-5;i<=7;i++){
+   const t=e.t+i/30
+   if(t<g[0].t-.038||t>g.at(-1).t+.038||t<0||t>=v.duration)continue
+   const a=g.reduce((p,q)=>Math.abs(p.t-t)<Math.abs(q.t-t)?p:q)
+   if(Math.abs(t-a.t)>.058)continue
+   const {x,y}=a.hips,u=x*v.videoWidth,w=y*v.videoHeight
+   if(Math.min(u,v.videoWidth-u,w,v.videoHeight-w)<2.5*r)continue
+   signal.throwIfAborted()
+   try{await seek(v,Math.min(v.duration-.001,t+.012),signal)}catch{signal.throwIfAborted();return views}
+   ctx.drawImage(v,u-2.5*r,w-2.5*r,5*r,5*r,0,0,200,200)
+   const rgba=ctx.getImageData(0,0,200,200).data
+   if(inspect){
+    const ratio=v.videoWidth/v.videoHeight
+    poses.push(frames.filter(p=>Math.abs(p.t-t)<.036).sort((a,b)=>Math.abs(a.t-t)-Math.abs(b.t-t))[0])
+    crops.push(discs(rgba,200,200,40,true).filter(p=>p.quality>=23&&p.y<105).map(p=>({
+     t,ratio,x:x+(p.x-100)*unit/40/ratio,y:y+(p.y-100)*unit/40,r:p.r*unit/40,u:p.u,v:p.v,light:p.light
+    })))
+   }
+   for(let j=0;j<40000;j++)gray[j]=(rgba[4*j]+2*rgba[4*j+1]+rgba[4*j+2])>>2
+   for(const dir of [-1,1]){
+    const shape=stagOutline(gray,dir)
+    if(shape)views.push({t,at:e.t,x,y,dir,...shape})
+   }
+  }
+  if(views.length>from&&crops.length>=3){
+   const launch=launchTrace(crops,poses,g[0].t,g.at(-1).t)
+   if(launch)views[from].launch=launch
+  }
+ }
+ return views.sort((a,b)=>a.t-b.t)
+}
+
+// The airborne shape and the apparatus action are separate observations.
+// A ball already in flight at take-off does not establish a release.
+function leapHandling(path,start,end){
+ const clean=p=>p.quality>=21&&(p.ground==null||p.ground<-.45)
+ for(let i=1;i<path.length-1;i++){
+  const a=path[i],b=path[i-1],c=path[i+1]
+  if(a.t<start||a.t>end||!a.held||!clean(a)||a.t-b.t>.18||c.t-a.t>.18)continue
+  const q=b.held&&b.hand===a.hand?c:c.held&&c.hand===a.hand?b:null
+  if(!q?.free||!clean(q)||q.y>a.y-.63*a.size||q.gap<.82)continue
+  const up=q===c?path[i+2]:path[i-2]
+  if(up?.free&&clean(up)&&Math.abs(up.t-q.t)<.18&&up.y<q.y-.47*a.size&&
+   Math.abs(up.x-a.x)*a.ratio<a.size*1.4){
+   if(q===c&&completedFlight(path,a,a.size,a.ratio))return true
+   if(q===b){
+    const launch=path.slice(Math.max(0,i-36),i-2).findLast(p=>p.held&&clean(p))
+    if(launch&&completedFlight(path.slice(0,i+2),launch,launch.size,launch.ratio))return true
+   }
+  }
+ }
+ return false
+}
+export function stagDecisions(events,views=[],frames=[],balls=[]){
+ if(!views.length)return events
+ const out=[]
+ for(const e of events){
+  if(e.code!=='jumpReview'){out.push(e);continue}
+  const g=views.filter(p=>Math.abs(p.at-e.t)<.025&&p.straight>=31&&p.returned>=7)
+  const paired=g.filter(p=>g.some(q=>p.dir===q.dir&&Math.abs(p.t-q.t)>.024&&Math.abs(p.t-q.t)<.057&&
+   Math.abs(p.opening-q.opening)<29&&q.straight>=32))
+  const peak=paired.sort((a,b)=>Math.abs(a.opening-180)-Math.abs(b.opening-180))[0]
+  if(!peak){out.push(e);continue}
+  const air=frames.filter(f=>Math.abs(f.t-e.t)<.27&&!f.anchor&&f.tilt<41&&f.conf>.31)
+  const first=air[0],last=air.at(-1)
+  const before=frames.findLast(f=>f.t<first?.t&&f.anchor&&first.t-f.t<.25)
+  const after=frames.find(f=>f.t>last?.t&&f.anchor&&f.t-last.t<.25)
+  if(!before||!after||air.length<3||last.t-first.t<.087||peak.t<first.t-.002||peak.t>last.t+.003||
+     air.some((f,i)=>i&&(f.t-air[i-1].t>.142||Math.abs(f.size/air[i-1].size-1)>.29))||
+     frames.some(f=>f.anchor&&f.t>=first.t&&f.t<=last.t)){
+   out.push(e);continue
+  }
+  const start=first.t,end=last.t
+  const angle=Math.round(peak.opening)
+  const scene={t:peak.t,x:peak.x,y:peak.y,flight:true,start,end,action:'사슴 도약',
+   metric:'앞 허벅지와 뒷다리 벌림 약 '+angle+'°'}
+  const handling=leapHandling(balls,start,end)||g.some(p=>seenRelease(p.launch,frames,balls,start,end))
+  const valid=angle>=160&&handling
+  if(valid)out.push({...scene,code:'stag',metric:'공중 볼 조작 / 다리 벌림 약 '+angle+'°',
+   why:'공중에서 앞다리를 접고 뒷다리를 뻗었습니다. 이륙과 착지 사이에 볼을 놓거나 받는 모습도 보입니다.'})
+  // As for a straight split, require a second view before classifying
+  // the deficit of the best supported shape. Do not shift the angle.
+  const short=180-angle
+  if(short>=5&&peak.returned>=9&&paired.some(q=>q!==peak&&q.opening<=175)){
+   out.push({...scene,code:short>20?'splitLarge':short>10?'splitMedium':'splitSmall',
+    why:'사슴 도약에서 앞 허벅지와 뒷다리의 벌림이 180°에 못 미칩니다.'})
+  }else if(!valid)out.push({...scene,code:'jumpReview',why:'앞다리를 접은 사슴 도약입니다. 동작 중 수구 기술까지는 확인되지 않았습니다.'})
+ }
+ return out
+}
+
+
+// A high leg in front of the torso can be replaced by a duplicate of
+// the planted ankle. Schedule local reinspection, never fill in a joint.
+function verticalWindows(frames){
+ const out=[]
+ for(const f of frames){
+  if(!f.anchor||f.tilt>22||f.conf<.36||!f.leg||!(f.wide>=140&&f.height>.68)||
+   f.t<(out.at(-1)?.end??-1)+.4)continue
+  const g=frames.filter(p=>Math.abs(p.t-f.t)<.95&&p.anchor&&p.tilt<27&&p.conf>.31&&
+   Math.abs(p.size/f.size-1)<.33&&Math.hypot((p.anchor.x-f.anchor.x)*p.ratio,p.anchor.y-f.anchor.y)<.56*f.size)
+  const low=p=>p.height<.28&&p.wide>24&&p.wide<125&&p.thighVisible
+  const a=g.findLast(p=>p.t<f.t&&low(p)),b=g.find(p=>p.t>f.t&&low(p))
+  if(!a||!b||b.t-a.t<.31||b.t-a.t>.93||Math.abs(f.leg.x-f.hips.x)*f.ratio<.24*f.size)continue
+  const span=g.filter(p=>p.t>=a.t&&p.t<=b.t)
+  if(span.length<5||span.some((p,i)=>i&&p.t-span[i-1].t>.205)||span.filter(p=>p.wide>=140).length>=3||
+    !span.some(p=>!p.thighVisible&&p.leg&&Math.abs(p.leg.x-p.anchor.x)*p.ratio<p.size*.17))continue
+  out.push({start:a.t,end:b.t,dir:Math.sign(f.leg.x-f.hips.x),span,at:f.t})
+ }
+ return out.slice(0,6)
+}
+// Match the texture of the support leg within this frame. A straight
+// continuous strip that narrows towards the raised foot is required.
+// No reference colour, costume or skin tone is assumed.
+export function raisedLeg(rgba,base){
+ const at=(x,y,k)=>rgba[((y+90)*144+x+72)*4+k]
+ const pixel=(x,y)=>[0,1,2].map(k=>at(x,y,k))
+ const lower=[]
+ for(let y=19;y<50;y++)for(let dx=-2;dx<=2;dx++)lower.push(pixel(Math.round(base*y/66)+dx,y))
+ const ref=[0,1,2].map(k=>middle(lower.map(p=>p[k])))
+ const close=(x,y)=>{
+  const [r,g,b]=pixel(x,y),u=r-ref[0],v=g-ref[1],w=b-ref[2]
+  return Math.abs(u-v)+Math.abs(w-v)<16&&Math.abs(u+2*v+w)<117
+ }
+ if(lower.filter(p=>Math.max(...p.map((v,k)=>Math.abs(v-ref[k])))<22).length<88)return
+ let best
+ for(let a=1;a<=34;a++){
+  const slope=Math.tan(a*Math.PI/180)
+  for(let dx=-6;dx<=6;dx+=2){
+   let score=0,n=0,ends=0,edges=0,upper=0,empty=0,missing=0
+   for(let h=13;h<=65;h++){
+    const x=Math.round(h*slope)+dx
+    const body=Number(close(x,-h))+Number(close(x-2,-h))+Number(close(x+2,-h))
+    const side=Number(close(x-9,-h))+Number(close(x+9,-h))
+    score+=body-1.2*side
+    if(body>=2){
+     n++;missing=0
+     if(h>=51)ends++
+     if(h<=30)upper++
+     if(side===0)edges++
+    }else empty=Math.max(empty,++missing)
+   }
+   if(n<36||ends<8||upper<10||empty>8||edges<5||score<65)continue
+   score-=Math.abs(dx)
+   if(!best||score>best.score)best={angle:a,n,ends,edges,score}
+  }
+ }
+ return best
+}
+export async function scanVertical(v,frames,signal){
+ const windows=verticalWindows(frames),out=[]
+ if(!windows.length)return out
+ const ctx=canvas(144,180).getContext('2d',{willReadFrequently:true})
+ for(const {span,dir,start,end,at} of windows){
+  const s=middle(span.map(p=>p.size)),r=v.videoHeight*s
+  if(r<25)continue
+  for(let i=0;i<21;i++){
+   const t=start+i/22
+   if(t>end||t>=v.duration)break
+   const a=span.findLast(p=>p.t<=t),b=span.find(p=>p.t>=t)
+   if(!a||!b)continue
+   const u=a===b?0:(t-a.t)/(b.t-a.t)
+   const lerp=k=>a.hips[k]*(1-u)+b.hips[k]*u
+   const x=lerp('x'),y=lerp('y'),base=((1-u)*a.anchor.x+u*b.anchor.x-x)*a.ratio/s*40*dir
+   if(Math.abs(base)>17||Math.min(x,1-x)*a.ratio<1.8*s||Math.min(y,1-y)<2.25*s)continue
+   signal.throwIfAborted()
+   try{await seek(v,t+.01,signal)}catch{signal.throwIfAborted();return out}
+   ctx.setTransform(dir,0,0,1,dir<0?144:0,0)
+   ctx.drawImage(v,x*v.videoWidth-r*1.8,y*v.videoHeight-r*2.25,3.6*r,4.5*r,0,0,144,180)
+   const shape=raisedLeg(ctx.getImageData(0,0,144,180).data,base)
+   if(shape)out.push({t,at,x,y,angle:shape.angle,n:shape.n,ends:shape.ends,edges:shape.edges})
+  }
+ }
+ return out
+}
+
+// Bound the *maximum* hold by two visible lowered positions. Requiring
+// a plateau at the same angle and fixed support excludes an ordinary kick.
+// This can establish an execution fault even when the apparatus element
+// or the status of the heel could not be seen.
+export function verticalDecisions(frames,profiles=[],events=[]){
+ const out=[]
+ if(!profiles.length)return out
+ for(const w of verticalWindows(frames)){
+  const {at,start,end,span}=w
+  if(events.some(e=>Math.abs(e.t-at)<.7&&(e.code==='brief'||e.code==='split'||e.code==='stag'||
+     e.code.startsWith('fouette')||standingBalance(e.code))))continue
+  const samples=profiles.filter(p=>Math.abs(p.at-at)<.002&&p.t>start&&p.t<end&&
+    p.angle<=20&&p.n>=44&&p.ends>=10)
+  for(let i=0;i+3<samples.length;i++){
+   const run=samples.slice(i,i+4)
+   const a=run[0],b=run.at(-1)
+   if(b.t-a.t<.132||b.t-a.t>.21||run.some((p,j)=>j&&(p.t-run[j-1].t>.069||p.t-run[j-1].t<.033))||
+    run.filter(p=>p.edges>=10).length<3||Math.max(...run.map(p=>p.angle))-Math.min(...run.map(p=>p.angle))>6)continue
+   const near=span.filter(f=>f.t>=a.t-.115&&f.t<=b.t+.115)
+   const scale=middle(span.map(p=>p.size)),fixed=near[0]
+   if(near.length<3||near.some(f=>f.tilt>17||f.anchor.visibility<.4||
+    Math.hypot((f.anchor.x-fixed.anchor.x)*f.ratio,f.anchor.y-fixed.anchor.y)>.29*scale||
+    Math.hypot((f.hips.x-fixed.hips.x)*f.ratio,f.hips.y-fixed.hips.y)>.28*scale))continue
+   // Both limbs need to be separated at the boundaries. An apparent
+   // second leg at the standing ankle does not delimit a hold.
+   if([span[0],span.at(-1)].some(f=>!f.leg||Math.abs(f.leg.x-f.anchor.x)*f.ratio<.39*scale))continue
+   const p=run[1],duration=(Math.ceil((end-start)*100-1e-7)/100).toFixed(2)
+   out.push({code:'brief',action:'직립 스플릿 밸런스',t:p.t,x:p.x,y:p.y,start,end,
+    metric:'고정 시간 최대 '+duration+'초',
+    why:'지지발을 고정하고 다리를 세웠습니다. 올리기 전부터 내린 시점까지도 1초보다 짧습니다.'})
+   break
+  }
+ }
+ return out
+}
+
 export async function scanLeaps(v,frames,signal){
  const targets=detect(frames).filter(e=>e.code==='split'&&e.flight).slice(0,12)
  const profiles=[]
@@ -947,10 +1304,12 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    type:apparatus,w,h,gear,disks,skeleton},signal,progress)
   const balls=disks?.result()
   if(balls?.length&&apparatus==='자동')apparatus='볼'
-  let axis,soles,profiles,openings
+  let axis,soles,profiles,openings,stags,vertical
   if(!stream&&precision!=='fast'&&skeleton.length){
    progress('밸런스 지지발 확인 중',.97)
    soles=await scanSupport(v,frames.filter(Boolean),signal)
+   vertical=await scanVertical(v,frames.filter(Boolean),signal)
+   stags=await scanStags(v,frames.filter(Boolean),fps,signal,balls)
    profiles=await scanLeaps(v,frames.filter(Boolean),signal)
    openings=await scanOpenings(v,frames.filter(Boolean),signal,(n,total)=>progress('포에테 다리 높이 확인 '+n+' / '+total,.98))
   }
@@ -964,7 +1323,7 @@ export async function local({url,file,signal,progress,stream,player,rect,apparat
    stop=beats.stop;breaks=beats.breaks;levels=beats.levels
    onsets=beats.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])
   }
-  const data={w,h,fps,duration,precision,type:apparatus,axis,soles,profiles,openings,onsets,stop,breaks,levels,frames:floorViews(frames.filter(Boolean),balls),
+  const data={w,h,fps,duration,precision,type:apparatus,axis,soles,profiles,openings,stags,vertical,onsets,stop,breaks,levels,frames:floorViews(frames.filter(Boolean),balls),
    apparatus:apparatus==='볼'?[]:gear.tracks,balls,falls:gear.falls,floor:camera.floor,rims:apparatus==='볼'?[]:gear.rims}
   const {events,music,ending,range,finish}=assessRecording(data)
   const readings=readFrames(frames)
@@ -1004,7 +1363,7 @@ export function replayMeasurements(raw){
  const located=p=>point(p)&&p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1
  if(!sequence(soles,72)||soles.some((p,i)=>i&&p.t-soles[i-1].t<.05||
     p.width!=null&&(!Number.isInteger(p.width)||p.width<12||p.width>28||!Number.isFinite(p.rise)||![-1,1].includes(p.dir)))||
-    frames.some(f=>f.proneView!=null&&typeof f.proneView!=='boolean'||f.heelLift!=null&&(!Number.isFinite(f.heelLift)||Math.abs(f.heelLift)>.75)||
+    frames.some(f=>f.profileSide!=null&&![1,-1].includes(f.profileSide)||f.proneView!=null&&typeof f.proneView!=='boolean'||f.heelLift!=null&&(!Number.isFinite(f.heelLift)||Math.abs(f.heelLift)>.75)||
       f.obliquity!=null&&(!Number.isFinite(f.obliquity)||Math.abs(f.obliquity)>67)||
       f.wrists!=null&&(!Array.isArray(f.wrists)||f.wrists.length>2||new Set(f.wrists.map(p=>p?.id)).size!==f.wrists.length||
        f.wrists.some(p=>!located(p)||![15,16].includes(p.id)||!Number.isFinite(p.dx)||!Number.isFinite(p.dy)||Math.hypot(p.dx,p.dy)>1.881))))invalid()
@@ -1024,7 +1383,18 @@ export function replayMeasurements(raw){
  const duration=d.duration??Math.max(last,apparatus.at(-1)?.t||0)+1/fps
  if(!Number.isFinite(duration)||duration<=0||duration<last-.02)invalid()
  const type=['후프','곤봉','리본','볼','줄'].includes(d.type)?d.type:'자동'
- const {w,h,stop,breaks,levels,balls,profiles,openings}=d
+ const {w,h,stop,breaks,levels,balls,profiles,openings,stags,vertical}=d
+ if(vertical!=null&&(!sequence(vertical,126)||vertical.some(p=>!located(p)||p.t>duration||
+    !Number.isFinite(p.at)||Math.abs(p.t-p.at)>.95||!Number.isInteger(p.angle)||p.angle<1||p.angle>34||
+    !Number.isInteger(p.n)||p.n<36||p.n>53||!Number.isInteger(p.ends)||p.ends<8||p.ends>15||
+    !Number.isInteger(p.edges)||p.edges<5||p.edges>p.n)))invalid()
+ if(stags!=null&&(!sequence(stags,208)||stags.some(p=>!located(p)||p.t>duration||
+    !Number.isFinite(p.at)||Math.abs(p.t-p.at)>.236||![-1,1].includes(p.dir)||
+    p.launch!=null&&(!Array.isArray(p.launch)||p.launch.length!==3||p.launch.some(q=>!located(q)||
+     !Number.isFinite(q.t)||q.t<0||q.t>duration||Math.abs(q.t-p.at)>.24||!Number.isFinite(q.r)||q.r<=0||q.r>.32))||
+    !Number.isFinite(p.opening)||p.opening<119||p.opening>218||
+    !Number.isInteger(p.straight)||p.straight<31||p.straight>40||
+    !Number.isInteger(p.returned)||p.returned<7||p.returned>22)))invalid()
  if(openings!=null&&(!sequence(openings,104)||openings.some(p=>!located(p)||p.t>duration||
     !Number.isFinite(p.at)||Math.abs(p.t-p.at)>.235||!Number.isInteger(p.angle)||p.angle< -26||p.angle>42||
     !Number.isInteger(p.n)||p.n<22||p.n>39||!Number.isInteger(p.ends)||p.ends<4||p.ends>10)))invalid()
@@ -1038,7 +1408,7 @@ export function replayMeasurements(raw){
  if(breaks!=null&&(!Array.isArray(breaks)||breaks.length>1000||!breaks.every(Number.isFinite)))invalid()
  const music=d.music&&['beats','hits','compared','aligned'].every(k=>Number.isFinite(d.music[k]))?
   {beats:d.music.beats,hits:d.music.hits,compared:d.music.compared,aligned:d.music.aligned}:undefined
- const data={frames:floorViews(frames,balls),fps,w,h,duration,type,apparatus,...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
+ const data={frames:floorViews(frames,balls),fps,w,h,duration,type,apparatus,...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(stags?{stags}:{}),...(vertical?{vertical}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
  const result=assessRecording(data)
  return {...result,duration,type,measurements:{...data,music:result.music,ending:result.ending,range:result.range},readings:readFrames(frames)}
 }
@@ -1050,11 +1420,12 @@ export function assessRecording(data){
  const type=balls.length?'볼':data.type||'자동',tracks=type==='볼'?[]:data.apparatus||[]
  const duration=data.duration??((frames.at(-1)?.t??0)+1/fps)
  const events=refineLeaps(detect(frames).map(e=>supportValue(e,frames,data.soles)),data.profiles)
- for(const jump of reviewJumps(events,frames,fps)){
+ for(const jump of stagDecisions(reviewJumps(events,frames,fps),data.stags,frames,balls)){
   const i=events.findIndex(e=>['air','spread','pivot','lift'].includes(e.code)&&Math.abs(e.t-jump.t)<.38)
   if(i>=0)events.splice(i,1)
   events.push(jump)
  }
+ events.push(...verticalDecisions(frames,data.vertical,events))
  const traces=type==='자동'?autoEquipmentEvents(tracks):equipmentEvents(tracks)
  const rings=tracks.filter(p=>p.r)
  const axis=['후프','자동'].includes(type)&&data.axis?.length?axisDifficulty(frames,rings,data.axis):[]
@@ -1066,7 +1437,8 @@ export function assessRecording(data){
  const ball=ballActions(balls,frames,events,rules)
  events.push(...openingDecisions(frames,data.openings,[...events,...ball.events]))
  const fallsHere=falls.filter(e=>!controlledElsewhere(balls,e)&&!airborneAt(balls,e.t)&&!ball.impacts.some(b=>e.t>=b.start-.1&&e.t<=b.end+.1)&&
-  !ball.losses.some(b=>Math.abs(e.t-b.t)<.48))
+  !ball.losses.some(b=>Math.abs(e.t-b.t)<.48)&&
+  !ball.events.some(b=>b.code.startsWith('drop')&&e.t>=b.start-.12&&e.t<=b.end+.12))
  events.push(...traces,...ball.events,...ball.losses,...fallsHere.map(e=>({...e})))
  const ending=confirmEnding(endingCue(frames,duration),frames,{duration,balls,stop,breaks:data.breaks})
  let music=data.music,beats
@@ -1164,7 +1536,7 @@ export function checkedScenes(rows,sound,finishAt){
    const unique=new Set(Array.isArray(row.criteria)?row.criteria.filter(s=>typeof s==='string'&&s.trim().length>1).map(s=>s.replace(/\s+/g,'').slice(0,18)):[])
    if(unique.size<2){
     const review=({daHoop:'passReview',daFloorRoll:'floorRollReview',daClub:'circleReview',daMill:'circleReview',
-     daThrow:'flightReview',daCatch:'flightReview',daSmall:'flightReview',daSpinThrow:'flightReview',daTwinThrow:'flightReview',daTwinSmall:'flightReview'})[code]
+     daThrow:'flightReview',daCatchRebound:'flightReview',daCatch:'flightReview',daSmall:'flightReview',daSpinThrow:'flightReview',daTwinThrow:'flightReview',daTwinSmall:'flightReview'})[code]
     if(!review)continue
     code=review;why='난도 기준 두 가지 확인 필요 / '+why
    }else why=[...unique].slice(0,2).join(', ')+' / '+why
@@ -1227,6 +1599,8 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   const {frames,duration,fps,type}=measurements
   if(Math.abs(duration-v.duration)>.65)return
   const {w,h}=sampleSize(v.videoWidth,v.videoHeight,'auto')
+  const vertical=measurements.vertical??await scanVertical(v,frames,signal)
+  const stags=measurements.stags??await scanStags(v,frames,fps,signal,measurements.balls)
   const profiles=measurements.profiles??await scanLeaps(v,frames,signal)
   const openings=measurements.openings??await scanOpenings(v,frames,signal)
   const soles=measurements.soles??await scanSupport(v,frames,signal)
@@ -1237,7 +1611,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    stop:audio?.stop??measurements.stop,onsets:measurements.onsets?.length?measurements.onsets:
    audio?.map(b=>[b.t,b.strength??null,b.low?.t??null,b.low?.strength??null])}
   const disks=!measurements.balls&&ballCamera(type)
-  if(!disks&&measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings})
+  if(!disks&&measurements.floor&&measurements.rims)return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,stags,vertical})
   const ending=endingCue(frames,duration),at=ending?.t??duration
   const camera=floorCamera(w,h),side=240,rims=[]
   const ctx=canvas(side,side).getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
@@ -1272,7 +1646,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
    if(rim&&rim.x>0&&rim.x<1&&rim.y>0&&rim.y<1)rims.push(rim)
   }
   const balls=disks?disks.result():measurements.balls
-  return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,balls,
+  return replayMeasurements({...measurements,...sound,axis,soles,profiles,openings,stags,vertical,balls,
    type:type==='자동'&&balls?.length?'볼':type,floor:measurements.floor??camera.floor,rims:measurements.rims??rims})
  }finally{v.removeAttribute('src');v.load()}
 }
