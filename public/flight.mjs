@@ -406,7 +406,8 @@ export function readStrand(scan,buf,w,h,t){
  const grip=shinContact(buf,w,h,a)
  const cap=Array.from(v.pts).filter(k=>k/w<=v.minY+6)
  const u=cap.reduce((a,k)=>a+k%w,0)/cap.length/w
- return {t,...(grip?{grip}:{}),x:a,top,bottom:baseY,width:(v.maxX-v.minX)/w,
+ const view=catchView(buf,w,h)
+ return {t,...(view?{view}:{}),...(grip?{grip}:{}),x:a,top,bottom:baseY,width:(v.maxX-v.minX)/w,
   rise:Math.max(...[u-dx,u+dx,u-dx*.58,u+dx*.58].map(c=>area(c,top))),
   across:Math.max(limb(x(base),baseY-.032),limb(x(base),baseY-.062)),
   ...(trailing?{tailX:x(trailing),tailY:trailing.maxY/h}:{})}
@@ -416,6 +417,7 @@ export function validStrands(rows,duration){
  const percent=n=>Number.isInteger(n)&&n>=0&&n<=100
  return Array.isArray(rows)&&rows.length<=420&&rows.every((q,i)=>q&&Number.isFinite(q.t)&&q.t>=0&&
   q.t<=duration&&(!i||q.t-rows[i-1].t>.048)&&pos(q.x)&&pos(q.top)&&pos(q.bottom)&&q.bottom>=q.top&&
+  (q.view==null||validCatchView(q.view))&&
   (q.grip==null||pos(q.grip.x)&&pos(q.grip.y)&&Number.isInteger(q.grip.n)&&q.grip.n>=3&&q.grip.n<=576)&&
   pos(q.width)&&percent(q.rise)&&percent(q.across)&&
   (q.tailX==null&&q.tailY==null||pos(q.tailX)&&pos(q.tailY)))
@@ -663,7 +665,7 @@ export function validKicks(rows,duration){
   (!i||p.t-rows[i-1].t>.048)&&ok(p.at,0,duration)&&Math.abs(p.t-p.at)<=.49&&
   int(p.deg,-117,117)&&int(p.tip,12,25)&&Array.isArray(p.bands)&&p.bands.length<=3&&
   p.bands.every((b,j)=>b&&int(b.band,0,2)&&(!j||b.band>p.bands[j-1].band)&&
-   int(b.high,0,230400)&&int(b.n,0,230400)&&(!b.n||ok(b.x,0,1)&&ok(b.top,0,1)&&ok(b.bottom,b.top,1))))
+   (b.alignment==null||int(b.alignment,-1000,1000))&&int(b.high,0,230400)&&int(b.n,0,230400)&&(!b.n||ok(b.x,0,1)&&ok(b.top,0,1)&&ok(b.bottom,b.top,1))))
 }
 // A throw needs an extended leg sweeping overhead and a strip of the
 // same colour moving with the distal leg, then leaving it vertically.
@@ -689,7 +691,7 @@ function kickRelease(e,frames,kicks){
    if(band.n>=8&&mid?.n>=8&&last?.high>=60&&last.high>Math.max(band.high,mid.high)*1.6&&
       !last.n&&band.top-mid.top>.4*f.size&&band.top-mid.top<1.6*f.size&&
       (band.x-f.hips.x)*Math.sign(a.deg)*f.ratio>.75*f.size&&
-      Math.abs(band.x-mid.x)*f.ratio<.54*f.size&&Math.abs(band.top-f.hips.y)<.62*f.size)return true
+      Math.abs(band.x-mid.x)*f.ratio<.54*f.size&&Math.abs(band.top-f.hips.y)<.62*f.size)return end
   }
  }
  return false
@@ -823,4 +825,410 @@ export function kickBoomerangs({frames,strands,ribbon,cycle},events){
    why:'뒤로 올린 다리 쪽에서 리본이 솟고 반대쪽에 손이 보입니다. 손을 쓰지 않은 던지기로 추정했습니다. 화면 전환 전후 스틱의 궤적은 확인이 필요합니다.'})
  }
  return out
+}
+
+
+
+// Individual §4.8.1. A slowing last chainé can fall outside the
+// constant-cadence run. Require two consecutive half turns with a
+// broad–narrow–broad projection each, corroborated above the carpet
+// and by the whole silhouette. A narrow leg crossing alone is insufficient.
+function thirdChaine(track,poses,w,run){
+ // Recover the measured boundary of turn two if the cadence
+ // detector already followed a third turn. The mean period cannot
+ // locate a particular return when the gymnast slows down.
+ if(run.rotations>2){
+  const prefix=periodRun(track.filter(p=>p.t<run.end-.24))
+  if(!prefix||prefix.start!==run.start||prefix.end>=run.end)return
+  return thirdChaine(track,poses,w,prefix)
+ }
+ const unit=track.map(p=>Math.max(p.b-p.a,2*Math.sqrt(p.n))).sort((a,b)=>a-b)[track.length>>1]
+ const period=(run.end-run.start)/run.rotations
+ if(run.rotations<2||period<.32||period>.87)return
+ const tail=track.filter(p=>p.t>=run.start+2*period-.001&&p.t<=run.start+3.56*period)
+ if(tail.length<9)return
+ const a=tail[0]
+ const hasValley=(u,v)=>tail.some(p=>p.t-u.t>.064&&v.t-p.t>.064&&
+  Math.min(u.width,v.width)-p.width>=.145*unit&&
+  Math.min(u.mass,v.mass)-p.mass>=.78*unit&&
+  Math.min(u.above,v.above)-p.above>=.5*unit)
+ for(const b of tail){
+  const half=b.t-a.t
+  if(half<.16||half>.43||half<.34*period||half>.83*period||!hasValley(a,b))continue
+  for(const c of tail){
+   const next=c.t-b.t
+   if(next<.16||next>.43||Math.abs(next-half)>.29*half||
+     c.t-a.t<.72*period||c.t-a.t>1.56*period||!hasValley(b,c))continue
+   const last=tail.filter(p=>p.t<=c.t)
+   if(last.length<9||last.some((p,i)=>!p.width||p.dx>.67*unit||p.b-p.a<.53*unit||
+      p.b-p.a>1.38*unit||i&&(p.t-last[i-1].t>.106||Math.abs(last[i-1].x-p.x)>.42*unit||
+      Math.abs(last[i-1].horizon-p.horizon)>.14*unit)))continue
+   const flight=last.filter(p=>p.top!=null&&p.bot<p.a-1.55*unit&&p.top<p.a-2.6*unit)
+   if(flight.length<last.length*.75||flight.at(-1).t<c.t-.075||flight[0].t>a.t+.075)continue
+   const upright=poses.filter(f=>f.t>=a.t-.001&&f.t<=c.t+.001&&f.conf>=.3)
+   if(upright.length<4||upright[0].t>a.t+.12||upright.at(-1).t<c.t-.12||
+     upright.some((f,i)=>f.tilt>23||!f.hips||i&&f.t-upright[i-1].t>.21||
+      !last.some(p=>Math.abs(p.t-f.t)<.07&&Math.abs(f.hips.x*w-p.x)<.43*unit)))continue
+   return c.t
+  }
+ }
+}
+export function refineBody(data,events){
+ if(data.cycle==='2022'||!data.flights?.length||!data.frames?.length||!data.w||!data.h)return
+ const scale=Math.min(1,480/Math.max(data.w,data.h)),w=Math.round(data.w*scale),h=Math.round(data.h*scale)
+ for(const g of airWindows(data.flights,w,h,true)){
+  const run=periodRun(g)
+  if(!run)continue
+  const e=events.find(e=>e.code==='risk'&&!e.manual&&!e.axisRelease&&!e.linkedRoll&&
+   !e.footRelease&&!e.legCatch&&!e.extraTurn&&e.start<=g[0].t&&e.end>=g.at(-1).t&&
+   e.t>=run.start&&e.t<=run.end)
+  if(!e||events.some(p=>p.t>=e.start-.1&&p.t<=e.end+.19&&
+    (p.code.startsWith('drop')||['step','fall','support','catchBody','catchHelp'].includes(p.code))))continue
+  const end=thirdChaine(g,data.frames,w,run)
+  if(end==null)continue
+  e.extraTurn=true
+  e.metric='높은 던지기 / 비행 중 3회전'
+  e.why='리본이 공중에 있는 동안 상체 윤곽이 넓어졌다 좁아지는 변화가 두 번 더 이어졌습니다. 세 번째 회전을 추정해 0.100점을 더했습니다.'
+ }
+}
+
+// Measure the actual release/apex before looking at the music. A hand
+// or hip acceleration a few frames away can be part of the same action.
+export function ribbonAccents(data,events,hits){
+ if(data.cycle==='2022')return hits
+ const peaks=[]
+ for(const e of events){
+  if(e.manual||!Number.isFinite(e.start)||!Number.isFinite(e.end))continue
+  let t,label
+  if(e.code==='turningSplit'&&e.backbend&&e.t>e.start&&e.t<e.end){
+   t=e.t;label='회전 도약 정점'
+  }else if(e.code==='risk'&&e.footRelease&&data.frames?.length){
+   const release=kickRelease(e,data.frames,data.kicks)
+   if(!release)continue
+   t=release.t;label='발로 던지기'
+  }else continue
+  if(!peaks.some(p=>Math.abs(p.t-t)<.24))peaks.push({t,x:e.x,y:e.y,conf:.68,label,strength:2,silhouette:true})
+ }
+ return hits.filter(p=>!peaks.some(q=>Math.abs(q.t-p.t)<.24)).concat(peaks).sort((a,b)=>a.t-b.t)
+}
+
+// Store only the alignment of the silk with the head / shoulder axis.
+// Raw head coordinates stay local and are never needed on JSON replay.
+export function kickProjections(kicks,frames){
+ if(!kicks?.length)return kicks
+ return kicks.map(p=>{
+  const f=frames.find(q=>Math.abs(p.at-q.t)<.001)
+  if(!f?.head||!(f.head.visibility>=.35)||f.tilt<143)return p
+  const {head}=f,dx=(head.x-f.shoulders.x)*f.ratio,dy=head.y-f.shoulders.y
+  const n=Math.hypot(dx,dy)
+  if(!(n>.16*f.size))return p
+  return {...p,bands:p.bands.map(b=>{
+   if(!b.n)return b
+   const vx=(b.x-head.x)*f.ratio,vy=b.top-head.y,r=Math.hypot(vx,vy)
+   if(!(r>2.12*f.size))return b
+   return {...b,alignment:Math.round(1000*(dx*vx+dy*vy)/(n*r))}
+  })}
+ })
+}
+
+// §4.6 vertical group 2. A turn can begin still standing and finish
+// seated. Track alternating side and broad projections through the
+// change in height. Never use a lying catch alone to infer a rotation.
+function seatedChain(g,frames,w){
+ const body=g.map(p=>Math.max(p.b-p.a,2*Math.sqrt(p.n))).sort((a,b)=>a-b)[g.length>>1]
+ const poses=frames.filter(f=>f.t>=g[0].t&&f.t<=g.at(-1).t&&f.conf>=.25)
+ const stand=poses.filter(f=>f.tilt<26&&f.anchor&&f.anchor.y-f.hips.y>1.02*f.size)
+ if(stand.length<2)return
+ const start=stand.find((f,i)=>stand[i+2]?.t-f.t<.36)
+ if(!start)return
+ const low=poses.filter(f=>f.t>start.t&&f.tilt<48&&!f.anchor&&
+   f.hips.y>start.hips.y+.84*start.size&&f.hips.y>=start.anchor.y-.49*start.size)
+ if(low.length<5||low[0].t-start.t>.76)return
+ const val=p=>p.mass
+ const crests=g.filter((p,i)=>i&&i+1<g.length&&p.width>=.45*body&&
+  val(p)>=val(g[i-1])&&val(p)>val(g[i+1]))
+ const valley=(a,b)=>g.some(p=>p.t>a.t+.079&&p.t<b.t-.079&&
+   p.width<=Math.min(a.width,b.width)-.145*body&&
+   p.mass<=Math.min(a.mass,b.mass)-1.06*body)
+ const check=ph=>{
+  if(ph.length===5){
+   const [a,b,c,d,e]=ph
+   if(b.t>=low[0].t||c.t<low[0].t-.16||d.t<low[0].t+.15||
+      Math.abs((c.t-a.t)-(e.t-c.t))>.21||!low.some(f=>Math.abs(e.t-f.t)<.115))return
+   const path=g.filter(p=>p.t>=a.t&&p.t<=e.t)
+   if(path.length<19||path.some((p,i)=>i&&(p.t-path[i-1].t>.09||
+     Math.abs(p.x-path[i-1].x)>.53*body||Math.abs(p.b-path[i-1].b)>.34*body)))return
+   const dir=Math.sign(e.x-a.x)
+   if(Math.abs(e.x-a.x)<body*.78||ph.some((p,i)=>i&&(p.x-ph[i-1].x)*dir<body*.15))return
+   const people=poses.filter(f=>f.t>=a.t&&f.t<=e.t)
+   if(people.length<8||people.some((f,i)=>f.tilt>58||i&&f.t-people[i-1].t>.26||
+    !path.some(p=>Math.abs(p.t-f.t)<.073&&Math.abs(f.hips.x*w-p.x)<.46*body)))return
+   const high=g.filter(p=>p.top!=null&&p.a-p.top>2.6*body&&p.a-p.bot>1.55*body)
+   if(!high.some(p=>p.t<=a.t&&a.t-p.t<.33)||!high.some(p=>p.t>=e.t&&p.t-e.t<.3)||
+     high.filter(p=>p.t>=c.t&&p.t<=e.t).length<5)return
+   return ph
+  }
+  const prev=ph.at(-1)
+  for(const p of crests){
+   if(!prev?Math.abs(p.t-start.t)>.23:p.t-prev.t<.24||p.t-prev.t>.46||!valley(prev,p))continue
+   const match=check([...ph,p])
+   if(match)return match
+  }
+ }
+ return check([])
+}
+export function refineFloor(data,events){
+ if(data.cycle==='2022'||!data.flights?.length||!data.frames?.length||!data.w||!data.h)return
+ const scale=Math.min(1,480/Math.max(data.w,data.h)),w=Math.round(data.w*scale),h=Math.round(data.h*scale)
+ for(const g of airWindows(data.flights,w,h,true)){
+  const e=events.find(e=>e.code==='daCatch'&&e.airReview===true&&!e.manual&&e.t>=g.at(-1).t&&e.t<=g.at(-1).t+.45)
+  if(!e||events.some(p=>p!==e&&p.t>=g[0].t-.6&&p.t<=e.end+.13&&
+   (p.code.startsWith('drop')||['risk','step','fall','support','catchBody','catchHelp'].includes(p.code))))continue
+  const turns=seatedChain(g,data.frames,w)
+  if(!turns)continue
+  const prior=data.ribbon?.findLast(p=>p.t<g[0].t&&p.t>g[0].t-.66&&p.gap<.8)
+  if(!prior)continue
+  const launch=seatedLaunch(data,g,turns)
+  delete e.airReview
+  e.code='risk';e.start=prior.t;e.seated=true;e.legCatch=true
+  e.metric='선 자세에서 바닥으로 / 두 바퀴 / 다리로 받기'
+  e.why='리본이 떠 있는 동안 선 자세에서 무릎을 거쳐 바닥에서 도는 두 바퀴를 추정했습니다. 다리로 받은 동작은 수구난도와 중복 계산하지 않습니다. 던질 때의 회전 종류와 스틱 고정을 확인하세요.'
+  if(launch){
+   e.seatedRelease=true
+   e.start=launch.t
+   if(launch.behind)e.footRelease=true
+   e.metric='거꾸로 돌며 발로 던지기 / 바닥까지 두 바퀴 / 다리로 받기'
+   e.why='다리와 리본이 함께 솟고 한 발로 착지한 뒤, 무릎을 거쳐 두 바퀴를 돈 것으로 추정했습니다. '+(launch.behind?'얼굴 반대편으로 던진 것으로 보입니다. ':'')+'던질 때 회전 종류가 앞선 동작과 달랐는지와 스틱을 잡았는지 확인하세요.'
+  }
+ }
+}
+// One uninterrupted inverted throw before a pair of seated turns.
+// Use body coordinates on each side of the camera cut. Do not connect
+// positions from different lens scales. Only the landing foot is
+// followed into the first turn.
+function seatedLaunch({kicks,frames},g,turns){
+ if(!kicks?.length)return
+ const start=turns[0].t,wide=g[0].t
+ const shoulder=f=>(f.shoulders.x-f.hips.x)*f.ratio/f.size
+ const up=frames.filter(f=>f.t>=wide-.43&&f.t<wide&&f.size>=.075&&
+  f.tilt>=143&&f.conf>=.28&&f.wrist&&f.wrist.y>=f.shoulders.y+.61*f.size)
+ for(const f of up){
+  const entry=frames.findLast(a=>a.t>=f.t-.42&&a.t<f.t&&a.anchor&&a.conf>=.36&&a.tilt<42)
+  const lean=entry&&frames.find(a=>a.t>entry.t&&a.t<f.t&&a.anchor&&a.tilt>55&&
+    a.tilt<132&&a.conf>.33&&Math.abs(shoulder(a))>.65)
+  if(!lean||shoulder(f)*shoulder(lean)<.17)continue
+  const path=frames.filter(a=>a.t>=wide&&a.t<=start+.22&&a.conf>=.3&&a.size<f.size*.55)
+  const back=path.filter(a=>a.tilt>=134&&shoulder(a)*shoulder(lean)<-.25)
+  if(back.length<2||back.at(-1).t-back[0].t>.28||back[0].t-f.t>.67)continue
+  const exit=path.find(a=>a.t>back.at(-1).t&&a.tilt>=44&&a.tilt<118&&
+   shoulder(a)*shoulder(lean)<-.55)
+  if(!exit||exit.t>start||start-exit.t>.24)continue
+  const feet=path.filter(q=>q.t>exit.t&&q.tilt<43&&q.contacts?.length)
+  if(feet.length<2||feet[0].t>start+.065||feet.at(-1).t-feet[0].t<.085||
+   !path.some(q=>q.t>=start&&q.tilt<20&&q.anchor))continue
+  const foot=feet[0].contacts[0]
+  if(foot.id<27||feet.some(q=>q.contacts.some(p=>p.id!==foot.id||
+    Math.abs(foot.x-p.x)*q.ratio>.43*q.size||Math.abs(foot.y-p.y)>.54*q.size)))continue
+  const air=g.filter(p=>p.t<=start&&p.top!=null&&p.a-p.top>2.6*(p.b-p.a)&&
+    p.a-p.bot>1.5*(p.b-p.a))
+  if(air.length<4||air[0].t-f.t>.4||air.at(-1).t<start-.22||
+    !air.some(p=>p.top<air[0].top-1.65*(air[0].b-air[0].a)))continue
+  const sweep=kicks.filter(p=>Math.abs(p.at-f.t)<.01&&Math.abs(p.t-f.t)<.16)
+  for(const a of sweep){
+   if(Math.abs(a.deg)<62||Math.abs(a.deg)>112||a.tip<15||a.deg*shoulder(lean)>=0)continue
+   const b=sweep.find(q=>q.t>a.t&&q.t<a.t+.069&&q.tip>=15&&q.deg*a.deg>0&&
+    Math.abs(q.deg)<58&&Math.abs(a.deg-q.deg)>22&&Math.abs(a.deg-q.deg)<68)
+   if(!b)continue
+   const side=p=>(p.x-f.hips.x)*Math.sign(a.deg)*f.ratio/f.size
+   for(const first of a.bands){
+    const next=b.bands.find(v=>v.band===first.band)
+    if(first.n<18||!(next?.n>=18)||next.high<10||next.high<=first.high||
+     side(first)<1.08||side(first)>2.55||Math.abs(side(first)-side(next))>.64||
+     Math.abs(first.top-f.hips.y)>.66*f.size||first.top-next.top<1.11*f.size||
+     next.bottom>=f.hips.y-.76*f.size)continue
+    const behind=Number.isFinite(next.alignment)&&next.alignment< -900
+    return {t:a.t,behind}
+   }
+  }
+ }
+}
+
+// A last turn may continue through the catch, even though the wide
+// camera view ends earlier. Measure both the legs against the carpet
+// and the arms against a dark background. Abstain if the view is busy.
+export function catchView(buf,w,h){
+ const lo=Math.round(.12*w),hi=w-lo
+ const total=(x,y)=>{const i=(y*w+x)*4;return buf[i]+buf[i+1]+buf[i+2]}
+ let floor
+ for(let y=Math.floor(h*.46);y<h*.81;y++){
+  let bright=0
+  for(let x=lo;x<hi;x+=3)if(total(x,y)>440)bright++
+  if(bright>(hi-lo)*.22){floor=y;break}
+ }
+ if(!floor)return
+ const y=floor+Math.round(.07*h)
+ let left=w,right=0,n=0
+ for(let i=lo;i<hi;i++)if(total(i,y)<464){left=Math.min(i,left);right=i;n++}
+ const span=right-left+1,center=Math.round((right+left)/2)
+ if(n<h*.023||n>h*.12||span>.27*h||center<h*.41||center>w-.41*h)return
+ const measure=(x1,x2,y1,y2,skin)=>{
+  let count=0
+  for(let j=Math.max(0,floor+Math.round(y1*h));j<floor+y2*h;j++)
+   for(let i=center+Math.round(x1*h);i<center+x2*h;i++){
+    const k=(j*w+i)*4,r=buf[k],g=buf[k+1],b=buf[k+2]
+    if(skin===2?Math.max(r,g,b)-Math.min(r,g,b)>74:skin?r>80&&g>45&&g<202&&r-g>8&&r-g<82&&g-b>-4&&g-b<66:
+      r+g+b>104&&r+g+b<610&&Math.max(r,g,b)-Math.min(r,g,b)<86)count++
+   }
+  return count
+ }
+ return {x:center/w,y:floor/h,legs:span/h,
+  left:measure(-.36,-.135,-.31,-.13,false),right:measure(.135,.36,-.31,-.13,false),
+  back:measure(-.08,.08,-.275,-.135,true),lift:measure(-.13,.13,-.42,-.305,true),
+  fall:measure(-.067,.067,-.515,-.377,2),torso:measure(-.14,.14,-.285,-.13,false)}
+}
+export function validCatchView(v){
+ return !!v&&[v.x,v.y,v.legs].every(n=>Number.isFinite(n)&&n>=0&&n<=1)&&
+  ['left','right','back','lift','fall','torso'].every(k=>Number.isInteger(v[k])&&v[k]>=0&&v[k]<=480*480)
+}
+
+// FIG individual §§4.8.1, 4.8.4. Require both outer half-turns:
+// front to rear before a complete three-turn run and rear to front
+// with the catch. A new turn initiated after retrieval is excluded.
+export function refineFourth(data,events){
+ if(data.cycle==='2022'||data.type!=='리본'||!data.strands?.length||!data.frames?.length||
+    !data.flights?.length||!(data.w>0&&data.h>0))return
+ const h=Math.round(data.h*Math.min(1,480/Math.max(data.w,data.h))),area=h*h
+ for(const e of events){
+  if(e.code!=='risk'||e.manual||!e.extraTurn||e.catchTurn||e.axisRelease||e.linkedRoll||e.legCatch||e.footRelease)continue
+  const g=data.flights.filter(p=>p.t>=e.start&&p.t<=e.end)
+  if(g.length<20||g.some((p,i)=>i&&(p.t-g[i-1].t>.11||Math.abs(p.horizon-g[i-1].horizon)>.025*h)))continue
+  const a=g[0].t,b=g.at(-1).t
+  const entry=data.frames.filter(f=>f.t>=e.start&&f.t>=a-.55&&f.t<a&&f.tilt<16&&f.conf>.5&&f.anchor)
+  const front=entry.filter(f=>f.facing<-.46)
+  const side=entry.filter(f=>f.t>front.at(-1)?.t&&Math.abs(f.profileSide)===1&&Math.abs(f.facing)<.26)
+  if(front.length<2||side.length<2||a-side.at(-1).t>.18||side.at(-1).t-front.at(-1).t>.29||
+    !data.frames.some(f=>f.t>a&&f.t<=a+.33&&f.facing<-.55&&f.conf>.48&&f.tilt<19))continue
+  const run=data.strands.filter(p=>p.t>b&&p.t<b+.72&&p.t<=e.end&&validCatchView(p.view))
+    .map(p=>({...p.view,t:p.t}))
+  if(run.length<9||run[0].t>b+.115||run.some((p,i)=>i&&(p.t-run[i-1].t>.106||
+    Math.abs(p.x-run[i-1].x)>.045||Math.abs(p.y-run[i-1].y)>.02)))continue
+  const rear=run.filter(p=>p.t<b+.21&&p.legs>.102&&p.back>.006*area&&p.fall<.00015*area)
+  if(rear.length<2)continue
+  const first=rear[0],toward=first.left<first.right?'right':'left',away=toward==='left'?'right':'left'
+  if(first[away]<.0015*area||first.lift<.00054*area)continue
+  const narrow=run.filter(p=>p.t>rear.at(-1).t&&p.t<b+.4&&p.legs<first.legs*.5&&
+    p.torso<first.torso*.87&&p.back<first.back*.7&&p[away]<first[away]*.55&&p.fall<.00024*area)
+  if(narrow.length<2||!narrow.some(p=>p.lift>.00064*area))continue
+  const sideEnd=narrow.at(-1).t
+  const catching=run.find(p=>p.t>sideEnd&&p.t<=sideEnd+.17&&p.fall>.00048*area&&
+    p.legs>.067&&p[toward]>first[toward]+area*.0015&&p.torso>narrow[0].torso*1.14)
+  if(!catching)continue
+  const finish=run.filter(p=>p.t>catching.t&&p.t<=catching.t+.26&&p.legs>=first.legs*.85&&
+    p.back<.4*first.back&&p.fall>Math.max(.0012*area,catching.fall*1.22)&&p.lift<.0003*area)
+  if(finish.length<2||!data.ribbon?.some(p=>p.t>finish.at(-1).t&&p.t<=finish.at(-1).t+.59&&p.span>1.6&&p.gap<.8)||
+    events.some(p=>p.t>=e.start&&p.t<=e.end+.12&&(p.code.startsWith('drop')||
+      ['support','fall','step','catchBody','catchHelp'].includes(p.code))))continue
+  e.catchTurn=true
+  e.metric='높은 던지기 / 비행 중 3회전 / 받으며 4회전 완성 추정'
+  e.why='연속 세 바퀴 전후에 정면에서 옆으로 도는 모습과, 받는 동안 다리가 모였다 벌어지며 상체 방향이 바뀌는 모습이 이어졌습니다. 화면 전환 전후의 회전과 실제 스틱 접촉 시점을 확인하세요.'
+ }
+}
+
+// Follow the moving leg on each side of its single support, through a
+// close-up following the long shot. Texture on the two sides of the
+// torso must also change. Do not join absolute coordinates across cuts.
+export function legView(px,w,h,t){
+ const step=Math.max(1,Math.round(h/100)),lo=Math.floor(w*.155),hi=w-lo
+ const sample=(x,y,mode)=>{
+  const i=(y*w+x)*4,r=px[i],g=px[i+1],b=px[i+2]
+  if(mode===0)return r+g+b>510
+  const skin=r-g>12&&g>=b&&r>68&&r+g+b<538
+  return mode===1?skin:mode===2?r+g+b<500:mode===3?skin:r+g+b<260
+ }
+ let y
+ for(let j=Math.floor(h*.4);j<.71*h;j++){
+  let n=0
+  for(let x=0;x<w;x+=step)if(sample(x,j,0))n++
+  if(n*step>w*.65){y=j;break}
+ }
+ if(!y)return
+ function row(dy,mode=1,from=lo,to=hi){
+  const a=[]
+  for(let x=from;x<to;x++)if(sample(x,y+Math.round(dy*h),mode))a.push(x)
+  return a
+ }
+ const base=row(.24)
+ if(base.length<.013*h||base.length>.095*h||base.at(-1)-base[0]>.35*h)return
+ const x=base[base.length>>1]
+ if(x<.36*h||x>w-.36*h)return
+ const scan=(d,mode)=>row(d,mode,x-Math.round(.265*h),x+Math.round(.265*h))
+ const hips=scan(.011,2)
+ if(hips.length<.04*h||hips.length>.23*h)return
+ const center=hips[hips.length>>1]
+ const mid=scan(.158,1),knee=scan(.097,1)
+ if(mid.length<.02*h||knee.length<.033*h||Math.abs(x-center)>.16*h)return
+ const part=(dy,mode)=>{
+  let n=0,c=0
+  for(let j=Math.round(h*(dy-.027));j<Math.round(h*(dy+.027));j++)
+   for(let i=center-Math.floor(.05*h);i<=center+Math.floor(.05*h);i++){
+    if(sample(i,y+j,mode))n++
+    c++
+   }
+  return Math.round(100*n/c)
+ }
+ return {t,y:y/h,x:center/w,anchor:x/w,foot:base.length/h,reach:(base.at(-1)-base[0])/h,
+  bias:(knee[0]+knee.at(-1)-2*x)/h,swing:(mid[0]+mid.at(-1)-2*x)/h,
+  width:(mid.at(-1)-mid[0])/h,torso:part(-.1,3),cloth:part(-.1,4),neck:part(-.16,3)}
+}
+
+export function validLegViews(rows,duration){
+ const unit=x=>Number.isFinite(x)&&x>=0&&x<=1
+ return Array.isArray(rows)&&rows.length<=420&&rows.every((q,i)=>q&&Number.isFinite(q.t)&&q.t>=0&&q.t<=duration&&
+  (!i||q.t-rows[i-1].t>.048)&&[q.x,q.y,q.anchor,q.foot,q.reach,q.width].every(unit)&&
+  unit(Math.abs(q.bias))&&unit(Math.abs(q.swing))&&[q.torso,q.cloth,q.neck].every(n=>Number.isInteger(n)&&n>=0&&n<=100))
+}
+
+// Individual §4.8.3. A step between the basic rotations and the late
+// rotation is permissible. Require motion before retrieval, a leg sweep
+// across a single support and a persistent reversal of the torso profile.
+export function crossesSupport(rows,grip,ratio){
+ if(rows.length<9||rows.at(-1).t-rows[0].t<.44||rows.some((p,i)=>i&&
+    (p.t-rows[i-1].t>.106||Math.abs(p.y-rows[0].y)>.025||Math.abs(p.x-rows[i-1].x)*ratio>.067)))return false
+ const faces=rows.filter(p=>p.foot<.033&&p.reach<.037&&p.width<.059&&p.neck>=35&&p.torso<=14&&p.cloth>=75)
+ if(faces.length<3||faces.at(-1).t-faces[0].t>.32||faces.at(-1).t-faces[0].t<.095||
+   faces.some((p,i)=>i&&p.t-faces[i-1].t>.06))return false
+ const a=faces[0],b=faces.at(-1)
+ const start=rows.filter(p=>p.t<a.t&&p.reach>.07&&p.width>.073&&p.neck<a.neck-15)
+ if(start.length<2||start[1].t-start[0].t>.115)return false
+ const spread=rows.find(p=>p.t<a.t&&p.t>=a.t-.16&&p.foot<.039&&p.reach<.048&&Math.abs(p.bias)>.12&&p.width>.077)
+ if(!spread||spread.t<=start[0].t)return false
+ const cross=rows.find(p=>p.t>b.t&&p.t<=b.t+.125&&p.foot<.039&&p.reach<.048&&p.width>.096&&
+  Math.abs(p.swing)>.084&&p.swing*spread.bias<0&&Math.abs(p.anchor-b.anchor)*ratio<.049)
+ if(!cross||cross.t>=grip.t||grip.t-cross.t>.47)return false
+ const end=rows.filter(p=>p.t>cross.t&&p.t<=grip.t+.025&&p.t-cross.t<.34&&p.torso>b.torso+23&&
+    p.cloth<b.cloth-15&&Math.abs(p.anchor-grip.x)*ratio<.091)
+ return end.length>=3&&end.at(-1).t-end[0].t>=.095&&end.some(p=>p.reach>.047&&p.foot>.031)&&
+  end.some(p=>p.neck>70)&&end.at(-1).t>=grip.t-.13
+}
+export function closeTurns(d,events){
+ if(d.cycle==='2022'||!d.legViews?.length||!d.strands?.length||!d.flights?.length||!d.frames?.length)return
+ const [w,h]=dimensions(d.w,d.h)
+ for(const e of events){
+  if(e.code!=='risk'||e.manual||!e.legCatch||!e.axisRelease||e.closeTurn||e.seated||e.extraTurn)continue
+  const g=airWindows(d.flights,w,h,true).find(g=>g[0].t>=e.start&&g.at(-1).t<e.end&&e.t>=g[0].t&&e.t<=g.at(-1).t)
+  if(!g)continue
+  const run=periodRun(g),cut=g.at(-1).t,ratio=w/h
+  if(!run||run.rotations!==2||cut-run.end>.44||run.end>cut+.04||
+     events.some(p=>p.t>=e.start&&p.t<=e.end+.12&&(p.code.startsWith('drop')||['support','step','fall','catchHelp','catchBody'].includes(p.code))))continue
+  const wide=d.frames.filter(f=>f.t>=run.end-.22&&f.t<=cut&&f.conf>.37&&f.anchor&&f.tilt<16&&f.size<.073)
+  if(wide.length<4||wide.at(-1).t<cut-.12||!wide.some(p=>p.wide>=45)||
+    !wide.some(p=>p.wide<24&&p.t>wide[0].t+.18))continue
+  const held=d.strands.find(p=>p.t>cut&&p.t<=e.end&&p.grip)
+  if(!held||held.t-cut<.42||held.t-cut>1.08)continue
+  const rows=d.legViews.filter(q=>q.t>cut&&q.t<=held.t+.025)
+  if(!rows.length||rows[0].t>cut+.115||!crossesSupport(rows,{t:held.t,x:held.grip.x},ratio))continue
+  e.closeTurn=true
+  e.metric=e.metric.replace('공중에서 2회','비행 중 2회 / 받으며 1회')
+  e.why='두 바퀴를 돈 뒤 다리가 지지발 양쪽을 지나고 상체가 정면에서 뒷면으로 돌아 다리로 받았습니다. 추가 한 바퀴로 추정했습니다. 카메라 전환 앞뒤가 이어지는지 확인하세요.'
+ }
 }

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {replayMeasurements} from './public/analyze.mjs'
-import {scorecard} from './public/score.mjs'
+import {scorecard,discrepancies} from './public/score.mjs'
 
 const panels=['body','app','d','a','e','p','total']
 export function predict(raw){
@@ -35,7 +35,9 @@ export function compare(predictions,expected){
   const missing=panels.filter(k=>!Number.isFinite(error[k]))
   const different=panels.filter(k=>Number.isFinite(error[k])&&error[k]!==0)
   const exact=missing.length?null:!different.length
-  return {index:i+1,type,exact,missing,different,score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
+  const detail=discrepancies(values,truth)
+  const mismatch=detail&&Object.fromEntries(Object.entries(detail).map(([k,v])=>[k,typeof v==='number'?v/1000:v]))
+  return {index:i+1,type,exact,missing,different,...(mismatch?{mismatch}:{}),score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
  })
  const stats={}
  for(const key of panels){

@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218k'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218k'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218k'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218k'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218l'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218l'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218l'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218l'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261218k',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261218l',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -571,7 +571,7 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
+     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
       progress('수구와 경계선 분석 중')
       try{

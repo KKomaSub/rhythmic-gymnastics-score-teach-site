@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218k'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218l'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]

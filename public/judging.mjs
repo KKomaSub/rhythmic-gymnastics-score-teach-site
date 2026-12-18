@@ -1,4 +1,4 @@
-import {floorCoverage} from './floor.mjs?v=261218k'
+import {floorCoverage} from './floor.mjs?v=261218l'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -221,10 +221,13 @@ export function attacks(beats){
   const full=b.strength>0?b.strength:0,low=b.low?.strength>0?b.low.strength:0
   if(!full&&!low)continue
   const t=full?b.t:b.low.t,power=Math.max(full,low*.86)+Math.min(full,low)*.42
+  // Retain an independently resolved bass onset for synchronization,
+  // but keep just one vote in the tempo grid.
+  const bass=full>0&&low>=full&&Math.abs(b.low.t-t)<=.081?b.low.t:null
   const last=notes.at(-1)
   if(last&&t-last.t<.107){
-   if(power>last.power){last.t=t;last.power=power}
-  }else notes.push({t,power})
+   if(power>last.power){last.t=t;last.power=power;delete last.bass;if(bass!=null)last.bass=bass}
+  }else notes.push({t,power,...(bass!=null?{bass}:{})})
  }
  return notes
 }
@@ -287,11 +290,12 @@ export function phraseMarks(hits,notes){
   const major=near.filter(p=>Math.abs(p.t-h.t)<.31).reduce((m,p)=>Math.max(m,p.power),0)
   // Preserve syncopation on an audible subdivision. In a denser phrase a
   // very weak onset alone should not outweigh a clearly accented beat.
-  const alternative=near.some(p=>p.power>=Math.max(.52*power,.4*major)&&Math.abs(h.t-p.t)<.133)
+  const distance=p=>Math.min(Math.abs(h.t-p.t),Math.abs(h.t-(p.bass??p.t)))
+  const alternative=near.some(p=>p.power>=Math.max(.52*power,.4*major)&&distance(p)<.133)
   const on=abs<.13||alternative||pulse&&Math.abs(pulse.offset)<Math.min(.104,.27*pulse.period)
   const strong=Math.max(a.power,b.power)>=power*1.15
   marks.push({...h,delta,pulse,on:!!on,strong,gap:b.t-a.t,
-   nearest:Math.min(...near.map(p=>Math.abs(h.t-p.t)))})
+   nearest:Math.min(...near.map(distance))})
  }
  return marks
 }
@@ -350,7 +354,8 @@ export function phrasingFaults(marks,events,levels){
     Math.abs((h.t-q.t)/h.pulse.period-Math.round((h.t-q.t)/h.pulse.period))<.12))continue
   const support=others.filter(q=>q.on).length
   const separate=off.some(q=>q!==h&&Math.abs(q.t-h.t)<2.85)
-  if(!separate&&(!h.strong||support<2)||!h.strong&&!support&&h.pulse.beats<7)continue
+  const isolated=h.silhouette&&h.nearest>=.20&&h.conf>=.58&&h.pulse.cover>=.7&&support>=1
+  if(!separate&&(!h.strong||support<2&&!isolated)||!h.strong&&!support&&h.pulse.beats<7)continue
   const delta=Math.abs(h.delta).toFixed(2)+'초 '+(h.delta>0?'늦음':'빠름')
   const action=h.label||'동작 정점'
   faults.push({t:h.t,x:h.x,y:h.y,code:'rhythm',action,metric:'가까운 강세보다 '+delta,
@@ -502,9 +507,21 @@ export function danceCapacity(frames,events,stops,window,table){
  }
  return {possible:Math.min(2,windows.length),windows,blocks,shortfalls}
 }
-function completeView(frames,notes,marks,window,ending){
+// A recording may stop just after a still ending on the floor. Confirm
+// a sustained horizontal pose through the very end before inferring a
+// missing full-routine requirement. Never change the timer here.
+export function heldFloorFinish(data,ending){
+ if(!ending||data.type!=='리본'||data.cycle==='2022'||data.duration<87||data.duration>93||
+    ending.weight<1.8||!(ending.until>=data.duration-.24&&ending.until-ending.t>=.65))return false
+ const tail=data.frames.filter(f=>f.t>=ending.t&&f.t<=ending.until)
+ if(tail.length<7||span(tail)<.65)return false
+ const mid=tail[tail.length>>1]
+ return tail.every((f,i)=>f.hips&&f.size>.07&&f.conf>=.34&&!f.anchor&&Math.abs(f.tilt-90)<15&&
+   (!i||f.t-tail[i-1].t<.16)&&dist(f.hips,mid.hips,f)<.3)
+}
+function completeView(frames,notes,marks,window,ending,data){
  const seconds=window.to-window.from
- if(!ending||ending.weight<2.3||seconds<74||seconds>96||notes.length<seconds*1.15||marks.length<24||
+ if(!ending||ending.weight<2.3&&!heldFloorFinish(data,ending)||seconds<74||seconds>96||notes.length<seconds*1.15||marks.length<24||
     frames.length<seconds*4||!window.found&&window.from===0&&frames[0].t>1.2)return false
  const bins=new Set(frames.filter(f=>f.conf>=.35).map(f=>Math.floor((f.t-window.from)*2)))
  return bins.size>=seconds*1.68&&span(notes)>seconds*.91&&
@@ -660,7 +677,7 @@ export function artistry(data,events,beats,hits,range,ending,table){
   metric:'수구 회수 '+(delay.end-delay.t).toFixed(2)+'초',why:'수구를 놓친 뒤 회수할 때까지 4초 이상 연기가 끊겼습니다.'})
  const intro=introduction(frames,tracks,notes,window)
  if(intro)faults.push(intro)
- if(!completeView(frames,notes,marks,window,ending))return report
+ if(!completeView(frames,notes,marks,window,ending,data))return report
  const coverage=floorCoverage(frames,data.floor,window)
  if(coverage)faults.push(coverage)
  const throws=(data.arcs||[]).filter(a=>a.high&&inside(a)&&a.start<a.t&&a.t<a.end)

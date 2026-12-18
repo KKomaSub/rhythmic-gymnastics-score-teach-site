@@ -1,5 +1,5 @@
-import {scoreImage,validationPanel} from './panel.mjs?v=261218k'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218k'
+import {scoreImage,validationPanel} from './panel.mjs?v=261218l'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218l'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -9,6 +9,20 @@ const fmt=n=>(n/1000).toFixed(3)
 export function panelTotal({body,app,a,e,p}){
  const d=body+app
  return {body,app,d,a,e,p,total:Math.max(0,d+a+e-p)}
+}
+// Do not count D or TOTAL twice when measuring disagreements. An
+// overestimate of P decreases the net score, unlike the other components.
+export function discrepancies(measured,reference){
+ const keys=['body','app','a','e','p']
+ if(!keys.every(k=>Number.isInteger(measured?.[k])&&Number.isInteger(reference?.[k])))return
+ let excess=0,shortfall=0
+ for(const k of keys){
+  const delta=(measured[k]-reference[k])*(k==='p'?-1:1)
+  if(delta>0)excess+=delta
+  else shortfall-=delta
+ }
+ return {excess,shortfall,cancelled:Math.min(excess,shortfall),absolute:excess+shortfall,
+  indivisible:['a','e'].filter(k=>reference[k]%100!==0)}
 }
 export function component(e,r){
  if(!r?.[2])return null
@@ -192,13 +206,20 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['brief','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
   if(e.code==='turningSplit'&&e.backbend&&s.taken.has(e))
    text.append(build('small','상체 젖히기 추정 +0.200점'))
   if(e.code==='risk'&&s.taken.has(e)&&(e.footRelease||e.legCatch))
-   text.append(build('small',[e.footRelease?'시야 밖에서 손 없이 던지기 +0.200점':'',
+   text.append(build('small',[e.footRelease?'시야 밖에서 손 없이 던지기 +0.200점':e.seatedRelease?'손 없이 던지기 +0.100점':'',
     e.legCatch?'손 없이 받기 +0.100점':''].filter(Boolean).join(' / ')))
+  if(e.code==='risk'&&e.closeTurn&&s.taken.has(e))
+   text.append(build('small','받으며 추가 회전 추정 +0.100점'))
+  if(e.code==='risk'&&e.seated&&s.taken.has(e)){
+   text.append(build('small','높이 변화 +0.100점 / 받기는 수구난도에서 제외'))
+  }
+  if(e.code==='risk'&&e.extraTurn&&s.taken.has(e))
+   text.append(build('small',e.catchTurn?'추가 회전 2회 추정 +0.200점':'추가 회전 1회 추정 +0.100점'))
   if(e.code==='daCatch'&&e.airReview&&s.taken.has(e)){
    const without=scorecard(state.events.filter(f=>f!==e),lookup,state.points).result
    text.append(build('small','비행 중 회전 확인 필요. 제외 시 수구 '+fmt(without.app)+'점, 총점 '+fmt(without.total)+'점'))
@@ -221,6 +242,8 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const heading=build(count?'summary':'div','','scoreRowTitle')
   heading.append(build('span',abbr[k]+'  '+(fields[k]||'난도')),build('small',hint),build('b',fmt(v[k])))
   container.append(heading)
+  if(k==='a'&&state.measurements&&!rows.some(e=>/^(character|face|body)/.test(e.code)))
+   container.append(build('small','표정과 신체 표현, 동작의 개성은 별도 확인이 필요합니다.'))
   for(const e of rows.slice().sort((a,b)=>a.t-b.t)){
    const amount=s.taken.get(e)
    container.append(scene(e,(amount>0?'+':'−')+fmt(Math.abs(amount))))
@@ -263,6 +286,11 @@ function compareImage(state,s){
    '절대 오차  신체 '+diff('body')+' / 수구 '+diff('app')+' / 총점 '+diff('total'))
   status.dataset.exact=verified?'yes':split?'no':'unknown'
   view.append(status)
+  const detail=discrepancies(result,other)
+  if(detail?.cancelled>0)
+   view.append(build('p','항목별로 높게 나온 점수 '+fmt(detail.excess)+'점과 낮게 나온 점수 '+fmt(detail.shortfall)+'점 중 '+fmt(detail.cancelled)+'점이 서로 상쇄됐습니다.'))
+  if(detail?.indivisible.length)
+   view.append(build('p',detail.indivisible.map(k=>fields[k]).join(' 및 ')+' 기준점수에는 0.1점 미만의 단위가 있습니다. 현재 영상 분석은 한 목록의 감점을 0.1점 단위로 합산합니다.'))
   const table=build('table','')
   const head=table.createTHead().insertRow()
   for(const text of ['항목','영상 추정','점수표','추정 차이'])head.append(build('th',text))

@@ -132,14 +132,27 @@ export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
  if(e.code==='turningSplit'&&e.backbend===true&&cycle!=='2022'){
   return ['점프','회전 스플릿 립과 상체 젖히기',6,'도약 중 스플릿과 뒤로 젖힌 상체가 동시에 보여야 합니다. 머리와 다리의 접촉을 확인하세요.',81]
  }
+ if(e.code==='risk'&&cycle!=='2022'&&e.seated===true&&e.legCatch===true&&!e.axisRelease&&!e.linkedRoll&&!e.extraTurn){
+  const launch=e.seatedRelease===true,behind=launch&&e.footRelease===true
+  const detail=['기본 두 바퀴 0.200점','높이 변화 0.100점','손 없이 받기 0.100점']
+  if(launch)detail.push('추가 회전 0.100점','손 없이 던지기 0.100점')
+  if(behind)detail.push('시야 밖 던지기 0.100점')
+  return ['회전',launch?'발로 던지고 바닥까지 두 바퀴 회전':'바닥까지 두 바퀴 회전',4+(launch?2:0)+(behind?1:0),detail.join(', '),53]
+ }
+ if(e.code==='risk'&&e.extraTurn===true&&cycle!=='2022'&&!e.axisRelease&&!e.linkedRoll&&!e.footRelease&&!e.legCatch){
+  if(e.catchTurn===true)return ['회전','높이 던지고 받으며 네 바퀴 회전',4,'기본 두 바퀴 0.200점, 비행 중 추가 회전 0.100점, 받으며 완성한 회전 0.100점입니다.',51]
+  return ['회전','높이 던지고 세 바퀴 회전',3,'비행 중 기본 두 바퀴 0.200점, 추가 한 바퀴 0.100점입니다.',51]
+ }
  if(e.code==='risk'&&cycle!=='2022'&&(e.legCatch===true||e.footRelease===true&&(e.axisRelease===true||e.linkedRoll===true))){
   const axis=e.axisRelease===true,more=axis||e.linkedRoll===true,foot=more&&e.footRelease===true
-  const label=axis?'옆돌기로 던지고 두 바퀴 회전':more?'던지며 회전과 연속 구르기':rules.risk[1]
+  const late=axis&&e.legCatch===true&&e.closeTurn===true
+  const label=late?'옆돌기로 던지고 받으며 세 바퀴 회전':axis?'옆돌기로 던지고 두 바퀴 회전':more?'던지며 회전과 연속 구르기':rules.risk[1]
   const detail=['기본 0.200점']
   if(more)detail.push('추가 회전 0.100점',axis?'회전축 변화 0.100점':'높이 변화 0.100점')
+  if(late)detail.push('받으며 추가 회전 0.100점')
   if(foot)detail.push('손 없이 던지기 0.100점','시야 밖 던지기 0.100점')
   if(e.legCatch===true)detail.push('손 없이 받기 0.100점')
-  const tenths=2+(more?2:0)+(foot?2:0)+(e.legCatch===true?1:0)
+  const tenths=2+(late?1:0)+(more?2:0)+(foot?2:0)+(e.legCatch===true?1:0)
   return ['회전',label,tenths,detail.join(', '),53]
  }
  if(e.code==='risk'&&e.axisRelease===true&&cycle!=='2022'){
@@ -344,10 +357,14 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview,components,footRelease,legCatch,backbend})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview,components,footRelease,legCatch,closeTurn,extraTurn,catchTurn,seated,seatedRelease,backbend})=>({code,t,x,y,
   ...(local&&code==='turningSplit'&&flight&&backbend===true?{backbend:true}:{}),
   ...(local&&code==='daCatch'&&airReview===true?{airReview:true}:{}),
+  ...(local&&code==='risk'&&closeTurn===true&&legCatch===true&&axisRelease===true&&!seated&&!extraTurn?{closeTurn:true}:{}),
   ...(local&&code==='risk'&&legCatch===true?{legCatch:true}:{}),
+  ...(local&&code==='risk'&&seated===true&&legCatch===true&&!axisRelease&&!linkedRoll&&!extraTurn?
+    {seated:true,...(seatedRelease===true?{seatedRelease:true,...(footRelease===true?{footRelease:true}:{})}:{})}:{}),
+  ...(local&&code==='risk'&&extraTurn===true&&!axisRelease&&!linkedRoll&&!legCatch&&!footRelease?{extraTurn:true,...(catchTurn===true?{catchTurn:true}:{})}:{}),
   ...(local&&code==='risk'&&footRelease===true&&(axisRelease===true||linkedRoll===true)?{footRelease:true}:{}),
   ...(local&&code==='risk'&&axisRelease===true?{axisRelease:true}:{}),
   ...(local&&code==='risk'&&axisRelease!==true&&linkedRoll===true?{linkedRoll:true}:{}),
