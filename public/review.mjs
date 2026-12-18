@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218a'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218b'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -71,6 +71,10 @@ const coaching={
  fouetteSpin:['발목과 발끝','포에테 피벗 후보','발꿈치를 딛고 다시 올라설 때마다 뻗은 다리가 같은 높이로 돌아오는지 확인하세요.'],
  fouettePair:['발목과 발끝','포에테 피벗','지지발을 딛는 위치와 다리를 펴는 타이밍을 첫 회전과 비교하세요.'],
  flowReview:['전신','동작 연결','준비 동작이 길어지는지 음악의 강세와 비교하세요.'],
+ danceMissing:['전신','댄스 스텝','발을 바꿔가며 이동하는 스텝을 두 종류 이상 섞어 8초씩 두 구간을 구성해 보세요.'],
+ dynamicMissing:['전신','강약 변화와 효과','음악의 강약이 바뀌는 지점에 동작 크기와 속도를 함께 바꿔 보세요.'],
+ introLong:['전신','시작 자세','음악이 시작되면 4초가 지나기 전에 첫 동작을 시작해 보세요.'],
+ continuity:['전신','연기 흐름','수구를 회수한 뒤 음악에 맞춰 이어갈 동작을 미리 정해 두세요.'],
  connection:['전신','동작 연결','앞 동작의 마무리가 다음 동작의 준비로 이어지도록 연결해 보세요.'],
  rhythm:['전신','음악과 동작','강박과 도약 정점이나 수구를 받는 시점을 비교하세요.'],
  lineOut:['발목과 발끝','경계선 이탈','마지막 스텝과 수구가 바닥에 닿는 지점을 확인하세요.'],
@@ -153,6 +157,13 @@ export function feedback(e){
  if(code==='lineOut'&&e.lineSubject){
   part=e.lineSubject==='gear'?'수구':e.action?.startsWith('손')?'손목과 손':'발목과 발끝'
   tip=e.lineSubject==='gear'?'던지기 방향을 매트 안쪽으로 맞추고 받는 지점을 앞당겨 보세요.':'경계선에 도달하기 전 마지막 이동 폭을 줄여 보세요.'
+ }
+ if(code==='rhythm'&&e.action){
+  const label=e.action
+  part=/후프|곤봉/.test(label)?'손목과 수구':/팔/.test(label)?'어깨와 팔':
+   /다리|무릎/.test(label)?'골반과 다리':/상체/.test(label)?'몸통과 중심':'전신'
+  const direction=e.metric?.endsWith('늦음')?'앞당겨':e.metric?.endsWith('빠름')?'늦춰':'맞춰'
+  tip='음악의 강세를 들으며 '+label+' 시점을 조금 '+direction+' 보세요. 의도한 엇박이면 유지하세요.'
  }
  if(code==='dropEnd')tip='마지막 자세에서 수구가 멈출 때까지 손이나 몸으로 제어하세요.'
  if(code==='sideReview'&&!e.skill)action='사이드 밸런스 후보'

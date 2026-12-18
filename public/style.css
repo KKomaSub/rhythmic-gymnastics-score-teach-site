@@ -166,6 +166,8 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #board{margin-bottom:18px;background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden;font-variant-numeric:tabular-nums}
 #components{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,1fr);margin:14px 0}
 .component{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px clamp(16px,3vw,34px)}
+.component:hover,.component:focus-visible{background:#f5f8fb}
+.component:focus-visible{outline:2px solid #057766;outline-offset:-2px}
 .panel-body,.panel-app{grid-column:1}
 .panel-body{grid-row:1/3}
 .panel-app{grid-row:3/5}
@@ -188,7 +190,8 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #totalTxt{font-weight:550;color:#625e67;font-size:13px}
 #scoreEdit{min-height:32px;padding:6px 10px;background:white;font-size:13px;border:1px solid #e5dfe3;border-radius:9px;white-space:nowrap}
 #boardHint{display:block;padding:0 clamp(16px,3vw,34px) 10px;background:#fffbfc;font-size:12px;color:#656372}
-#scoreSheet{width:min(485px,94vw);font-variant-numeric:tabular-nums}
+#scoreSheet>.dh{position:sticky;top:0;background:white;padding:12px 0;margin:0 0 7px;z-index:2}
+#scoreSheet{width:min(485px,94vw);padding-top:0;font-variant-numeric:tabular-nums}
 #scorePreview{padding:13px 6px;color:#193d65;background:#eff5fa;border-radius:10px;font-weight:700;text-align:center;font-size:14px}
 #scoreCounts{text-align:center;color:#545c70;font-size:13px;font-variant-numeric:tabular-nums;margin:10px 0 4px}
 #scoreEvidence{margin:5px 0 12px}
@@ -202,6 +205,7 @@ summary.scoreRowTitle>span:after{content:"";display:inline-block;width:5px;heigh
 details[open]>summary.scoreRowTitle>span:after{transform:rotate(225deg);vertical-align:1px}
 .scoreScene{width:100%;grid-template-columns:auto 1fr auto;font-size:13px;color:#2a4f72;padding:10px 4px}
 .scoreScene time{color:#626877;font-weight:500}
+.scoreScene span>small{display:block;font-size:12px;color:#616879;line-height:1.42;margin-top:3px;overflow-wrap:anywhere}
 .scoreScene:hover{background:#f7f8fa}
 .extraRows summary{padding:11px 0}
 #scoreRange{font-size:13px;color:#4b5868;margin-top:14px}

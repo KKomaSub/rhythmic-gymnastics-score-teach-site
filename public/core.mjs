@@ -8,6 +8,7 @@ export const rules={
  legLow:['회전','회전 중 다리 수평 편차',-1,'수평 포에테에서 뻗은 다리가 수평에서 10° 이내로 벗어났습니다.',97],
  legLower:['회전','회전 중 다리 수평 편차',-3,'수평 포에테에서 뻗은 다리가 수평에서 11~20° 벗어났습니다.',97],
  fouettePair:['회전','포에테 피벗 2회',3,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
+ daAxis:['수구','몸 위 후프 축 회전 난도',3,'바닥 자세를 유지하면서 손에서 놓은 후프가 몸 위에서 자체 축을 중심으로 회전합니다.',65],
  daThrow:['수구','높은 던지기 난도',2,'수구를 서 있는 키의 두 배보다 높게 던지고 해당 수구의 기준 두 가지를 충족합니다.',65],
  daCatch:['수구','높은 던지기 후 받기 난도',3,'높게 던진 수구를 받는 동안 유효한 기준 두 가지를 확인하세요.',65],
  daSmall:['수구','작은 던지기와 받기 난도',2,'작은 던지기와 받기에 적용되는 기준 두 가지를 확인하세요.',65],
@@ -25,8 +26,8 @@ export const rules={
  daSnake:['수구','리본 물결 난도',3,'리본의 물결 모양과 유효한 기준 두 가지를 확인하세요.',68],
  daAirBoomerang:['수구','리본 공중 부메랑 난도',4,'리본을 공중으로 보낸 뒤 당겨 회수하는 과정과 두 기준을 확인하세요.',68],
  daFloorBoomerang:['수구','리본 바닥 부메랑 난도',3,'리본을 바닥으로 보내거나 바닥을 따라 당겨 회수하며 두 기준을 충족합니다.',68],
- daFloorRoll:['수구','후프 바닥 구르기 난도',2,'후프를 바닥에 굴리면서 인정되는 별도의 기준 두 가지를 수행합니다.',64],
- daHoop:['수구','후프 통과 난도',2,'신체의 큰 두 부분 이상이 후프를 통과하고 유효한 기준 두 가지를 충족해야 합니다.',64],
+ daFloorRoll:['수구','후프 바닥 구르기 난도',2,'후프를 바닥에 굴리면서 인정되는 별도의 기준 두 가지를 수행합니다.',65],
+ daHoop:['수구','후프 통과 난도',2,'신체의 큰 두 부분 이상이 후프를 통과하고 유효한 기준 두 가지를 충족해야 합니다.',65],
  daClub:['수구','곤봉 작은 원 난도',2,'두 곤봉으로 작은 원을 그리면서 유효한 기준 두 가지를 충족해야 합니다.',67],
  daMill:['수구','곤봉 풍차 난도',3,'곤봉 풍차의 원 횟수와 손목 교차, 난도 기준 두 가지를 확인하세요.',67],
  daRoll:['수구','수구 큰 구르기 난도',3,'신체의 큰 두 부분 이상을 따라 수구를 굴리고 유효한 기준 두 가지를 충족해야 합니다.',64],
@@ -276,16 +277,18 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd})=>({code,t,x,y,
+  ...(local&&['danceMissing','dynamicMissing'].includes(code)&&Number.isFinite(routineStart)&&Number.isFinite(routineEnd)&&
+     routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
-  ...(local&&code==='daHoop'&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
+  ...(local&&['daHoop','daFloorRoll','daClub','daSmall','daBounce'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
   ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&rotations<=10?{rotations}:{}),
   ...(local&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&start<=t&&t<=end&&end<=length&&end-start<=20?{start,end,...(flight?{flight:true}:{})}:{}),
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','floorRollReview','dropLoose',...losses,'catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','daAxis','daSmall','daFloorRoll','floorRollReview','dropLoose',...losses,'catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events

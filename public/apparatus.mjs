@@ -81,6 +81,30 @@ export function hoop(gray,w,h,size,hands,blocked){
 // A shaft may be only one pixel wide. Use finer angular samples than
 // the rim test and track each wrist independently, including a weaker club.
 const shaftAngles=Array.from({length:96},(_,i)=>[Math.cos(i*Math.PI/48),Math.sin(i*Math.PI/48)])
+// Test the working wrist against a raised thigh or shin in the same frame.
+function beneathLeg(hand,joints,unit){
+ for(const k of [8,9]){
+  const hip=joints[k-2],knee=joints[k],ankle=joints[k+2]
+  if(!hip||!knee||!ankle||knee.y>hip.y+.1*unit)continue
+  for(const [a,b] of [[hip,knee],[knee,ankle]]){
+   if(Math.abs(a.x-b.x)<.38*unit)continue
+   const u=(hand.x-a.x)/(b.x-a.x)
+   if(u>=0&&u<=1&&hand.y>a.y+u*(b.y-a.y)+.15*unit)return true
+  }
+ }
+ return false
+}
+// Estimate a working arm behind the body only in a clear side view.
+// Do not retain face coordinates in the apparatus measurements.
+export function behindArm(f,hand,joints,scale){
+ if(!f.head||f.head.visibility<.55||f.tilt>23||Math.abs(f.facing)>.32||!hand?.elbow)return false
+ const face=(f.head.x-f.shoulders.x)*f.ratio/f.size
+ if(Math.abs(face)<.21||Math.abs(face)>.67||f.head.y>f.shoulders.y-.11*f.size)return false
+ const shoulder=joints[hand.index-4]
+ if(!shoulder)return false
+ const side=Math.sign(face),behind=p=>(p.x-shoulder.x)*side/scale
+ return behind(hand)<-.55&&behind(hand.elbow)<-.22&&hand.y>shoulder.y+.18*scale&&hand.elbow.y>shoulder.y
+}
 export function clubPair(gray,w,h,size,hands){
  if(size<13)return []
  const at=pixels(gray,w,h),shafts=[]
@@ -219,6 +243,8 @@ export function equipment(type,duration=Infinity){
       p=>({x:(x0+p.x*span/side)/src.width,y:(y0+p.y*span/side)/src.height}))
     if(rim&&rim.x>0&&rim.x<1&&rim.y>0&&rim.y<1)rims.push(rim)
    }
+   const landmarks=joints.map(point)
+   for(const hand of hands)hand.behind=behindArm(f,hand,landmarks,size*side/span)
    if(falling){
     const feet=((f.anchor?.y??f.feet)*src.height-y0)*side/span
     const body=joints.filter((p,i)=>p&&i!==4&&i!==5).map(point)
@@ -236,7 +262,12 @@ export function equipment(type,duration=Infinity){
    }
    if(ring)record(ring)
    else if(type!=='후프'){
-    for(const p of clubPair(gray,side,side,size*side/span,hands))record(p)
+    for(const p of clubPair(gray,side,side,size*side/span,hands)){
+     const hand=hands.find(h=>h.index===p.hand)
+     p.under=beneathLeg(hand,landmarks,size*side/span)
+     p.behind=hand.behind
+     record(p)
+    }
    }
    function record(p){
     if(p.r){
@@ -246,10 +277,12 @@ export function equipment(type,duration=Infinity){
      if(gap>.64&&(f.t-recentRing>.44||p.count<32))return
      recentRing=f.t
      p.hands=hands.length===2?offsets.reduce((mask,v,i)=>mask|(Math.abs(v)<.22?1<<i:0),0):null
+     const contacts=hands.filter((h,i)=>Math.abs(offsets[i])<.23)
+     p.behind=contacts.length===1&&contacts[0].behind
      p.gap=gap
      p.free=hands.length===2&&Math.min(...offsets)>.52
      const head=f.head&&point([f.head.x,f.head.y])
-     Object.assign(p,ringEvidence(p,joints.map(point),head))
+     Object.assign(p,ringEvidence(p,landmarks,head))
      const ankle=f.anchor?.y??f.feet
      if(Number.isFinite(ankle))p.ground=(y0+(p.y+p.r)*span/side-ankle*src.height)/size
     }
@@ -473,7 +506,7 @@ export function fallTracker(type){
     free:p.gap>.55&&body.every(b=>distance(b,p)>p.r+.1*scale),held:p.gap<.32}
   }
   const lastFall=events.at(-1),a=lastFall?.trail?.at(-1)
-  if(a&&f.t-a.t<.25&&f.t-lastFall.t<3.2&&Math.abs(f.size/a.size-1)<.28){
+  if(a&&f.t-a.t<.25&&f.t-lastFall.t<5.4&&lastFall.trail.length<60&&Math.abs(f.size/a.size-1)<.28){
    const o=map({x:0,y:0}),b=map({x:side,y:side})
    const x0=(a.x-o.sx)*side/(b.sx-o.sx),y0=(a.y-o.sy)*side/(b.sy-o.sy)
    let match,rank=-Infinity
@@ -504,7 +537,7 @@ export function fallTracker(type){
    if(p.sy<=a.sy||Math.abs(p.sx-a.sx)*f.ratio>f.size*.85)continue
    if(path.length>=2&&p.t-start.t>=.18&&p.gap>.68&&p.sy-start.sy>.65*f.size&&
       p.y-start.y>.63*scale&&Math.abs(p.y+p.r-feet)<.32*scale){
-    if(!events.length||f.t-events.at(-1).t>1.6)events.push({code:'dropPath',origin:{x:start.sx,y:start.sy},trail:[follow(p)],t:p.t,x:p.sx,y:p.sy,start:start.t,end:p.t,
+    if(!events.length||f.t-events.at(-1).t>1.6)events.push({behind:!!start.behind,code:'dropPath',origin:{x:start.sx,y:start.sy},trail:[follow(p)],t:p.t,x:p.sx,y:p.sy,start:start.t,end:p.t,
      why:'손 옆의 물체가 양손에서 멀어지며 발 높이까지 내려왔습니다. 수구인지 확인하세요.'})
    }else if(p.y<feet)next.push([...path,p])
   }
@@ -516,7 +549,7 @@ export function fallTracker(type){
     const [dx,dy]=directions[i],p=spot(hand.x+dx*r*k,hand.y+dy*r*k,r)
     if(p&&(!best||p.contrast>best.contrast))best=p
    }
-   if(best)next.push([{...best,...map(best),scale}])
+   if(best)next.push([{...best,...map(best),scale,behind:hand.behind}])
   }
   paths=next.slice(-12)
  }}
@@ -646,7 +679,7 @@ function recoverySteps(frames,start,end){
 export function resolveLoss(e,tracks,frames,ending,duration,lines){
  if(!['dropLoose','dropPath'].includes(e.code))return
  const ring=e.code==='dropLoose'
- const trail=ring?tracks.filter(p=>p.r&&p.t>=e.t&&p.t<=e.t+3.2&&p.count>=31)
+ const trail=ring?tracks.filter(p=>p.r&&p.t>=e.t&&p.t<=e.t+5.4&&p.count>=31)
   .map(p=>({...p,grounded:Math.abs(p.ground)<.31,held:!p.free&&p.gap<.23&&p.inside===0,free:p.free&&p.clear})):e.trail||[]
  if(!trail.length||Math.abs(trail[0].t-e.t)>.04)return
  const connected=[]

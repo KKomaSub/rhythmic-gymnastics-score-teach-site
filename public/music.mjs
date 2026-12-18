@@ -67,6 +67,16 @@ export function accents(signal){
  }
  return full.concat(extra).sort((a,b)=>a.t-b.t)
 }
+// Relative loudness every tenth of a second. Keep no audio samples.
+export function levels({full}){
+ const values=[]
+ for(let i=0;i+4<full.length;i+=5){
+  let energy=0
+  for(let k=0;k<5;k++)energy+=full[i+k]**2
+  values.push(Math.round(10*Math.log10(.00000001+energy/5)))
+ }
+ return values
+}
 export async function audioTrack(file,duration,signal){
  if(!file||duration>600)return []
  // AudioDecoder may not support this container even when the browser
@@ -86,6 +96,7 @@ export async function audioTrack(file,duration,signal){
    const signalData=meter.read(),beats=accents(signalData)
    beats.stop=musicStop(signalData)
    beats.breaks=musicBreaks(signalData)
+   beats.levels=levels(signalData)
    return beats
   }catch{signal.throwIfAborted();return []}
  }
@@ -105,6 +116,7 @@ export async function audioTrack(file,duration,signal){
   const signalData=meter.read(),beats=accents(signalData)
   beats.stop=musicStop(signalData)
   beats.breaks=musicBreaks(signalData)
+  beats.levels=levels(signalData)
   return beats
  }catch(e){signal.throwIfAborted();console.warn('Music analysis',e.message);return fallback()}
  finally{input?.dispose?.()}

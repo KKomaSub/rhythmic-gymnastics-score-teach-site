@@ -1,0 +1,626 @@
+// Apparatus bases and musical phrasing from time-stamped, local measurements.
+// For a supine athlete we can look for an axial spin in a small region above
+// the torso. Resample this region only. A circle alone cannot identify a spin.
+const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
+const dist=(a,b,f)=>Math.hypot((a.x-b.x)*f.ratio,a.y-b.y)/f.size
+const span=a=>a.length?a.at(-1).t-a[0].t:0
+const stable=(a,b)=>Math.abs(a.size/b.size-1)<.34&&dist(a.hips,b.hips,b)<.84
+function supine(f){
+ return f.conf>=.34&&f.tilt>=66&&f.tilt<=111&&f.size>=.022&&
+  !f.anchor&&f.height<.32&&!(f.wide>39)&&!(f.bend<140)&&
+  (f.base&&Math.abs(f.hips.x-f.base.x)*f.ratio>1.12*f.size||f.height<.11)
+}
+export function axisWindows(frames){
+ const spans=[]
+ let group=[]
+ function flush(){
+  if(group.length<4||span(group)<.35||!group.some(f=>f.reliable&&f.bend>149))return
+  const low=group.filter(f=>f.wrist&&f.wrist.visibility>=.32&&(f.wrist.y-f.hips.y)/f.size>-.24)
+  if(!low.length)return
+  spans.push(group)
+ }
+ for(const f of frames.filter(supine)){
+  if(group.length&&(f.t-group.at(-1).t>.25||!stable(f,group.at(-1)))){flush();group=[]}
+  group.push(f)
+ }
+ flush()
+ return spans
+}
+// Find both sides of an edge-on or open hoop. Reject horizontal arena
+// lines by requiring repeated vertical support, allowing for perspective.
+export function axisProfile(gray){
+ const xs=[],centres=[],widths=[]
+ for(let y=21;y<60;y++){
+  const row=[]
+  for(let x=6;x<114;x++){
+   const j=y*120+x,v=gray[j],a=v-gray[j-5],b=v-gray[j+5]
+   if(a*b<=0||Math.min(Math.abs(a),Math.abs(b))<8)continue
+   if(v>gray[j-1]&&v<gray[j+1]||v<gray[j-1]&&v>gray[j+1])continue
+   row.push(x)
+  }
+  xs.push(row)
+ }
+ for(let i=4;i<xs.length-4;i++){
+  const row=xs[i].filter(x=>{
+   let n=0
+   for(let d=-4;d<=4;d++)if(xs[i+d].some(a=>Math.abs(x-a)<=1+1.2*Math.abs(d)))n++
+   return n>=6
+  })
+  if(!row.length)continue
+  widths.push(row.at(-1)-row[0])
+  centres.push((row.at(-1)+row[0])/2)
+ }
+ if(widths.length<8)return
+ return {width:median(widths)/30,cx:(median(centres)-60)/30,rows:widths.length}
+}
+
+// Two edge-on passages with an open rim on both sides of each are the
+// signature of a full turn. A held circle or a single tilt is insufficient.
+export function axisDifficulty(frames,tracks,profiles=[]){
+ const credits=[]
+ for(const group of axisWindows(frames)){
+  const g=group[0],rows=profiles.filter(a=>a.t>=g.t-.06&&a.t<=group.at(-1).t+.06&&
+   a.rows>=12&&Math.abs(a.cx)<1.24)
+  if(rows.length<9)continue
+  const peaks=rows.filter(p=>p.width>.97&&Math.abs(p.cx)<.76)
+  const dips=rows.filter(p=>p.width<.78)
+  const rim=tracks.filter(p=>p.t>=g.t-.12&&p.t<=group.at(-1).t+.12&&p.count>=30&&
+   p.r/p.size>=.65&&p.r/p.size<1.28&&Math.abs(p.bx)<.8&&Math.abs(p.by+p.r/p.size)<.52)
+  if(rim.length<2||span(rim)<.17)continue
+  for(const a of dips){
+   const b=dips.find(p=>p.t-a.t>=.14&&p.t-a.t<=.42)
+   if(!b)continue
+   const before=peaks.findLast(p=>p.t<a.t-.035&&a.t-p.t<.21)
+   const inner=peaks.filter(p=>p.t>a.t+.025&&p.t<b.t-.025)
+   const after=peaks.find(p=>p.t>b.t+.035&&p.t-b.t<.21)
+   if(!before||inner.length<2||!after||Math.abs(before.cx-after.cx)>.72)continue
+   const path=rows.filter(p=>p.t>=before.t&&p.t<=after.t)
+   if(path.some((p,i)=>i&&p.t-path[i-1].t>.085)||span(path)<.29||
+      Math.max(...inner.map(p=>p.width))<1.46)continue
+   const down=group.filter(f=>f.t>=a.t-.05&&f.t<=b.t+.05&&f.wrist?.visibility>=.32&&
+    f.wrist.y>f.hips.y-.18*f.size)
+   if(!down.length||!group.some(f=>Math.abs(f.t-before.t)<.19&&f.t<a.t&&f.wrist?.y<f.hips.y-.25*f.size)||
+     !group.some(f=>f.t>b.t&&Math.abs(f.t-after.t)<.21&&f.wrist?.y<f.hips.y-.25*f.size))continue
+   // A wrist staying on the rim is a hand-assisted rotation. Require a
+   // released middle phase, with contact restored on the same side.
+   const middle=inner.reduce((x,y)=>x.width>y.width?x:y)
+   const pivot=rim.find(p=>Math.abs(p.t-middle.t)<.079)
+   if(!pivot||pivot.gap!=null&&pivot.gap<.35||pivot.hands>0)continue
+   if(rim.some(p=>p.t>a.t&&p.t<b.t&&p.hands>0))continue
+   credits.push({code:'daAxis',start:before.t,end:after.t,t:middle.t,x:pivot.x,y:pivot.y,radius:pivot.r,
+    metric:'바닥 자세 / 손에서 분리 / 축 회전',action:'누워서 후프 축 회전',
+    why:'누운 상태에서 손이 내려가고 몸 위 후프가 두 번 옆면을 보이며 회전했습니다.'})
+   break
+  }
+ }
+ return credits
+}
+
+// Add motion landmarks in athlete coordinates. Compare a joint to its
+// own incoming and outgoing motion, never to the opposite limb.
+export function gestures(frames,tracks,initial){
+ const samples=frames.filter(f=>f.conf>=.36&&f.size>0&&f.hips&&f.shoulders)
+ const peaks=[]
+ function add(f,p,label,strength){
+  if(p&&strength>=1)peaks.push({t:f.t,x:p.x,y:p.y,conf:f.conf,label,strength})
+ }
+ for(const [i,f] of samples.entries()){
+  const rows=samples.slice(Math.max(0,i-18),i+19).filter(a=>Math.abs(f.t-a.t)<=.38)
+  if(rows.length<4||rows.some((a,j)=>j&&a.t-rows[j-1].t>.235))continue
+  const side=d=>rows.filter(a=>(a.t-f.t)*d>=.115&&Math.abs(a.size/f.size-1)<.36&&dist(a.hips,f.hips,f)<1.63)
+  const before=side(-1),after=side(1)
+  if(!before.length||!after.length)continue
+  function peak(value,amount,pt,label){
+   const v=value(f)
+   if(!Number.isFinite(v))return
+   const vals=rows.map(value).filter(Number.isFinite)
+   if(vals.length<4||v<Math.max(...vals))return
+   const range=g=>Math.max(...g.map(value).filter(Number.isFinite).map(a=>v-a))
+   add(f,pt,label,Math.min(range(before),range(after))/amount)
+  }
+  const arm=a=>a.wrist?.visibility>=.36&&(!a.wristSide||!f.wristSide||a.wristSide===f.wristSide)
+  if(arm(f)){
+   const x=a=>arm(a)?Math.abs((a.wrist.x-a.shoulders.x)*a.ratio/a.size):NaN
+   if(x(f)>.93)peak(x,.35,f.wrist,'팔 뻗기')
+   if(f.reach>.27)peak(a=>arm(a)?a.reach:NaN,.38,f.wrist,'팔 올리기')
+   if(f.reach<-.24)peak(a=>arm(a)?-a.reach:NaN,.48,f.wrist,'팔 내리기')
+  }
+  if(f.tilt>30)peak(a=>a.tilt,23,f.shoulders,f.tilt>135?'몸 뒤집기':'상체 기울이기')
+  if(f.wide>38&&f.leg?.visibility>=.36)peak(a=>a.wide,24,f.leg,'다리 벌리기')
+  if(f.height>-.32&&f.leg?.visibility>=.4)peak(a=>a.height,.45,f.leg,'다리 들기')
+  if(f.anchor&&f.tilt<38&&f.height<-.2)
+   peak(a=>a.anchor?(a.hips.y-a.anchor.y)/a.size:NaN,.29,f.hips,'무릎 굽히기')
+ }
+ // A reversal in a continuous shaft or rim path can also mark an accent.
+ for(const [i,p] of tracks.entries()){
+  if(p.r?p.count<31||p.gap>.45:!(p.score>=350&&p.hand!=null))continue
+  const path=tracks.slice(Math.max(0,i-10),i+11).filter(q=>!!p.r===!!q.r&&
+   (p.r?Math.abs(q.r/p.r-1)<.22:q.hand===p.hand)&&Math.abs(q.t-p.t)<.36&&Math.abs(q.size/p.size-1)<.25)
+  if(path.length<4||path.some((a,j)=>j&&a.t-path[j-1].t>.212))continue
+  const a=path[0],b=path.at(-1)
+  if(p.t-a.t<.14||b.t-p.t<.14)continue
+  for(const key of ['bx','by']){
+   const sx=p[key]-a[key],sy=p[key]-b[key]
+   if(!(sx*sy>.42)||path.some(q=>(q[key]-p[key])*sx>0))continue
+   add({...p,conf:.7},p,p.r?'후프 방향 전환':'곤봉 방향 전환',Math.min(Math.abs(sx),Math.abs(sy))/.58)
+  }
+ }
+ const hits=initial.map(p=>({...p}))
+ for(const p of peaks.sort((a,b)=>b.strength-a.strength)){
+  const existing=hits.find(h=>Math.abs(h.t-p.t)<.305)
+  if(existing){
+   if(!existing.label&&Math.abs(existing.t-p.t)<.08)existing.label=p.label
+  }else hits.push(p)
+ }
+ return hits.sort((a,b)=>a.t-b.t)
+}
+// Group attacks in separate frequency bands into a single musical event.
+// A soft subdivision still counts as a possible intentional syncopation.
+export function attacks(beats){
+ const notes=[]
+ for(const b of beats){
+  const full=b.strength>0?b.strength:0,low=b.low?.strength>0?b.low.strength:0
+  if(!full&&!low)continue
+  const t=full?b.t:b.low.t,power=Math.max(full,low*.86)+Math.min(full,low)*.42
+  const last=notes.at(-1)
+  if(last&&t-last.t<.107){
+   if(power>last.power){last.t=t;last.power=power}
+  }else notes.push({t,power})
+ }
+ return notes
+}
+
+// Estimate a local meter from observed intervals. Score a grid on distinct
+// beats (one vote per beat), then refine its period and phase by regression.
+// This tolerates tempo changes and isolated missed or extra onsets.
+export function localMeter(notes,t){
+ const nearby=notes.filter(a=>Math.abs(a.t-t)<3.3)
+ if(nearby.length<6)return
+ const med=median(nearby.map(a=>a.power))
+ let best
+ for(let i=0;i<nearby.length;i++){
+  const a=nearby[i]
+  if(Math.abs(a.t-t)>1.500001||a.power<.8*med)continue
+  for(let j=i+1;j<nearby.length;j++){
+   const distance=nearby[j].t-a.t
+   if(distance>2.600001)break
+   if(distance<.839999)continue
+   for(let n=2;n<=7;n++){
+    const p=distance/n
+    if(p<.264999||p>.820001)continue
+    const votes=new Map(),margin=Math.min(.082,p*.18)
+    let total=0
+    for(const b of nearby){
+     const k=Math.round((b.t-a.t)/p),err=Math.abs(b.t-a.t-k*p)
+     if(err>margin+1e-6)continue
+     const weight=Math.min(b.power/med,2.5)*(1-.55*err/margin)
+     if(weight<.46||(votes.get(k)?.weight||0)>weight)continue
+     total+=weight-(votes.get(k)?.weight||0)
+     votes.set(k,{k,weight,t:b.t})
+    }
+    const v=[...votes.values()],len=v.length
+    if(len<5||v[1].t>=t||v[len-2].t<=t)continue
+    const cover=len/(v.at(-1).k-v[0].k+1)
+    if(cover<.55)continue
+    const value=total*Math.sqrt(cover)
+    if(best&&best.value+1e-6>=value)continue
+    const x=v.reduce((s,b)=>s+b.k,0)/len,y=v.reduce((s,b)=>s+b.t,0)/len
+    const period=v.reduce((s,b)=>s+(b.k-x)*(b.t-y),0)/v.reduce((s,b)=>s+(b.k-x)**2,0)
+    const phase=y-x*period
+    const offset=t-phase-Math.round((t-phase)/period)*period
+    best={period,offset,value,cover,beats:len}
+   }
+  }
+ }
+ return best
+}
+export function phraseMarks(hits,notes){
+ const marks=[]
+ for(const h of hits){
+  const near=notes.filter(p=>Math.abs(p.t-h.t)<2.599999)
+  if(near.length<6||near[1].t>h.t||near.at(-2).t<h.t)continue
+  const power=median(near.map(p=>p.power))
+  const usable=near.filter(p=>p.power>=.76*power)
+  const a=usable.findLast(p=>p.t<=h.t),b=usable.find(p=>p.t>h.t)
+  if(!a||!b||h.t-a.t>1.1||b.t-h.t>1.1)continue
+  const pulse=localMeter(near,h.t),closest=h.t-a.t<b.t-h.t?a:b
+  const delta=Math.round((h.t-closest.t)*1e6)/1e6,abs=Math.abs(delta)
+  const alternative=near.some(p=>p.power>=.52*power&&Math.abs(h.t-p.t)<.133)
+  const on=abs<.13||alternative||pulse&&Math.abs(pulse.offset)<Math.min(.104,.27*pulse.period)
+  const strong=Math.max(a.power,b.power)>=power*1.15
+  marks.push({...h,delta,pulse,on:!!on,strong,gap:b.t-a.t})
+ }
+ return marks
+}
+
+// An entrance, replay or ceremony is not a musical introduction. Look for
+// a sustained jump above the arena noise after a multi-second quiet period.
+export function musicWindow(range,ending,levels=[],duration){
+ const to=ending?.weight>=2.3?ending.t:Math.min(range?.to??duration,duration)
+ let from=range?.from||0,found=false
+ if(to>=75&&levels.length>=to*10-4){
+  for(let i=Math.max(24,Math.ceil(Math.max(from,to-96)*10));i<=(to-72)*10;i++){
+   const quiet=levels.slice(i-24,i)
+   if(median(quiet)>-26||levels[i]<median(quiet)+11)continue
+   const after=levels.slice(i,i+60)
+   if(median(after)<median(quiet)+10||after.filter(v=>v>median(quiet)+7).length<44)continue
+   from=i/10;found=true;break
+  }
+ }
+ return {from,to,found}
+}
+const trouble=new Set(['dropLoose','dropReview','dropPath','drop0','drop1','drop2','dropOut','dropSpare',
+ 'dropEnd','catch1','catch2','catch3','support','fall','wrap','drag'])
+const troubled=(events,t)=>events.some(e=>trouble.has(e.code)&&t>=(e.start??e.t)-.75&&t<=(e.end??e.t)+.76)
+function quietAt(levels,t){
+ if(!levels?.length)return false
+ const i=Math.round(t*10),near=levels.slice(Math.max(0,i-2),i+3)
+ const baseline=median(levels.slice(Math.max(0,i-25),i+26))
+ return near.length<3||median(near)<Math.max(-51,baseline-14)
+}
+export function phrasingFaults(marks,events,levels){
+ const faults=[]
+ const off=marks.filter(h=>!h.on&&!h.uncertain&&h.pulse?.beats>=6&&h.pulse.cover>=.56&&
+  h.conf>=.49&&Math.abs(h.delta)>=.14&&Math.abs(h.pulse.offset)>.096&&
+  Math.abs(h.delta)<=.5&&h.gap<1.26&&!quietAt(levels,h.t)&&!troubled(events,h.t))
+ for(const h of off){
+  if(faults.length&&h.t-faults.at(-1).t<1.2-1e-6)continue
+  const others=marks.filter(m=>m!==h&&Math.abs(m.t-h.t)<3.15)
+  const same=others.filter(q=>q.pulse&&Math.abs(q.pulse.period-h.pulse.period)<.055)
+  // Repeating half-beat accents form their own deliberate pattern.
+  const phase=p=>Math.abs(p.pulse.offset/p.pulse.period)
+  if(phase(h)>.38&&same.some(q=>!q.on&&phase(q)>.38&&
+    Math.abs((h.t-q.t)/h.pulse.period-Math.round((h.t-q.t)/h.pulse.period))<.12))continue
+  const support=others.filter(q=>q.on).length
+  const separate=off.some(q=>q!==h&&Math.abs(q.t-h.t)<2.85)
+  if(!separate&&(!h.strong||support<2)||!h.strong&&!support&&h.pulse.beats<7)continue
+  const delta=Math.abs(h.delta).toFixed(2)+'초 '+(h.delta>0?'늦음':'빠름')
+  const action=h.label||'동작 정점'
+  faults.push({t:h.t,x:h.x,y:h.y,code:'rhythm',action,metric:'가까운 강세보다 '+delta,
+   why:action+' 시점이 주변 강세와 어긋났습니다. 앞뒤 '+h.pulse.beats+'박을 대조했습니다.'})
+ }
+ return faults
+}
+
+// Waits in neutral stance between two active movements. Require the feet,
+// trunk and raised wrist to be stationary together. Pauses at a musical
+// break, moving apparatus or balance elements are left alone.
+export function transitions(frames,tracks,events,notes,levels,window){
+ const stops=[],faults=[]
+ const neutral=f=>f.conf>=.4&&f.wrist?.visibility>=.36&&f.anchor&&f.tilt<29&&f.height<-.32&&f.wide<49&&
+  f.reach<.55&&!f.form&&!f.shape
+ const byWrist=(a,b)=>Math.hypot((a.wrist.x-a.shoulders.x)*a.ratio/a.size-(b.wrist.x-b.shoulders.x)*b.ratio/b.size,a.reach-b.reach)
+ for(let i=0;i<frames.length;i++){
+  const first=frames[i]
+  if(!neutral(first)||first.t<window.from+1||first.t>window.to-1.5)continue
+  const held=[first]
+  for(let j=i+1;j<frames.length;j++){
+   const f=frames[j]
+   if(f.t-held.at(-1).t>.245||!stable(f,first)||dist(f.hips,first.hips,first)>.44||
+      Math.abs(f.tilt-first.tilt)>14||f.wide>55||f.height>-.22)break
+   if(!neutral(f))continue
+   if(byWrist(f,first)>.46||dist(first.anchor,f.anchor,first)>.51||Math.abs(first.wide-f.wide)>22||
+     Math.abs(first.facing-f.facing)>.48)break
+   held.push(f)
+  }
+  if(held.length<5||span(held)<.78)continue
+  const last=held.at(-1),mid=held[held.length>>1],t=mid.t
+  const start=first.t,end=last.t
+  while(frames[i+1]?.t<=end)i++
+  if(span(held)>3.7||troubled(events,t)||quietAt(levels,t)||
+     events.some(e=>e.t>=start-.22&&e.t<=end+.22&&e.code!=='flowReview'&&e.code!=='rhythmReview'))continue
+  const gear=tracks.filter(p=>p.t>=start&&p.t<=end)
+  if(gear.some(p=>Math.hypot(p.bx-gear[0].bx,p.by-gear[0].by)>.41))continue
+  const change=(a,d)=>frames.filter(f=>f.wrist&&f.conf>.38&&(f.t-a.t)*d>0&&(f.t-a.t)*d<.78&&
+   Math.abs(f.size/a.size-1)<.4&&(byWrist(f,a)>.72||dist(f.hips,a.hips,f)>.9||f.tilt>50)).length>=2
+  if(!change(first,-1)||!change(last,1))continue
+  const pulse=localMeter(notes,t)
+  if(!pulse||pulse.beats<6||notes.filter(n=>n.t>start&&n.t<end).length<2)continue
+  stops.push({t,start,end})
+  if(!notes.some(n=>Math.abs(n.t-start)<.105)&&!notes.some(n=>Math.abs(n.t-end)<.105)||span(held)>1.6)
+   faults.push({code:'connection',t,start,end,...mid.hips,metric:'연결 중 정지 '+span(held).toFixed(2)+'초',
+    why:'음악이 이어지는 동안 두 동작 사이에서 발과 상체, 손목 움직임이 함께 멈췄습니다.'})
+ }
+ return {faults,stops}
+}
+
+function intervals(frames,predicate,gap,duration){
+ const out=[]
+ let group=[]
+ const check=()=>{if(group.length>=2&&span(group)+.0001>=duration)out.push(group)}
+ for(const f of frames){
+  if(!predicate(f))continue
+  if(group.length&&f.t-group.at(-1).t>gap){check();group=[]}
+  group.push(f)
+ }
+ check()
+ return out
+}
+// Count an upper bound, not a judgement of dance style. An unobserved
+// step leaves the window possible. Only visible interruptions close it.
+export function danceCapacity(frames,events,stops,window,table){
+ const blocks=[...stops]
+ for(const e of events){
+  const r=table[e.code]
+  if(!r||e.t<window.from||e.t>window.to)continue
+  if(r[2]>=2||['support','fall','rhythm','connection'].includes(e.code)||e.code.startsWith('drop'))
+   blocks.push({start:e.start??e.t,end:e.end??e.t,t:e.t})
+ }
+ const inverted=intervals(frames,f=>f.conf>=.32&&f.tilt>=134,.23,.089)
+ const floor=intervals(frames,f=>f.conf>=.35&&f.tilt>67&&f.tilt<112&&!f.anchor&&
+  (f.floor||f.height<.15&&f.wide<40),.24,.78)
+ // A sustained supported split or inclined rotation interrupts a step
+ // sequence even when a hidden foot prevents valuing the difficulty.
+ const held=intervals(frames,f=>f.conf>=.39&&f.anchor&&f.height>.23&&f.wide>116,.22,.35)
+ for(const g of [...inverted,...floor,...held]){
+  if(g.some((a,i)=>i&&dist(a.hips,g[i-1].hips,a)>1.7))continue
+  blocks.push({start:g[0].t,end:g.at(-1).t,t:g[g.length>>1].t})
+ }
+ for(const e of events)if(['pencheSpin','fouetteSpin','splitSpin'].includes(e.code)&&e.end-e.start>1.25&&
+    frames.filter(f=>f.t>=e.start&&f.t<=e.end&&f.wide>140).length>=3)
+  blocks.push({start:e.start,end:e.end,t:e.t})
+ const windows=[]
+ let start=window.from
+ for(const b of [...blocks.sort((a,b)=>a.start-b.start),{start:window.to,end:window.to}]){
+  if(b.start-start>=7.999){
+   for(let t=start;t+7.999<=b.start;t+=8){
+    const seen=frames.filter(f=>f.t>=t&&f.t<t+8)
+    const fixed=seen.length>45&&span(seen)>7.65&&seen.every((f,i)=>!i||f.t-seen[i-1].t<.28)&&
+      seen.every(f=>dist(f.hips,seen[0].hips,f)<.58&&f.tilt<30&&f.wide<29)
+    if(!fixed)windows.push(t)
+   }
+  }
+  start=Math.max(start,b.end)
+ }
+ return {possible:Math.min(2,windows.length),windows,blocks}
+}
+function completeView(frames,notes,marks,window,ending){
+ const seconds=window.to-window.from
+ if(!ending||ending.weight<2.3||seconds<74||seconds>96||notes.length<seconds*1.15||marks.length<24||
+    frames.length<seconds*4||!window.found&&window.from===0&&frames[0].t>1.2)return false
+ const bins=new Set(frames.filter(f=>f.conf>=.35).map(f=>Math.floor((f.t-window.from)*2)))
+ return bins.size>=seconds*1.68&&span(notes)>seconds*.91&&
+  !frames.some((f,i)=>i&&f.t-frames[i-1].t>3.4)
+}
+// Combine broad changes of pace/intensity and musical effects. Use a
+// generous reading for possible effects. A missing element can be inferred
+// only with continuous audio, pose and apparatus coverage.
+export function contrasts(frames,tracks,notes,marks,levels,window){
+ if(!levels?.length||levels.length<window.to*10-4)return
+ const speed=[]
+ for(let i=1;i<frames.length;i++){
+  const a=frames[i-1],b=frames[i],dt=b.t-a.t
+  if(dt<.045||dt>.23||a.conf<.34||b.conf<.34||!stable(a,b))continue
+  const arm=a.wrist&&b.wrist&&a.wristSide===b.wristSide?Math.min(1,Math.abs(a.reach-b.reach)):0
+  const legs=Number.isFinite(a.wide+b.wide)?Math.min(1,Math.abs(a.wide-b.wide)/90):0
+  speed.push({t:b.t,motion:(arm+legs+Math.abs(b.tilt-a.tilt)/70+dist(a.hips,b.hips,a))/dt})
+ }
+ const value=(rows,t,dt)=>median(rows.filter(p=>p.t>=t&&p.t<t+dt).map(p=>p.motion))
+ const changes=[]
+ const add=t=>{if(changes.every(x=>Math.abs(x-t)>2))changes.push(t)}
+ for(let i=Math.ceil(window.from*10)+18;i<window.to*10-18;i+=4){
+  const a=median(levels.slice(i-18,i)),b=median(levels.slice(i,i+18)),t=i/10
+  const before=value(speed,t-1.8,1.8),after=value(speed,t,1.8)
+  if(!Number.isFinite(before+after))continue
+  const ratio=(after+1)/(before+1),change=Math.max(ratio,1/ratio)
+  if(change>1.85||Math.abs(a-b)>4&&change>1.32)add(t)
+ }
+ const mid=median(notes.map(n=>n.power))
+ for(const m of marks){
+  if(!m.on||m.conf<.42)continue
+  if(notes.some(n=>Math.abs(n.t-m.t)<.135&&n.power>1.6*mid))add(m.t)
+ }
+ const covered=list=>new Set(list.map(p=>Math.floor((p.t-window.from)/2))).size*2/(window.to-window.from)
+ const clear=covered(speed)>.95&&covered(tracks)>.82&&covered(notes)>.95&&marks.length>39&&
+  !speed.some((p,i)=>i&&p.t-speed[i-1].t>1.1)
+ return {possible:Math.min(changes.length,2),clear}
+}
+function introduction(frames,tracks,notes,window){
+ if(!window.found||!frames.length||frames[0].t>window.from+.14||notes.filter(p=>p.t<window.from+4).length<6)return
+ const g=frames.filter(f=>f.t<=window.from+4.12)
+ const a=g[0]
+ if(!a?.posture||!Array.isArray(a.posture)||a.posture.length!==6||span(g)<4||
+  !g.every((f,i)=>Array.isArray(f.posture)&&f.posture.length===6&&(!i||f.t-g[i-1].t<.24)&&
+  Math.abs(f.tilt-a.tilt)<11&&dist(f.hips,a.hips,a)<.35&&
+  f.posture.every((p,k)=>p&&a.posture[k]&&Math.hypot(p[0]-a.posture[k][0],p[1]-a.posture[k][1])<.36)))return
+ const held=tracks.filter(p=>p.t<=g.at(-1).t)
+ if(held.length<5||span(held)<3.4||held.some(p=>Math.hypot(p.bx-held[0].bx,p.by-held[0].by)>.43))return
+ if(!frames.some(f=>f.t>g.at(-1).t&&f.t<window.from+6&&(dist(f.hips,a.hips,a)>.8||Math.abs(f.tilt-a.tilt)>25)))return
+ return {code:'introLong',t:a.t,...a.hips,start:a.t,end:g.at(-1).t,metric:'시작 자세 '+span(g).toFixed(1)+'초',
+  why:'음악이 시작된 뒤 첫 동작까지 같은 자세와 수구 위치가 4초 이상 이어졌습니다.'}
+}
+export function artistry(data,events,beats,hits,range,ending,table){
+ const {levels,duration}=data
+ const window=musicWindow(range,ending,levels,duration)
+ const inside=p=>p.t>=window.from&&p.t<=window.to
+ const frames=data.frames.filter(inside),tracks=(data.apparatus||[]).filter(inside)
+ const notes=attacks(beats.filter(inside)),marks=phraseMarks(hits.filter(inside),notes)
+ const report={marks,window,faults:[]}
+ if(span(notes)<6)return report
+ const off=marks.length>=5?phrasingFaults(marks,events,levels):[]
+ const links=transitions(frames,tracks,events,notes,levels,window)
+ const faults=report.faults=[...off,...links.faults.filter(q=>!off.some(e=>Math.abs(q.t-e.t)<.6))]
+ const delay=events.find(e=>['drop0','drop1','drop2'].includes(e.code)&&e.end-e.t>=4&&
+  e.t>=window.from&&e.end<=window.to)
+ if(delay)faults.push({code:'continuity',t:delay.t,x:delay.x,y:delay.y,start:delay.t,end:delay.end,
+  metric:'수구 회수 '+(delay.end-delay.t).toFixed(2)+'초',why:'수구를 놓친 뒤 회수할 때까지 4초 이상 연기가 끊겼습니다.'})
+ const intro=introduction(frames,tracks,notes,window)
+ if(intro)faults.push(intro)
+ if(!completeView(frames,notes,marks,window,ending))return report
+ const dance=danceCapacity(frames,[...events,...faults],links.stops,window,table)
+ const changes=contrasts(frames,tracks,notes,marks,levels,window)
+ const deficit=(number,code,label,why,references)=>{
+  for(let i=number;i<2;i++){
+   const cue=references[i-number]
+   if(!cue)continue
+   const f=frames.reduce((a,b)=>Math.abs(a.t-cue.t)<Math.abs(b.t-cue.t)?a:b)
+   faults.push({t:f.t,...f.hips,code,routineStart:window.from,routineEnd:window.to,action:'전체 구성',metric:label+' '+number+' / 2',why})
+  }
+ }
+ // Show a representative interruption, not a fictitious missing timestamp.
+ const examples=[]
+ for(const b of dance.blocks.slice().sort((a,b)=>(b.end-b.start)-(a.end-a.start)))
+  if(examples.every(g=>Math.abs(g.t-b.t)>2))examples.push(b)
+ report.dance=dance.possible
+ deficit(dance.possible,'danceMissing','연속 8초 구간','연기 전체에서 난도나 리듬 단절 없이 이어질 수 있는 8초 구간이 두 곳 미만입니다.',examples)
+ if(changes?.clear){
+  report.changes=changes.possible
+  deficit(changes.possible,'dynamicMissing','강약 변화와 효과','음악과 함께 바뀌는 동작의 속도와 강약 또는 뚜렷한 효과가 두 곳 미만입니다.',[frames[0],frames.at(-1)])
+ }
+ return report
+}
+
+// Track criteria on the same base. Only use a body difficulty that covers
+// the entire base, and defer credit to the panel in case its DB is excluded.
+function coveredDB(events,start,end,table){
+ return events.find(e=>e.code!=='risk'&&table[e.code]?.[2]>0&&table[e.code][0]!=='수구'&&
+  e.start<=start&&e.end>=end)
+}
+function floorPosition(frames,start,end){
+ const g=frames.filter(f=>f.t>=start-.056&&f.t<=end+.056)
+ return g.length>=3&&g[0].t<=start+.09&&g.at(-1).t>=end-.09&&g.some(f=>f.floor||supine(f))&&
+  g.every((f,i)=>f.tilt>64&&f.tilt<112&&!f.anchor&&(!i||f.t-g[i-1].t<.22&&stable(f,g[i-1])))
+}
+function daEvent(code,path,labels,db){
+ const p=path[path.length>>1],metric=labels.join(' / ')
+ return {code,t:p.t,x:p.x,y:p.y,...(p.r?{radius:p.r}:{}),start:path[0].t,end:path.at(-1).t,
+  ...(db?{dbAt:db.t}:{}),metric,why:metric+' 조건이 같은 수구 동작에서 확인됐습니다.'}
+}
+function separate(out,p){
+ return !out.some(e=>p.start<e.end+.3&&p.end>e.start-.3)
+}
+export function hoopBases(frames,rings,events,table){
+ const out=[]
+ const multiple=m=>!!(m&1&&m&14||m&2&&m&12)
+ for(let i=0;i<rings.length;i++){
+  const a=rings[i]
+  if(!(a.count>=31&&a.r>0))continue
+  const path=[a]
+  for(let j=i+1;j<rings.length;j++){
+   const p=rings[j],b=path.at(-1)
+   if(p.t-a.t>1.45||p.t-b.t>.23||p.count<31||Math.abs(p.r/a.r-1)>.22||
+      Math.abs(p.size/a.size-1)>.27||Math.hypot((p.x-b.x)*p.ratio,p.y-b.y)>1.39*p.r)break
+   path.push(p)
+   if(path.length<4||span(path)<.235)continue
+   const free=path.slice(1,-1).every(q=>q.free===true&&q.gap>.52)
+   const under=path.filter(q=>q.under===true&&q.gap<.35).length>=2
+   const moving=Math.hypot(a.bx-p.bx,a.by-p.by)>.9
+   if(!moving)continue
+   const behind=path.filter(q=>q.behind===true).length>=Math.ceil(path.length*.6)
+   const db=coveredDB(events,a.t,p.t,table)
+   // For the floor roll, the floor itself is not an additional criterion.
+   // Require a visible impulse, a detached rolling interval and recapture.
+   const prior=rings[i-1]
+   if((db||a.behind===true&&prior?.behind===true&&a.t-prior.t<.16)&&free&&path.length>=5&&a.gap<.29&&p.gap<.29&&Math.abs(p.x-a.x)*p.ratio>2.1*a.r&&
+     path.every((q,k)=>q.inside===0&&Math.abs(q.ground)<.32&&Math.abs(q.y-a.y)<.36*a.r&&
+      (!k||(q.x-path[k-1].x)*(p.x-a.x)>0))){
+    const e=daEvent('daFloorRoll',path,[db?'신체난도':'몸 뒤에서 시작','손에서 분리된 구르기'],db)
+    if(separate(out,e))out.push(e)
+    break
+   }
+   const enter=a.outMask&p.inMask,exit=a.inMask&p.outMask,mask=multiple(enter)?enter:exit
+   if(!multiple(mask)||!path.slice(1,-1).some(q=>q.inMask&mask))continue
+   const floor=floorPosition(frames,a.t,p.t)
+   if(!floor&&!(db&&behind))continue
+   const detached=free&&path.every(q=>q.free===true)&&Math.hypot((p.x-a.x)*p.ratio,p.y-a.y)>.75*a.r
+   if(!detached&&!under&&!behind)continue
+   const e=daEvent('daHoop',path,[floor?'바닥 자세':'신체난도',behind?'시야 밖':detached?'양손 분리':'다리 아래'],floor?null:db)
+   if(separate(out,e))out.push(e)
+   break
+  }
+ }
+ return out
+}
+function circles(tracks,hand){
+ const out=[]
+ let path=[],angle=0
+ for(const p of tracks){
+  if(p.hand!==hand||p.score<310||Math.abs(Math.hypot(p.dx,p.dy)-1)>.02)continue
+  const a=path.at(-1)
+  if(!a){path=[p];continue}
+  const dt=p.t-a.t,arc=Math.atan2(p.dy*a.dx-p.dx*a.dy,p.dx*a.dx+p.dy*a.dy)
+  const wrist=Math.hypot(p.bx-a.bx-.6*(p.dx-a.dx),p.by-a.by-.6*(p.dy-a.dy))
+  if(!Number.isFinite(wrist+arc)||dt>.205||dt<.035||p.t-path[0].t>1.32||Math.abs(arc)>2.57||
+    Math.abs(a.size/p.size-1)>.26||wrist>.36+dt*5){path=[p];angle=0;continue}
+  if(arc*angle<0&&Math.abs(arc)>.17){path=[a];angle=0}
+  path.push(p);angle+=arc
+  if(path.length>=5&&Math.abs(angle)>=Math.PI*2-1e-5&&span(path)>=.24){
+   out.push(path);path=[p];angle=0
+  }
+ }
+ return out
+}
+export function clubBases(frames,tracks,events,table){
+ const left=circles(tracks,4),right=circles(tracks,5),out=[]
+ for(const a of left){
+  const b=right.find(q=>Math.min(a.at(-1).t,q.at(-1).t)-Math.max(a[0].t,q[0].t)>.68*Math.max(span(a),span(q)))
+  if(!b)continue
+  const different=a.filter(p=>b.some(q=>Math.abs(p.t-q.t)<.04&&dist(p,q,p)>.31))
+  if(different.length<4)continue
+  const path=[...a,...b].sort((u,v)=>u.t-v.t)
+  const start=path[0].t,end=path.at(-1).t
+  const db=coveredDB(events,start,end,table)
+  const floor=floorPosition(frames,start,end)
+  const below=[a,b].some(g=>g.filter(p=>p.under===true).length>=Math.ceil(g.length*.68))
+  const behind=[a,b].every(g=>g.filter(p=>p.behind===true).length>=Math.ceil(g.length*.68))
+  if(!below&&!behind||!db&&!floor)continue
+  const e=daEvent('daClub',path,[db?'신체난도':'바닥 자세',below?'다리 아래':'시야 밖','양손 각 1회전'],db)
+  if(separate(out,e))out.push(e)
+ }
+ return out
+}
+
+// Require both ends and a measured arc. Combine criteria from the same
+// action (release or catch), never one criterion from each end.
+export function smallHoopThrows(rings,events,table){
+ const credits=[]
+ for(let i=0;i<rings.length-5;i++){
+  const a=rings[i]
+  if(!(a.count>=32&&a.gap<.25&&a.free===false&&a.hands))continue
+  const path=[a]
+  for(let j=i+1;j<rings.length;j++){
+   const p=rings[j],prev=path.at(-1)
+   if(p.t-a.t>1.35||p.t-prev.t>.185||p.t-prev.t<.04||!(p.count>=32)||
+    Math.abs(p.r/a.r-1)>.2||Math.abs(p.size/a.size-1)>.24||dist(p,prev,a)>1.85)break
+   path.push(p)
+   if(p.free===true&&p.gap>.48&&p.clear)continue
+   if(path.length<6||span(path)<.36||!(p.gap<.25&&p.free===false&&p.hands))break
+   const apex=path.reduce((u,v)=>u.by<v.by?u:v),high=path.indexOf(apex)
+   if(high<2||high>=path.length-2||Math.min(a.by,p.by)-apex.by<1.22||
+     Math.max(a.by,p.by)-apex.by>5.8||Math.min(a.y,p.y)-apex.y<.95*a.size||
+     path.some((v,k)=>k&&(v.by-path[k-1].by)*(k<=high?1:-1)>.08))break
+   const db=coveredDB(events,a.t,p.t,table)
+   if(!db)break
+   for(const q of [a,p]){
+    const flank=rings[q===a?i-1:j+1]
+    if(!flank||Math.abs(flank.t-q.t)>.165||!(flank.gap<.28&&flank.count>=31))continue
+    const label=q.under===true&&flank.under===true?'다리 아래':q.behind===true&&flank.behind===true?'시야 밖':''
+    if(!label)continue
+    const e=daEvent('daSmall',path,['신체난도',label+(q===a?' 던지기':' 받기')],db)
+    if(separate(credits,e))credits.push({...e,t:q.t,x:q.x,y:q.y,radius:q.r})
+    break
+   }
+   break
+  }
+ }
+ return credits
+}
+export function ballBounce(e,frames,events,table){
+ const trail=e.trail
+ if(e.behind!==true||!e.origin||!(e.t-e.start>=.18)||!trail||trail.length<4)return
+ const a=trail[0],index=trail.findIndex(p=>p.held)
+ if(!a.grounded||!a.free||index<2||!trail[index+1]?.held||a.r/a.size<.15||a.r/a.size>.27||
+   a.y-e.origin.y<.62*a.size||Math.abs(e.t-a.t)>.035)return
+ const b=trail[index]
+ if(b.t-a.t>.76||b.t-a.t<.16||a.y-b.y<.68*a.size)return
+ const path=trail.slice(0,index+2)
+ if(path.some((p,i)=>i&&(p.t-path[i-1].t>.22||p.t<=path[i-1].t||dist(p,path[i-1],a)>.95||
+    Math.abs(p.size/a.size-1)>.21||Math.abs(p.r/a.r-1)>.22||
+    i<=index&&(p.y>path[i-1].y+.035*a.size||p.grounded))))return
+ const knee=frames.find(f=>Math.abs(f.t-b.t)<.075&&f.conf>=.46&&f.anchor&&f.supportKnee&&
+  Math.abs(f.anchor.y-a.y-a.r)<.38*a.size&&b.y<=f.supportKnee.y)
+ const db=coveredDB(events,e.start,b.t,table)
+ if(!knee||!db)return
+ return {code:'daBounce',x:a.x,y:a.y,t:e.t,start:e.start,end:b.t,dbAt:db.t,
+  metric:'시야 밖 / 신체난도 / 무릎 높이',why:'몸 뒤에서 내려보낸 볼이 바닥에 닿고 무릎 높이 이상 올라와 손에 돌아왔습니다.'}
+}

@@ -1216,3 +1216,179 @@ test('external analysis must locate an observed ground contact before the last m
  assert.equal(checkedScenes([{...row,grounded:false}],true,81).length,0)
  assert.equal(checkedScenes([{...row,edge:undefined}],true,81).length,0)
 })
+
+import {axisProfile,axisDifficulty,hoopBases,smallHoopThrows,ballBounce,clubBases,gestures,attacks,phraseMarks,
+ phrasingFaults,musicWindow,artistry,transitions,danceCapacity,contrasts} from './public/judging.mjs'
+import {behindArm} from './public/apparatus.mjs'
+import {levels} from './public/music.mjs'
+const flatRows=()=>Array.from({length:9},(_,i)=>({t:i/10,size:.1,conf:.7,ratio:1,wide:8,tilt:86,height:0,bend:172,
+ hips:{x:.55,y:.64},shoulders:{x:.45,y:.63},wrist:{x:.5,y:i>=3&&i<=5?.642:.58,visibility:.72},reliable:true}))
+const baseRing=(t,x=.55)=>({t,x,y:.54,r:.09,ratio:1,size:.1,count:40,bx:(x-.55)/.1,by:-1})
+const sampleDB={code:'balance',t:.49,start:.05,end:1.4,x:.51,y:.5}
+test('a supported hoop spin needs two narrow phases, a free waist contact and sustained floor evidence',()=>{
+ const frames=flatRows(),rings=[.2,.4,.6].map(t=>({...baseRing(t),gap:t===.4?.55:.1}))
+ const axis=Array.from({length:19},(_,i)=>({t:.1+i/30,cx:.1,width:i===6||i===12?.41:i===9?1.8:1.44,rows:25}))
+ const scores=(fr=frames,r=rings,raw=axis)=>axisDifficulty(fr,r,raw)
+ const credit=scores()
+ assert.equal(credit.length,1)
+ assert.equal(scorecard(validEvents(credit,1,true)).result.app,300)
+ assert.equal(scores(frames,rings,axis.map(p=>({...p,width:1.52}))).length,0)
+ assert.equal(scores(frames,rings,axis.filter((_,i)=>i!==6)).length,0)
+ assert.equal(scores(frames,rings.map(q=>({...q,hands:1}))).length,0)
+ assert.equal(scores(frames.map(f=>({...f,tilt:43}))).length,0)
+ assert.equal(scores(frames,[]).length,0)
+ assert.equal(axisProfile(new Uint8Array(12000).fill(138)),undefined)
+})
+test('a floor roll requires a complete release and recapture, and cannot reuse a lost DB',()=>{
+ const rings=Array.from({length:7},(_,i)=>({...baseRing(.2+i*.1,.2+i*.04),inside:0,ground:.02,free:i>0&&i<6,gap:i&&i<6?.66:.1}))
+ const credit=hoopBases([],rings,[sampleDB],rules)
+ assert.equal(credit[0]?.code,'daFloorRoll')
+ const clean=validEvents([sampleDB,...credit],2,true)
+ assert.equal(scorecard(clean).result.app,200)
+ assert.equal(scorecard([...clean,{code:'drop0',t:.7}]).result.app,0)
+ assert.equal(scorecard(clean.filter(e=>e.code!=='balance')).result.app,0)
+ assert.deepEqual(hoopBases([],rings.map(p=>({...p,ground:-.66})),[sampleDB],rules),[])
+ assert.deepEqual(hoopBases([],rings,[],rules),[])
+})
+test('a prone or supine pass requires two large segments and a second criterion',()=>{
+ const rings=Array.from({length:5},(_,i)=>({...baseRing(.2+i*.1,.4+i*.04),gap:.16,under:true,inMask:i===0?0:i<4?1:5,outMask:i===0?5:0}))
+ assert.equal(hoopBases(flatRows(),rings,[],rules)[0]?.code,'daHoop')
+ assert.deepEqual(hoopBases(flatRows(),rings.map(p=>({...p,under:false})),[],rules),[])
+ assert.deepEqual(hoopBases(flatRows(),rings.map(p=>({...p,inMask:1})),[],rules),[])
+})
+test('small hoop throw uses the same release or catch, both ends and a witnessed apex',()=>{
+ const rings=[0,0,-1,-1.7,-2,-1.7,-1,0,0].map((h,i)=>({...baseRing(.15+i*.1),by:h,y:.55+h*.1,
+  hands:i<2||i>6?1:0,clear:true,free:i>=2&&i<=6,gap:i<2||i>6?.16:.7,under:i<2}))
+ const find=path=>smallHoopThrows(path,[sampleDB],rules)
+ assert.equal(find(rings)[0]?.code,'daSmall')
+ assert.deepEqual(find(rings.slice(0,7)),[])
+ assert.deepEqual(find(rings.map((p,i)=>({...p,under:i===1||i===7}))),[])
+ assert.deepEqual(find(rings.filter((_,i)=>i!==4)),[])
+})
+test('a pair of club circles needs both identified wrists, full arcs and supporting conditions',()=>{
+ const pair=Array.from({length:9},(_,i)=>[4,5].map(hand=>{
+  const dx=Math.cos(Math.PI*i/4),dy=Math.sin(Math.PI*i/4),s=hand===4?-1:1
+  return {t:.2+i/10,hand,dx,dy,score:440,under:true,count:0,ratio:1,size:.1,
+   bx:s+.6*dx,by:.6*dy,x:.5+s*.1+.06*dx,y:.5+.06*dy}
+ })).flat()
+ const score=tracks=>clubBases([],tracks,[sampleDB],rules)
+ assert.equal(score(pair)[0]?.code,'daClub')
+ assert.deepEqual(score(pair.filter(q=>q.hand===5)),[])
+ assert.deepEqual(score(pair.slice(0,-2)),[])
+ assert.deepEqual(score(pair.map(p=>({...p,under:false}))),[])
+ assert.equal(behindArm({head:null},{},[],20),false)
+})
+test('a ball must return to control at knee height, separate from loss and rebound observations',()=>{
+ const trail=[.7,.66,.61,.57,.56].map((y,i)=>({...baseRing(.4+i*.1),r:.021,y,grounded:i===0,held:i>2,free:i<2}))
+ const e={code:'dropPath',t:.4,start:.12,origin:{x:.55,y:.54},behind:true,trail}
+ const frames=[{t:.7,conf:.64,anchor:{y:.715},supportKnee:{y:.615}}]
+ assert.equal(ballBounce(e,frames,[sampleDB],rules)?.code,'daBounce')
+ assert.equal(ballBounce({...e,behind:false},frames,[sampleDB],rules),undefined)
+ assert.equal(ballBounce({...e,trail:trail.slice(0,4)},frames,[sampleDB],rules),undefined)
+ assert.equal(ballBounce(e,frames,[],rules),undefined)
+})
+test('one overlapping DA cannot be counted twice or be credited as part of R',()=>{
+ const a={...sampleDB,code:'daAxis'},pass={...sampleDB,code:'daHoop',t:.81}
+ assert.equal(scorecard([a,pass]).result.app,300)
+ assert.equal(scorecard([a,{...sampleDB,code:'risk'}]).result.app,0)
+ assert.equal(scorecard([a,{...pass,t:2,start:1.6,end:2.2}]).result.app,500)
+})
+const regularMusic=Array.from({length:36},(_,i)=>({t:i*.5,strength:i%3?1:2}))
+test('isolated unaccented gesture, intentional regular syncopation, silence and lost apparatus are distinct',()=>{
+ const notes=attacks(regularMusic)
+ const isolated=Array.from({length:12},(_,i)=>({t:2+i+(i===4?.2:0),x:.5,y:.4,conf:.72,label:'팔 뻗기'}))
+ const marks=phraseMarks(isolated,notes)
+ const cues=phrasingFaults(marks,[],undefined)
+ assert.equal(cues.length,1)
+ assert.equal(cues[0].t,6.2)
+ assert.equal(cues[0].code,'rhythm')
+ assert.deepEqual(phrasingFaults(marks,[{code:'drop1',t:6.1}],undefined),[])
+ assert.deepEqual(phrasingFaults(marks,[],Array(180).fill(-75)),[])
+ assert.deepEqual(phrasingFaults(phraseMarks(isolated.map((p,i)=>({...p,t:i+2.25})),notes),[]),[])
+ assert.deepEqual(phraseMarks(isolated,[]),[])
+})
+test('an arm reversal survives translation but never bridges a cut or one missing side',()=>{
+ const arm=Array.from({length:7},(_,k)=>({...flatRows()[0],t:k*.1,tilt:4,wide:14,height:-.8,
+  wrist:{x:.45,y:.52+.036*Math.abs(k-3),visibility:.9},wristSide:'왼쪽',reach:1.1-.36*Math.abs(k-3)}))
+ assert.equal(gestures(arm,[],[]).length,1)
+ assert.deepEqual(gestures(arm.slice(3),[],[]),[])
+ assert.deepEqual(gestures(arm.map((p,i)=>i<3?p:{...p,t:p.t+1}),[],[]),[])
+ assert.deepEqual(gestures(arm.map((p,i)=>i<3?p:{...p,wristSide:'오른쪽'}),[],[]),[])
+})
+test('entrance noise is not the soundtrack and the level trace contains no raw audio',()=>{
+ const signal={full:new Float32Array(5000).fill(.14)}
+ signal.full.fill(.0001,0,500);signal.full.fill(.6,70,93)
+ const db=levels(signal)
+ assert.equal(db.length,1000)
+ assert.deepEqual(musicWindow({from:0,to:98},{t:97,weight:3},db,100),{from:10,to:97,found:true})
+ assert.equal(musicWindow(undefined,{t:97,weight:3},db.map(()=>-21),100).found,false)
+ assert.equal(musicWindow(undefined,null,db,20).found,false)
+})
+test('only prolonged non-musical transitions surrounded by movement count',()=>{
+ const seq=Array.from({length:50},(_,i)=>{
+  const t=i/10+.17,wait=i>=14&&i<=32
+  return {t,size:.1,ratio:1,conf:.77,wide:19,tilt:6,height:-.8,reach:wait?0:1,
+   hips:{x:.46,y:.6},shoulders:{x:.46,y:.5},anchor:{x:.46,y:.79},wrist:{x:.53,y:wait?.5:.4,visibility:.9}}
+ })
+ const linked=(tracks=[],events=[],audio=regularMusic)=>transitions(seq,tracks,events,attacks(audio),undefined,{from:0,to:6})
+ assert.equal(linked().faults[0]?.code,'connection')
+ assert.deepEqual(linked([],[],[]).faults,[])
+ assert.deepEqual(linked([],[{code:'balance',t:2}]).faults,[])
+ assert.deepEqual(linked([baseRing(1.8),baseRing(2.4,.7)]).faults,[])
+})
+test('dance capacity uses disjoint windows and never equates invisible feet with a missing step',()=>{
+ const possible=(seconds,events=[])=>danceCapacity([],events,[],{from:0,to:seconds},rules).possible
+ assert.equal(possible(15.99),1)
+ assert.equal(possible(16),2)
+ assert.equal(possible(16,[{code:'passe',t:4}]),2)
+ assert.equal(possible(16,[{code:'split',t:5}]),1)
+ assert.equal(possible(16,[{code:'daAxis',t:4},{code:'fall',t:11}]),0)
+ const penalty={code:'danceMissing',t:45,routineStart:10,routineEnd:92,x:.5,y:.5}
+ const list=validEvents([penalty,{...sampleDB,t:24}],110,true)
+ assert.equal(scorecard(list).result.a,9700)
+ assert.equal(scorecard(list,undefined,{from:14,to:70}).result.a,10000)
+})
+test('composition deductions require a complete measured routine, never just a score or a short extract',()=>{
+ const frames=Array.from({length:900},(_,i)=>({...flatRows()[0],t:i/10,tilt:3,height:-.9,wide:30,conf:.7}))
+ const notes=Array.from({length:180},(_,i)=>({t:i*.5,strength:1}))
+ const hits=notes.filter((_,i)=>i%3===1).map(p=>({...p,conf:.68,x:.5,y:.5}))
+ const events=Array.from({length:15},(_,i)=>({...sampleDB,t:i*6+3,start:i*6+2,end:i*6+4}))
+ const recording={frames,duration:99,levels:Array(990).fill(-17)}
+ const result=end=>artistry(recording,events,notes,hits,undefined,end,rules)
+ assert.deepEqual(result(null).faults,[])
+ const r=result({t:90,weight:3})
+ assert.equal(r.faults.filter(e=>e.code==='danceMissing').length,2)
+ assert.equal(r.faults.some(e=>e.code==='dynamicMissing'),false)
+ const steady=contrasts(frames,frames,notes,hits,recording.levels,{from:0,to:90})
+ assert.deepEqual(steady,{possible:0,clear:true})
+ assert.equal(artistry({...recording,apparatus:frames},events,notes,hits,undefined,{t:90,weight:3},rules).faults.filter(e=>e.code==='dynamicMissing').length,2)
+})
+test('a short interruption cannot masquerade as a four second loss of continuity',()=>{
+ const seq=flatRows()
+ const result=end=>artistry({frames:seq,duration:18},[{code:'drop2',t:7,end,x:.4,y:.5}],regularMusic,[],undefined,null,rules)
+ assert.deepEqual(result(10.99).faults,[])
+ assert.equal(result(11).faults[0]?.code,'continuity')
+})
+test('reject malformed acoustic and rim samples before replay',()=>{
+ const clip={duration:1,fps:10,frames:flatRows(),type:'후프'}
+ for(const extra of [{axis:[{t:.2,width:8,cx:.2,rows:24}]},{levels:Array(60).fill(-13)},{onsets:[[.4,1],[.2,2]]},{onsets:[[.2,'loud']]}])
+  assert.throws(()=>replayMeasurements({...clip,...extra}))
+})
+test('music faults remain on the same gesture after a leader is added',()=>{
+ const times=offset=>{
+  const attacksAt=attacks(regularMusic.map(m=>({...m,t:offset+m.t})))
+  const hits=Array.from({length:12},(_,i)=>({t:offset+2+i+(i===5?.2:0),x:.5,y:.3,conf:.68}))
+  const marks=phraseMarks(hits,attacksAt)
+  return phrasingFaults(marks,[],undefined).map(p=>Math.round((p.t-offset)*100))
+ }
+ assert.deepEqual(times(0),[720])
+ assert.deepEqual(times(40.8),times(0))
+})
+test('beat tips distinguish a late leg movement from an early arm cue',()=>{
+ const late=feedback({code:'rhythm',metric:'강세보다 0.24초 늦음',action:'다리 벌리기'})
+ const early=feedback({code:'rhythm',metric:'강세보다 0.23초 빠름',action:'팔 올리기'})
+ assert.equal(late.part,'골반과 다리')
+ assert.match(late.tip,/앞당겨/)
+ assert.equal(early.part,'어깨와 팔')
+ assert.match(early.tip,/늦춰/)
+})

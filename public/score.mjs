@@ -1,4 +1,4 @@
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218a'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218b'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -43,6 +43,9 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   if(e.code==='connection'&&lost.some(d=>Math.abs(d.t-e.t)<.42)){
    skipped.set(e,'수구 놓침으로 인한 정지');continue
   }
+  if(['danceMissing','dynamicMissing'].includes(e.code)&&(from>e.routineStart||to<e.routineEnd)){
+   skipped.set(e,'전체 연기에서만 적용');continue
+  }
   const val=Math.round(r[2]*100)
   const box=({frontHeld:'frontFree',backHeld:'backFree',ringFree:'backFree',uprightFree:'balance',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
@@ -65,8 +68,12 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
+ const trackedBase=e=>['daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce'].includes(e.code)
+ const overlaps=(a,b)=>Math.max(a.start??a.t,b.start??b.t)<=Math.min(a.end??a.t,b.end??b.t)
  const used=new Set()
  for(const {e,val} of apparatus){
+  if(entries.body.some(d=>d.code==='risk'&&overlaps(e,d))){skipped.set(e,'회전이 있는 던지기에 포함');continue}
+  if(entries.app.some(d=>overlaps(e,d)&&trackedBase(d)&&trackedBase(e))){skipped.set(e,'같은 수구 동작');continue}
   if(Number.isFinite(e.dbAt)){
    const parent=entries.body.find(a=>a.t===e.dbAt&&e.start>=a.start&&e.end<=a.end&&a.code!=='risk')
    if(!parent||used.has(parent)){skipped.set(e,'연결된 신체난도 미인정 또는 중복');continue}
@@ -117,16 +124,24 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
   'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):
   '채점 가능한 장면이 없어 합계를 0점으로 표시합니다.'
  const n=s.entries
- const summary=['난도 '+(n.body.length+n.app.length)+'건','감점 '+(n.e.length+n.a.length)+'건']
+ const summary=['신체 '+n.body.length+'건','수구 '+n.app.length+'건','예술 감점 '+n.a.length+'건','실시 감점 '+n.e.length+'건']
  if(n.p.length||s.timeCost)summary.push('벌점 '+fmt(v.p))
- if(music?.hits)summary.push('박자 대조 '+music.compared+'/'+music.hits+'건')
  q('scoreCounts').textContent=summary.join(' / ')
+ if(music?.hits){
+  const audio=music.compared?'음악과 동작 '+music.compared+'건 대조':'음악 대조 자료 부족'
+  const region=Number.isFinite(music.from)?'  '+clock(Math.round(music.from))+' ~ '+clock(Math.round(music.to)):''
+  q('scoreCounts').append(build('small',audio+region))
+ }
  if(coverage)q('scoreCounts').append(build('small','양다리 관절 확인 '+coverage.clear.toLocaleString('ko-KR')+' / '+coverage.seen.toLocaleString('ko-KR')+'프레임'))
  details.replaceChildren()
  function scene(e,label){
   const b=build('button','','scoreScene')
   b.type='button'
-  b.append(build('time',clock(e.t)),build('span',lookup(e)[1]),build('b',label))
+  const rhythm=e.code==='rhythm'&&e.action
+  const text=build('span',rhythm?e.action+' 박자':lookup(e)[1])
+  if(e.metric&&['수구','예술'].includes(lookup(e)[0]))text.append(build('small',e.metric))
+  const at=Math.round(e.t*10)
+  b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))
   b.onclick=()=>{dialog.close();go(e)}
   return b
  }
@@ -139,6 +154,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage){
    k==='p'?(count||s.timeCost?'벌점 합계':'벌점 미검출'):
    count?'난도 '+count+'건':'인정 난도 미검출'
   const container=build(count?'details':'div','','scoreRows')
+  container.dataset.panel=k
   const heading=build(count?'summary':'div','','scoreRowTitle')
   heading.append(build('span',abbr[k]+'  '+(fields[k]||'난도')),build('small',hint),build('b',fmt(v[k])))
   container.append(heading)
@@ -215,7 +231,11 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const band=q('components')
  band.replaceChildren()
  for(const k of panelOrder){
-  const cell=build('div','','component panel-'+k)
+  const cell=build('button','','component panel-'+k)
+  cell.type='button'
+  cell.setAttribute('aria-haspopup','dialog')
+  cell.setAttribute('aria-label',(fields[k]||'난도')+' '+fmt(s.result[k])+'점 내역')
+  cell.onclick=()=>openPanel(k)
   const label=build('span',abbr[k])
   label.append(build('small',fields[k]||'난도'))
   cell.append(label,build('b',fmt(s.result[k])))
@@ -227,13 +247,14 @@ export function showScore(state,lookup,save,go,render,s,pending){
   (saved&&saved.from===s.from&&saved.to===Math.min(state.duration,s.to)?saved:undefined)
  const sparse=!demo&&s.has&&duration>=45&&s.entries.e.length<2
  const lowVisibility=!demo&&s.has&&duration>=45&&coverage&&coverage.clear*2<coverage.seen
- const incomplete=!demo&&s.has&&duration>=45&&!s.entries.app.length&&!s.entries.a.length
+ const incomplete=!demo&&s.has&&duration>=45&&!s.entries.app.length
  const partial=sparse||lowVisibility||incomplete
  q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
+  if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
   else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')
   if(lowVisibility&&!sparse)notes.push('다리 인식 제한')
@@ -244,9 +265,16 @@ export function showScore(state,lookup,save,go,render,s,pending){
  if(s.from>0||s.to<Infinity)notes.push(clock(s.from)+' ~ '+clock(Math.min(state.duration,s.to)))
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
- q('scoreEdit').onclick=()=>{
+ function openPanel(key){
   evidence(s,lookup,go,dialog,pending,state.music,coverage)
   rangeControls(state,lookup,save,render,dialog)
+  const panels=key==='d'?['body','app']:[key]
   dialog.showModal();dialog.scrollTop=0
+  if(!key)return
+  const rows=Array.from(q('scoreEvidence').children).filter(row=>panels.includes(row.dataset.panel))
+  for(const row of rows)if(row.tagName==='DETAILS')row.open=true
+  rows[0]?.querySelector('summary')?.focus({preventScroll:true})
+  if(rows[0])dialog.scrollTop=Math.max(0,rows[0].getBoundingClientRect().top-dialog.getBoundingClientRect().top-dialog.querySelector('.dh').offsetHeight)
  }
+ q('scoreEdit').onclick=()=>openPanel()
 }

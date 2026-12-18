@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218a'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218a'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218a'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement} from './analyze.mjs?v=261218a'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218b'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218b'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218b'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement} from './analyze.mjs?v=261218b'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261218a',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261218b',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -569,19 +569,20 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if(!measurements.floor&&movie.videoWidth>=480){
+     if((!measurements.floor||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
-      progress('경계선과 마무리 분석 중')
+      progress('수구와 경계선 분석 중')
       try{
-       const fresh=await supplement(v,mediaUrl,measurements,signal,p=>progress('경계선과 마무리 분석 중',p))
+       const fresh=await supplement(v,mediaUrl,measurements,signal,p=>progress('수구와 경계선 분석 중',p))
        if(signal.aborted||state!==s||!fresh)return
        const kept=s.events.filter(e=>e.manual)
        s.events=reconcile([...fresh.events,...kept]).events
-       s.finish=fresh.finish;s.measurements=fresh.measurements
+       if(JSON.stringify(s.points)===JSON.stringify(s.autoRange))s.points=fresh.range
+       s.autoRange=fresh.range;s.finish=fresh.finish;s.measurements=fresh.measurements;s.music=fresh.music
        current=s.events.find(e=>e.t===current?.t&&e.code===current.code)
        render(true);save();thumbs(s)
       }catch{
-       if(state===s&&!signal.aborted)status('영상에서 경계선을 읽을 수 없어 저장한 측정값을 표시합니다.')
+       if(state===s&&!signal.aborted)status('원본을 더 분석할 수 없어 저장한 측정값을 표시합니다.')
       }finally{if(job===control)stop()}
      }
     }catch{
@@ -605,7 +606,7 @@ $('#start').onsubmit=async event=>{
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='data')return openMeasurements(file)
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-5-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-6-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  let sourceFile=file
  const precision=$('#precision').value
  input.close();reset(s)
