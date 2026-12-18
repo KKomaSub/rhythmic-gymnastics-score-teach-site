@@ -1,4 +1,4 @@
-import {floorCoverage} from './floor.mjs?v=261218j'
+import {floorCoverage} from './floor.mjs?v=261218k'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.

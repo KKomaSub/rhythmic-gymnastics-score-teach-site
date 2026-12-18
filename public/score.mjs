@@ -1,5 +1,5 @@
-import {scoreImage,validationPanel} from './panel.mjs?v=261218j'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218j'
+import {scoreImage,validationPanel} from './panel.mjs?v=261218k'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218k'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -192,8 +192,13 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['brief','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['brief','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
+  if(e.code==='turningSplit'&&e.backbend&&s.taken.has(e))
+   text.append(build('small','상체 젖히기 추정 +0.200점'))
+  if(e.code==='risk'&&s.taken.has(e)&&(e.footRelease||e.legCatch))
+   text.append(build('small',[e.footRelease?'시야 밖에서 손 없이 던지기 +0.200점':'',
+    e.legCatch?'손 없이 받기 +0.100점':''].filter(Boolean).join(' / ')))
   if(e.code==='daCatch'&&e.airReview&&s.taken.has(e)){
    const without=scorecard(state.events.filter(f=>f!==e),lookup,state.points).result
    text.append(build('small','비행 중 회전 확인 필요. 제외 시 수구 '+fmt(without.app)+'점, 총점 '+fmt(without.total)+'점'))
@@ -250,6 +255,14 @@ function compareImage(state,s){
     return
    }
   }
+  const result=s.result
+  const diff=k=>fmt(Math.abs(result[k]-other[k]))
+  const verified=split&&['body','app','d','a','e','p','total'].every(k=>result[k]===other[k])
+  const status=build('p',!split?'신체와 수구 점수가 없어 난도별 오차를 확인할 수 없습니다.':
+   verified?'7개 항목의 점수가 모두 일치합니다. 동작별 판정은 별도 확인이 필요합니다.':
+   '절대 오차  신체 '+diff('body')+' / 수구 '+diff('app')+' / 총점 '+diff('total'))
+  status.dataset.exact=verified?'yes':split?'no':'unknown'
+  view.append(status)
   const table=build('table','')
   const head=table.createTHead().insertRow()
   for(const text of ['항목','영상 추정','점수표','추정 차이'])head.append(build('th',text))

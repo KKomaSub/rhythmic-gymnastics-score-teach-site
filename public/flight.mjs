@@ -367,6 +367,12 @@ export function strandWindows(frames,windows,duration){
     !frames.some(a=>a.t>f.t&&a.t<=f.t+1.16&&a.tilt<32&&a.anchor))continue
   add(f.t-.47,f.t+2.48)
  }
+ for(const f of frames){
+  if(f.tilt<90||f.tilt>128||f.size<.078||!frames.some(a=>a.t>f.t&&a.t-f.t<.44&&
+    a.anchor&&a.wrist&&a.wrist.y<a.hips.y-.92*a.size&&a.tilt>62))continue
+  add(f.t-.83,f.t+1.71)
+ }
+ for(const f of frames)if(highKick(f,frames))add(f.t-.52,f.t+2.68)
  return times
 }
 
@@ -397,9 +403,10 @@ export function readStrand(scan,buf,w,h,t){
  // Occlusion by a limb may split a single strand into two pieces.
  const aligned=trailing&&trailing.minY/h>=bottom&&trailing.minY/h-bottom<.063&&Math.abs(x(trailing)-a)<.058
  const base=aligned?trailing:v,baseY=base.maxY/h
+ const grip=shinContact(buf,w,h,a)
  const cap=Array.from(v.pts).filter(k=>k/w<=v.minY+6)
  const u=cap.reduce((a,k)=>a+k%w,0)/cap.length/w
- return {t,x:a,top,bottom:baseY,width:(v.maxX-v.minX)/w,
+ return {t,...(grip?{grip}:{}),x:a,top,bottom:baseY,width:(v.maxX-v.minX)/w,
   rise:Math.max(...[u-dx,u+dx,u-dx*.58,u+dx*.58].map(c=>area(c,top))),
   across:Math.max(limb(x(base),baseY-.032),limb(x(base),baseY-.062)),
   ...(trailing?{tailX:x(trailing),tailY:trailing.maxY/h}:{})}
@@ -409,6 +416,7 @@ export function validStrands(rows,duration){
  const percent=n=>Number.isInteger(n)&&n>=0&&n<=100
  return Array.isArray(rows)&&rows.length<=420&&rows.every((q,i)=>q&&Number.isFinite(q.t)&&q.t>=0&&
   q.t<=duration&&(!i||q.t-rows[i-1].t>.048)&&pos(q.x)&&pos(q.top)&&pos(q.bottom)&&q.bottom>=q.top&&
+  (q.grip==null||pos(q.grip.x)&&pos(q.grip.y)&&Number.isInteger(q.grip.n)&&q.grip.n>=3&&q.grip.n<=576)&&
   pos(q.width)&&percent(q.rise)&&percent(q.across)&&
   (q.tailX==null&&q.tailY==null||pos(q.tailX)&&pos(q.tailY)))
 }
@@ -509,6 +517,310 @@ export function floorCatches(data,events){
   out.push({code:'daCatch',airReview:true,start:approach[0].t,t:hit.t,end:settled.at(-1).t,x,y:hit.bottom-.04,radius:.11,
    metric:'높은 던지기 / 바닥 자세 / 다리로 받기',
    why:'바닥에 누운 상태에서 리본이 손과 떨어진 종아리 근처에 멈췄습니다. 리본 비행 중 한 바퀴 돌았다면 이 받기를 제외하세요.'})
+ }
+ return out
+}
+
+export function kickWindows(frames,duration){
+ const times=new Map()
+ for(const f of frames){
+  if(f.tilt<145||f.size<.075||f.conf<.25||!f.wrist||f.wrist.y<f.shoulders.y+.57*f.size||
+   !frames.some(p=>p.t<f.t&&p.t>=f.t-.6&&p.conf>.4&&p.tilt<40&&p.anchor))continue
+  for(let j=Math.max(0,Math.round(f.t*20)-9);j<=Math.round(f.t*20)+3&&j/20<duration&&times.size<208;j++){
+   if((times.get(j/20)?.tilt??0)<f.tilt)times.set(j/20,f)
+  }
+ }
+ return times
+}
+export function kickReader(w,h){
+ const prev=new Uint8Array(w*h*4)
+ let last=-1
+ return (px,t,f)=>{
+  const ready=t-last<.065
+  last=t
+  if(!ready){prev.set(px);return}
+  const size=f.size*h,cx=f.hips.x*w,cy=f.hips.y*h
+  const points=[]
+  for(let x=Math.max(2,Math.floor(cx-size*3.4));x<Math.min(w-2,cx+size*3.4);x++)
+   for(let y=Math.max(2,Math.floor(cy-3.4*size));y<Math.min(h-2,cy+1.25*size);y++){
+    const i=4*(y*w+x)
+    const dist=Math.hypot(x-cx,y-cy)
+    if(dist<size*.8||dist>3.5*size)continue
+    const off=4*Math.ceil(.16*size),lo=i-off,hi=i+off
+    if(x<off/4||x>=w-off/4)continue
+    // A coloured ridge must be new in the opponent channel and distinct
+    // from the immediate left and right background. Keep dark strokes.
+    const du=px[i]-px[i+1],dv=px[i+2]-px[i+1]
+    let band=-1,weight=0
+    for(let k=0;k<3;k++){
+     const c=k===0?du:k===1?dv:-du
+     if(c<=20||c<=weight)continue
+     const a=k===0?0:k===1?2:1,b=k===2?0:1
+     if(c-(prev[i+a]-prev[i+b])<14||c-(px[lo+a]-px[lo+b])<16||c-(px[hi+a]-px[hi+b])<16)continue
+     if(!k&&dv<4&&du<74)continue
+     band=k;weight=c
+    }
+    if(band>=0)points.push({x,y,band})
+   }
+  const rays=[]
+  for(let deg=-117;deg<=117;deg+=3){
+   const rad=deg*Math.PI/180,dx=Math.sin(rad),dy=-Math.cos(rad)
+   let n=0,m=0,tip=0
+   for(let j=5;j<=25;j++){
+    let hits=0,change=0
+    for(let q=-2;q<=2;q++){
+     const x=Math.round(cx+size*(dx*j*.1+dy*q*.035)),y=Math.round(cy+size*(dy*j*.1-dx*q*.035))
+     if(x<0||x>=w||y<0||y>=h)continue
+     const i=4*(y*w+x),r=px[i],g=px[i+1],b=px[i+2]
+     if(r<93||g<57||g>201||r-g<7||r-g>78||g-b<0||g-b>64||r-b>111)continue
+     hits++
+     if(Math.abs(r-prev[i])+Math.abs(g-prev[i+1])+Math.abs(b-prev[i+2])>66)change++
+    }
+    if(hits>=3){
+     n++
+     if(change>=2)m++
+     if(n>=.63*(j-4)&&m>=.51*n)tip=j
+    }
+   }
+   if(tip>=12)rays.push({deg,tip,n,m,dx,dy})
+  }
+  prev.set(px)
+  const best=rays.sort((a,b)=>(b.m+b.n+b.tip)-(a.m+a.n+a.tip))[0]
+  if(!best)return
+  const {dx,dy,tip,deg}=best
+  const row={t,at:f.t,deg,tip,bands:[]}
+  for(let k=0;k<3;k++){
+   const stroke=points.filter(p=>p.band===k&&Math.abs(p.x-cx)<size*2.5)
+   // Search a corridor along the shin and foot. Blur can hide the toe.
+   const near=stroke.filter(p=>{
+    const along=((p.x-cx)*dx+(p.y-cy)*dy)/size
+    return along>.85&&along<=2.55&&Math.abs((p.x-cx)*dy-(p.y-cy)*dx)<.72*size
+   })
+   const high=stroke.filter(p=>p.y<cy-size*1.54)
+   const y=near.map(p=>p.y).sort((a,b)=>a-b)
+   const n=near.length
+   if(n<4&&high.length<8)continue
+   row.bands.push({band:k,n,high:high.length,...(n?{x:near.reduce((a,p)=>a+p.x,0)/n/w,
+    top:y[Math.floor(n*.08)]/h,bottom:y[Math.floor(n*.92)]/h}:{})})
+  }
+  return row
+ }
+}
+
+// Evidence at the lower end of a descending ribbon. A strand stopping
+// next to a shin is insufficient: require a narrow stripe between the
+// legs, and a continuing visible support below it, against a clear floor.
+export function shinContact(buf,w,h,x){
+ const side=Math.max(4,Math.round(.033*h))
+ const limb=(i)=>{
+  const r=buf[i],g=buf[i+1],b=buf[i+2]
+  return r>80&&g>48&&g<185&&r-g>8&&r-g<80&&g-b>0&&g-b<66&&r-b<108
+ }
+ const silk=i=>{
+  const r=buf[i],g=buf[i+1],b=buf[i+2],high=Math.max(r,g,b)
+  return high>74&&high-Math.min(r,g,b)>=.43*high&&(b-g>44||g-r>48||r-g>82)
+ }
+ let best
+ for(let y=Math.round(h*.65);y<h*.85;y++){
+  const L=Math.max(side+2,Math.round(x*w-h*.16)),R=Math.min(w-side-2,Math.round(x*w+h*.16))
+  for(let j=L;j<R;j++){
+   const i=4*(w*y+j)
+   if(!silk(i))continue
+   let k=j
+   while(k<R&&silk(4*(w*y+k)))k++
+   const width=k-j
+   j=k-1
+   if(width<2||width>side)continue
+   let left=0,right=0
+   for(let q=1;q<=side;q++){
+    left+=limb(i-4*q)
+    right+=limb(i+4*(width-1+q))
+   }
+   if(Math.min(left,right)<side*.29)continue
+   const c=k-width/2
+   let rows=0,carpet=0
+   for(let q=y+1;q<Math.min(h,y+h*.087);q++){
+    let n=0
+    for(let a=Math.round(c-side);a<c+side;a++)n+=limb(4*(w*q+a))
+    rows+=n>=side*.4
+    const l=4*(w*q+Math.round(c-h*.137)),r=4*(w*q+Math.round(c+h*.137))
+    if(c>h*.14&&c<w-h*.14&&buf[l+1]>178&&buf[r+1]>178)carpet++
+   }
+   if(rows<.062*h||carpet<.062*h)continue
+   if(!best||Math.abs(best.x-c/w)<.025&&Math.abs(best.y-y/h)<.04){
+    if(!best)best={x:c/w,y:y/h,n:0}
+    best.n++
+   }
+  }
+ }
+ return best?.n>=3?best:undefined
+}
+
+export function validKicks(rows,duration){
+ const ok=(x,l,h)=>Number.isFinite(x)&&x>=l&&x<=h
+ const int=(x,l,h)=>Number.isInteger(x)&&ok(x,l,h)
+ return Array.isArray(rows)&&rows.length<=208&&rows.every((p,i)=>p&&ok(p.t,0,duration)&&
+  (!i||p.t-rows[i-1].t>.048)&&ok(p.at,0,duration)&&Math.abs(p.t-p.at)<=.49&&
+  int(p.deg,-117,117)&&int(p.tip,12,25)&&Array.isArray(p.bands)&&p.bands.length<=3&&
+  p.bands.every((b,j)=>b&&int(b.band,0,2)&&(!j||b.band>p.bands[j-1].band)&&
+   int(b.high,0,230400)&&int(b.n,0,230400)&&(!b.n||ok(b.x,0,1)&&ok(b.top,0,1)&&ok(b.bottom,b.top,1))))
+}
+// A throw needs an extended leg sweeping overhead and a strip of the
+// same colour moving with the distal leg, then leaving it vertically.
+// Exclude the dark region above the carpet after a change of shot.
+function kickRelease(e,frames,kicks){
+ if(!kicks?.length||!e.axisRelease&&!e.linkedRoll)return false
+ const g=kicks.filter(p=>Math.abs(p.t-e.start)<.42)
+ for(const a of g){
+  if(Math.abs(a.deg)<64||Math.abs(a.deg)>110||a.tip<15)continue
+  const f=frames.find(f=>Math.abs(f.t-a.at)<.001&&f.conf>=.25&&f.tilt>=145&&f.size>.075&&
+    f.wrist&&f.wrist.y>f.shoulders.y+.57*f.size)
+  if(!f||!frames.some(p=>p.t<a.t&&p.t>a.t-.44&&p.conf>.4&&p.tilt<75&&p.anchor&&
+     (p.shoulders.x-p.hips.x)*Math.sign(a.deg)*p.ratio<-.26*p.size))continue
+  const sweep=g.filter(p=>p.at===a.at&&p.t>=a.t&&p.t<=a.t+.24)
+  const [first,b]=sweep
+  if(first!==a||!b||b.t-a.t>.06||a.deg*b.deg<=0||Math.abs(b.deg)<23||
+     Math.abs(a.deg-b.deg)<15||Math.abs(a.deg-b.deg)>54)continue
+  const end=sweep.find(p=>p.t>b.t&&p.t-b.t<.115&&Math.abs(p.deg)<19&&p.tip>=16)
+  if(!end||Math.abs(f.t-end.t)>.12||Math.abs(end.t-e.start)>.21)continue
+  if(!frames.some(q=>Math.abs(q.t-b.t)<.061&&q.tilt>=139&&q.size>.072))continue
+  for(const band of a.bands){
+   const mid=b.bands.find(v=>v.band===band.band),last=end.bands.find(v=>v.band===band.band)
+   if(band.n>=8&&mid?.n>=8&&last?.high>=60&&last.high>Math.max(band.high,mid.high)*1.6&&
+      !last.n&&band.top-mid.top>.4*f.size&&band.top-mid.top<1.6*f.size&&
+      (band.x-f.hips.x)*Math.sign(a.deg)*f.ratio>.75*f.size&&
+      Math.abs(band.x-mid.x)*f.ratio<.54*f.size&&Math.abs(band.top-f.hips.y)<.62*f.size)return true
+  }
+ }
+ return false
+}
+function shinCatch(e,frames,strands){
+ if(!strands?.length)return false
+ const approach=strands.filter(p=>p.t>=e.end-.95&&p.t<=e.end&&p.top<.05&&p.width<.075&&p.bottom>.59)
+ if(!contiguous(approach,3,.095)||approach.at(-1).bottom-approach[0].bottom<.045||
+  approach.some((p,i)=>i&&(p.bottom<=approach[i-1].bottom||Math.abs(p.x-approach[0].x)>.056)))return false
+ const tail=approach.at(-1)
+ const held=strands.filter(p=>p.t>tail.t&&p.t<tail.t+.57&&p.grip&&p.grip.y>=.69&&p.grip.n>=4)
+ if(!contiguous(held,5,.19)||held[0].t-tail.t>.16||Math.abs(held[0].grip.x-tail.x)>.04||
+    Math.abs(held[0].grip.y-tail.bottom)>.057||held.some((p,i)=>i&&(
+     Math.abs(p.grip.x-held[i-1].grip.x)>.021||Math.abs(p.grip.y-held[i-1].grip.y)>.04)))return false
+ const f=frames.find(f=>Math.abs(f.t-held.at(-1).t)<.21&&f.conf>.42&&f.size>.08&&f.tilt<33&&f.anchor&&f.wrist)
+ const p=held.at(-1).grip
+ return !!f&&Math.abs(f.anchor.x-p.x)*f.ratio<.63*f.size&&f.anchor.y-p.y>.45*f.size&&
+  f.wrist.y<p.y-1.1*f.size&&f.hips.y<p.y-.9*f.size
+}
+export function refineRisks({frames,kicks,strands,cycle},events){
+ if(cycle==='2022')return
+ for(const e of events){
+  if(e.code!=='risk'||e.footRelease||e.legCatch||events.some(p=>p.t>=e.start-.1&&p.t<=e.end+.19&&
+    (p.code.startsWith('drop')||['catchBody','catchHelp','support','fall'].includes(p.code))))continue
+  if(kickRelease(e,frames,kicks)){
+   e.footRelease=true
+   e.metric+=' / 발로 던짐'
+   e.why='몸을 뒤집고 손으로 짚을 때 다리와 리본이 함께 솟았습니다. 손을 쓰지 않은 시야 밖 던지기로 추정했습니다.'
+  }
+  if(shinCatch(e,frames,strands)){
+   e.legCatch=true
+   e.metric+=' / 다리로 받음'
+   e.why=(e.footRelease?'거꾸로 돌며 발로 던진 뒤 ':'')+'리본이 내려와 종아리 사이에 멈췄습니다. 손을 쓰지 않은 받기로 추정했습니다. 스틱이 다리에 고정됐는지 확인하세요.'
+  }
+ }
+}
+
+// §3.3.4 and §5.6.3. Isolate one complete pull of a taut ribbon
+// during a free front balance. Require release and subsequent recovery
+// separately. Neither the throw nor the catch contributes a criterion.
+export function balanceBoomerangs({frames,strands,ribbon,cycle},events){
+ const out=[]
+ if(cycle==='2022'||!strands?.length||!ribbon?.length)return out
+ for(const db of events){
+  if(db.code!=='frontFree'||!(db.end-db.start>.36))continue
+  const held=frames.filter(f=>f.t>=db.start&&f.t<=db.end&&f.tilt>=90&&f.tilt<=139&&
+    f.size>.075&&Math.abs(f.shoulders.x-f.hips.x)*f.ratio>.82*f.size)
+  if(!contiguous(held,3,.19)||!held.some(f=>f.tilt>=100))continue
+  const f=held.at(-1),dir=Math.sign(f.shoulders.x-f.hips.x)
+  if(held.some(p=>Math.sign(p.shoulders.x-p.hips.x)!==dir))continue
+  const line=strands.filter(q=>q.t>=db.start-.09&&q.t<db.end+1.7&&q.top<.05&&q.width<.21)
+  const begin=line.find(p=>p.t<held[0].t&&p.bottom>f.hips.y+1.5*f.size)
+  if(!begin||!strands.some(p=>p.t<begin.t&&p.t>=begin.t-.22&&p.top>.19&&p.bottom>.51&&
+      Math.abs(p.x-begin.x)<.16)||!ribbon.some(p=>p.t>=begin.t-.41&&p.t<begin.t&&p.hand&&
+      p.gap<.9&&p.span>1.6))continue
+  // Project the lower endpoint onto the hip–shoulder segment. It
+  // must stay below the chest on the bent torso while the tape tightens.
+  const pull=line.filter(q=>{
+   if(q.t<held[0].t||q.t>f.t||q.rise<20||q.width<.054)return false
+   const p=held.reduce((a,b)=>Math.abs(q.t-a.t)<Math.abs(q.t-b.t)?a:b)
+   const x=q.x+dir*q.width/2
+   const dist=(x-p.hips.x)/(p.shoulders.x-p.hips.x)
+   return dist>=-.2&&dist<=.82&&Math.abs(q.bottom-p.hips.y)<.78*p.size
+  })
+  if(!contiguous(pull,4,.14)||pull[0].bottom-pull.at(-1).bottom<.53*f.size||
+     pull.some((p,i)=>i&&p.bottom>pull[i-1].bottom+.011))continue
+  const a=pull[0],b=pull.at(-1)
+  if(!f.wrist||f.wrist.y>=f.hips.y-f.size||Math.abs(f.wrist.x-b.x)*f.ratio>1.18*f.size)continue
+  const outgoing=line.filter(p=>p.t>b.t&&p.t<b.t+.32&&p.bottom<b.bottom-.9*f.size)
+  const back=line.filter(p=>p.t>b.t+.25&&p.t<b.t+.82&&p.bottom>f.hips.y-.65*f.size&&
+    dir*(p.x-b.x)*f.ratio>f.size)
+  if(!contiguous(outgoing,3,.09)||!contiguous(back,3,.09)||
+    back.at(-1).bottom-back[0].bottom<.95*f.size)continue
+  const path=strands.filter(p=>p.t>=back.at(-1).t+.18&&p.t<=b.t+1.52&&p.top>.21&&
+    p.bottom>.61&&p.width>.04&&p.width<.2&&Math.abs(p.x-f.hips.x)<.12)
+  if(!contiguous(path,5,.25)||!path.some(p=>p.bottom>.69))continue
+  const wrist=frames.filter(q=>q.t>=path[0].t&&q.t<=path.at(-1).t+.17&&q.wrists?.length>=2&&
+    q.conf>.45&&q.wrists.some(p=>p.y>q.hips.y-.42*q.size&&dir*(p.x-q.hips.x)*q.ratio<-q.size))
+  if(!contiguous(wrist,2,.09)||!ribbon.some(q=>Math.abs(q.t-wrist.at(-1).t)<.15&&q.hand&&
+    q.gap<1&&q.span>1.8&&Math.abs(q.x-f.hips.x)<.14)||blocked([...events,...out],begin.t-.15,wrist.at(-1).t))continue
+  // The timestamp used for DA/DB matching is the action with both
+  // criteria. Never split the same boomerang into a throw and a catch.
+  out.push({code:'daAirBoomerang',t:b.t,start:a.t,end:b.t,x:b.x+dir*b.width/2,y:b.bottom,
+   dbAt:db.t,radius:.115,metric:'프런트 밸런스 / 가슴 아래에서 당겨 받기',
+   why:'상체를 뒤로 젖힌 균형 자세에서 리본 끝을 가슴 아래에서 당긴 것으로 추정했습니다. 당기는 손이 시야 밖에 있었는지와 스틱 회수를 확인하세요.'})
+ }
+ return out
+}
+// A leg-driven boomerang may span a change to a distant shot. Do not
+// measure a distance across lenses. Re-establish scale and direction in
+// each shot and require motion of the lower end before the stick returns.
+function highKick(f,frames){
+ return f.tilt>=78&&f.tilt<=124&&f.leg&&f.wrist&&f.size>=.08&&f.conf>.31&&
+   f.hips.y-f.leg.y>.9*f.size&&f.wrist.y>f.hips.y+.62*f.size&&
+   (f.leg.x-f.hips.x)*(f.wrist.x-f.hips.x)<0&&
+   frames.some(p=>p.t>f.t&&p.t<f.t+.42&&p.size<f.size*.39&&p.hips.y>.6&&p.tilt>99)
+}
+export function kickBoomerangs({frames,strands,ribbon,cycle},events){
+ const out=[]
+ if(cycle==='2022'||!strands?.length||!ribbon?.length)return out
+ for(const f of frames){
+  if(!highKick(f,frames))continue
+  const dir=Math.sign(f.hips.x-f.shoulders.x)
+  const side=x=>(x-f.hips.x)*dir*f.ratio/f.size
+  if(side(f.wrist.x)>-.8||side(f.leg.x)<.4)continue
+  const sweep=frames.filter(q=>q.t>=f.t-.42&&q.t<f.t&&q.thighVisible&&q.anchor&&q.bend>=146&&
+   q.conf>.37&&q.leg&&side(q.leg.x)>.48&&Math.abs(q.hips.y-f.hips.y)<.47*f.size)
+  if(!contiguous(sweep,3,.18)||sweep[0].leg.y-f.leg.y<1.43*f.size||
+     sweep.some((p,i)=>i&&p.leg.y>=sweep[i-1].leg.y))continue
+  const release=strands.find(p=>Math.abs(p.t-f.t)<.056&&p.width<.09&&p.rise>=15&&p.top<f.leg.y-.44*f.size&&
+    p.bottom>f.leg.y&&side(p.x)>1.34&&side(p.x)<2.6)
+  if(!release||!ribbon.some(p=>Math.abs(p.t-f.t)<.09&&p.span>2.6&&p.gap<.54&&side(p.x)<-.12)||
+    !strands.some(q=>q.t>release.t&&q.t<release.t+.21&&q.top<release.top&&q.bottom>f.hips.y+f.size&&
+     q.bottom-q.top>3*f.size&&side(q.x)>.73))continue
+  const far=frames.filter(p=>p.t>release.t&&p.t<release.t+1.8&&p.hips.y>.61&&p.size<f.size*.4)
+  if(!contiguous(far,9,.94)||far[0].t-release.t>.36||!far.some(p=>p.tilt>=120)||
+   far.some(p=>Math.abs(p.hips.x-far[0].hips.x)*p.ratio>1.6*p.size))continue
+  const hand=far.find(p=>p.wrist&&p.tilt<46&&p.conf>.45&&p.hips.y-p.wrist.y>1.35*p.size)
+  if(!hand)continue
+  const pull=strands.filter(q=>Math.abs(q.t-hand.t)<.3&&q.width<.105&&
+    Math.abs(q.x-hand.hips.x)*hand.ratio<2.6*hand.size&&q.bottom<hand.hips.y-hand.size)
+  if(!contiguous(pull,3,.18)||pull.at(-1).bottom-pull[0].bottom<1.32*hand.size||
+     !ribbon.some(p=>Math.abs(p.t-pull.at(-1).t)<.126&&p.span>2.65&&p.gap<1.5))continue
+  const back=strands.filter(q=>q.t>far.at(-1).t&&q.t<far.at(-1).t+.72&&q.bottom>.7&&q.width>.059)
+  if(!contiguous(back,6,.33)||back[0].t-far.at(-1).t>.22||back[0].top>.43||
+    back.filter(q=>q.across>=16).length<4||back.at(-1).top-back[0].top<.12)continue
+  const catchRows=ribbon.filter(q=>q.t>back.at(-1).t&&q.t<back.at(-1).t+.71&&q.gap<1&&q.span>2.4&&q.hand)
+  if(!contiguous(catchRows,2,.09)||!catchRows.some(p=>p.gap<.41)||blocked([...events,...out],sweep[0].t,catchRows[0].t))continue
+  out.push({code:'daAirBoomerang',t:release.t,x:release.x,y:release.top,start:sweep[0].t,end:catchRows[0].t,radius:.105,
+   metric:'뒤로 차올리기 / 시야 밖 / 당겨 받기',
+   why:'뒤로 올린 다리 쪽에서 리본이 솟고 반대쪽에 손이 보입니다. 손을 쓰지 않은 던지기로 추정했습니다. 화면 전환 전후 스틱의 궤적은 확인이 필요합니다.'})
  }
  return out
 }

@@ -81,7 +81,7 @@ export const rules={
  split:['점프','스플릿 립',3,'공중에서 다리를 180°로 벌리고 수구 기술을 수행하면 인정됩니다.',78],
  landing:['점프','무거운 착지',-1,'착지 충격을 부드럽게 흡수하지 못했습니다.',121],
  balance:['밸런스','사이드 밸런스 다리 잡기',3,'발끝으로 서서 다리를 옆으로 180° 들어 1초 유지하고 수구 기술을 수행하면 인정됩니다.',89],
- passe:['밸런스','파세 밸런스',1,'허벅지를 수평으로 든 파세를 발끝으로 1초 유지하고 수구 기술을 수행하면 인정됩니다.',88],
+ passe:['밸런스','파세 밸런스',1,'발끝으로 서서 파세 자세를 고정하고 수구 기술을 수행합니다. 고정이 확인되지만 1초 미만이면 실시에서 0.300점을 뺍니다.',88],
  passeLow:['밸런스','파세 허벅지 수평 편차',-1,'고정한 허벅지가 수평보다 10° 이내로 낮습니다.',121],
  passeLower:['밸런스','파세 허벅지 수평 편차',-3,'고정한 허벅지가 수평보다 11~20° 낮습니다.',121],
  brief:['밸런스','유지 시간 부족',-3,'고정이 필요한 균형 자세를 1초 미만 유지한 경우입니다.',121],
@@ -122,7 +122,26 @@ export const rules={
 // FIG 12.2.5 and 12.11. Count full turns inside one DB, not separate DBs.
 export const rotationBase={fouettePasse:2,fouettePair:2,pencheTurn:1,raffaeli:1,turn:1}
 export const standingBalance=code=>rules[code]?.[0]==='밸런스'&&rules[code][2]>0
+// §12.11 limits components, not revolutions. More than ten rotations
+// require supporting segments or a count explicitly reviewed by the user.
+function componentTurns(code,rotations,parts){
+ return code==='fouettePair'&&Array.isArray(parts)&&parts.length>=1&&parts.length<=10&&
+  parts.every(n=>Number.isInteger(n)&&n>=1&&n<=3)&&parts.reduce((a,n)=>a+n,0)===rotations
+}
 export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
+ if(e.code==='turningSplit'&&e.backbend===true&&cycle!=='2022'){
+  return ['점프','회전 스플릿 립과 상체 젖히기',6,'도약 중 스플릿과 뒤로 젖힌 상체가 동시에 보여야 합니다. 머리와 다리의 접촉을 확인하세요.',81]
+ }
+ if(e.code==='risk'&&cycle!=='2022'&&(e.legCatch===true||e.footRelease===true&&(e.axisRelease===true||e.linkedRoll===true))){
+  const axis=e.axisRelease===true,more=axis||e.linkedRoll===true,foot=more&&e.footRelease===true
+  const label=axis?'옆돌기로 던지고 두 바퀴 회전':more?'던지며 회전과 연속 구르기':rules.risk[1]
+  const detail=['기본 0.200점']
+  if(more)detail.push('추가 회전 0.100점',axis?'회전축 변화 0.100점':'높이 변화 0.100점')
+  if(foot)detail.push('손 없이 던지기 0.100점','시야 밖 던지기 0.100점')
+  if(e.legCatch===true)detail.push('손 없이 받기 0.100점')
+  const tenths=2+(more?2:0)+(foot?2:0)+(e.legCatch===true?1:0)
+  return ['회전',label,tenths,detail.join(', '),53]
+ }
  if(e.code==='risk'&&e.axisRelease===true&&cycle!=='2022'){
   return ['회전','옆돌기로 던지고 두 바퀴 회전',4,'기본 두 바퀴 0.200점, 던지면서 추가 회전 0.100점, 회전축 변화 0.100점입니다.',51]
  }
@@ -138,7 +157,8 @@ export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
  }
  if(!Object.hasOwn(rotationBase,e.code))return r
  const min=rotationBase[e.code]
- const count=Number.isInteger(e.rotations)&&e.rotations>=min&&e.rotations<=10?e.rotations:min
+ const extended=cycle!=='2022'&&e.code==='fouettePair'&&(e.manual===true||componentTurns(e.code,e.rotations,e.components))
+ const count=Number.isInteger(e.rotations)&&e.rotations>=min&&e.rotations<=(extended?20:10)?e.rotations:min
  if(e.code==='raffaeli'){
   const [,name,,why,page]=rules.raffaeli
   return ['회전',name+' '+count*180+'°',cycle==='2022'?0:5+2*(count-1),cycle==='2022'?'이 회전은 2025년 규정에서만 계산합니다.':why,page]
@@ -324,8 +344,11 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview,components,footRelease,legCatch,backbend})=>({code,t,x,y,
+  ...(local&&code==='turningSplit'&&flight&&backbend===true?{backbend:true}:{}),
   ...(local&&code==='daCatch'&&airReview===true?{airReview:true}:{}),
+  ...(local&&code==='risk'&&legCatch===true?{legCatch:true}:{}),
+  ...(local&&code==='risk'&&footRelease===true&&(axisRelease===true||linkedRoll===true)?{footRelease:true}:{}),
   ...(local&&code==='risk'&&axisRelease===true?{axisRelease:true}:{}),
   ...(local&&code==='risk'&&axisRelease!==true&&linkedRoll===true?{linkedRoll:true}:{}),
   ...(local&&afterMusic===true&&rules[code]?.[2]>0?{afterMusic:true}:{}),
@@ -334,8 +357,10 @@ export function validEvents(list,length,local=false){
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
-  ...(local&&['daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daSmall','daBounce','daCatch','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
-  ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&rotations<=10?{rotations}:{}),
+  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daSmall','daBounce','daCatch','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
+  ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&
+    (rotations<=10||rotations<=20&&componentTurns(code,rotations,components))?{rotations,
+     ...(componentTurns(code,rotations,components)?{components:components.slice()}:{} )}:{}),
   ...(local&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&start<=t&&t<=end&&end<=length&&end-start<=20?{start,end,...(flight?{flight:true}:{})}:{}),
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),

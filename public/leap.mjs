@@ -13,7 +13,10 @@ export function splitWindows(frames,h){
      f.hips.y<Math.min(a.hips.y,b.hips.y)-.22*a.size||dt>=.48&&Math.abs(a.hips.x-b.hips.x)*a.ratio>.5*a.size))continue
   for(let k=Math.ceil(a.t*30)+1;k<b.t*30-1;k++){
    if(times.size>=240)break
-   times.set(k/30,{a,b})
+   // Store only the derived projection in the measurements. Only the
+   // simultaneous pose is eligible; do not bridge frames to fake contact.
+   const apex=arc.find(f=>Math.abs(f.t-k/30)<.012&&f.head?.visibility>=.3&&f.conf>=.24&&!f.anchor)
+   times.set(k/30,{a,b,apex})
   }
  }
  return times
@@ -25,7 +28,7 @@ const rays=Array.from({length:55},(_,i)=>{
 })
 export function splitReader(w,h,sweeps){
  const limb=new Uint8Array(w*h)
- return (buf,t,{a,b})=>{
+ return (buf,t,{a,b,apex})=>{
   const s=(a.size+b.size)*h/2,dt=(t-a.t)/(b.t-a.t)
   const cx=(a.hips.x*(1-dt)+b.hips.x*dt)*w,cy=(a.hips.y*(1-dt)+b.hips.y*dt)*h
   if(s>h*.23||cx<s*1.55||w-cx<s*1.55)return
@@ -73,7 +76,7 @@ export function splitReader(w,h,sweeps){
      const r=list[0]
      if(!r||r.n<14||r.edges<7||r.thick<7)continue
      const w=r.weight-5*Math.abs(xx)-2*Math.abs(yy+.21)
-     if(!drive[k]||drive[k].w<w)drive[k]={w,a:r.a}
+     if(!drive[k]||drive[k].w<w)drive[k]={w,a:r.a,x,y,n:r.n,thick:r.thick}
     }
     for(const u of L)for(const v of R){
      const err=Math.abs(u.a+v.a)
@@ -107,7 +110,17 @@ export function splitReader(w,h,sweeps){
   }
   if(sweeps&&(pair||drive.length)){
    if(pair)delete pair.merit
-   sweeps.push({t,band,gap,left:drive[0]?.a,right:drive[1]?.a,pair})
+   const dir=Math.sign(b.hips.x-a.hips.x),ray=drive[dir>0?1:0]
+   let arch
+   if(apex&&ray?.a>=28&&ray.n>=16&&ray.thick>=10&&gap>0){
+    const rad=ray.a*Math.PI/180,dx=dir*(apex.head.x*w-ray.x)/s,dy=(apex.head.y*h-ray.y)/s
+    const along=dx*Math.cos(rad)-dy*Math.sin(rad),offset=Math.abs(dx*Math.sin(rad)+dy*Math.cos(rad))
+    const chin=dir*(apex.head.x-apex.shoulders.x)*w/s
+    const bow=dir*(apex.hips.x-apex.shoulders.x)*w/s
+    if(along>.5&&along<2.2&&offset<1&&chin>0&&chin<1&&bow>0&&bow<1)
+     arch={along,offset,chin,bow}
+   }
+   sweeps.push({t,band,gap,left:drive[0]?.a,right:drive[1]?.a,pair,...(arch?{arch}:{})})
   }
   if(!best)return
   best.gap=gap
@@ -170,6 +183,8 @@ export function validSweeps(rows,duration){
  return Array.isArray(rows)&&rows.length<=240&&rows.every((q,i)=>{
   if(!q||!Number.isFinite(q.t)||q.t<0||q.t>duration||i&&q.t-rows[i-1].t<=.031||
      !count(q.gap,0,480)||!count(q.band,0,480)||q.left!=null&&!angle(q.left)||q.right!=null&&!angle(q.right))return false
+  if(q.arch!=null&&(!pos(q.arch.offset)||!pos(q.arch.chin)||!pos(q.arch.bow)||
+     !Number.isFinite(q.arch.along)||q.arch.along<.5||q.arch.along>2.2))return false
   const p=q.pair
   if(p==null)return angle(q.left)||angle(q.right)
   return pos(p.x)&&pos(p.y)&&angle(p.l)&&angle(p.r)&&Math.abs(p.l+p.r)<=18&&
@@ -221,7 +236,15 @@ export function turningSeries(data,events){
    if(!peaks.length)continue
    const peak=peaks.reduce((p,q)=>p.pair.n+p.pair.ends>q.pair.n+q.pair.ends?p:q)
    const split=events.find(e=>e.code==='split'&&e.flight&&e.t>=a.t&&e.t<=b.t)
-   observed.push({a,b,mid,peak,split,travel,from})
+   // FIG §§8.7-8.8, box 35. A projected contact requires the
+   // same airborne shape. Never count an arch performed after landing.
+   const backbend=run.find(q=>q.arch&&q.arch.chin>.13&&q.arch.bow>.12&&
+    q.arch.offset<=.31&&q.arch.along>=.78&&q.arch.along<=1.9&&q[lead]>=30&&
+    q.t<=b.t-.13&&g.some(p=>Math.abs(p.t-q.t)<=.071&&clear(p)&&p.pair&&
+     p.pair.n>=31&&p.pair.edge>=17&&p.pair.thick>=13&&p.pair.ends>=8&&
+     p[lead]>=28&&Math.abs(p.pair.r)>=23&&Math.abs(p.pair.l)>=23)&&
+    run.some(p=>p!==q&&Math.abs(p.t-q.t)<.068&&p[lead]>=28&&Math.abs(p[lead]-q[lead])<=19))
+   observed.push({a,b,mid,peak,split,travel,from,backbend})
    break
   }
  }
@@ -235,11 +258,13 @@ export function turningSeries(data,events){
   for(const item of [u,v]){
    if(used.has(item))continue
    used.add(item)
-   const {a,b,peak,split}=item
-   output.push({code:'turningSplit',start:a.t,end:b.t,flight:true,t:split?.t??peak.t,
+   const {a,b,peak,split,backbend}=item
+   output.push({code:'turningSplit',start:a.t,end:b.t,flight:true,t:backbend?.t??split?.t??peak.t,
     x:split?.x??peak.pair.x,y:split?.y??peak.pair.y,
+    ...(backbend?{backbend:true,metric:'회전 스플릿 / 상체 젖히기 / 비행 '+(b.t-a.t).toFixed(2)+'초',
+     why:'비행 중 어깨가 뒤로 휘고 머리와 다리의 윤곽이 겹쳐 상체 젖히기를 추정했습니다. 카메라 방향에 따라 실제 접촉과 다를 수 있습니다.'}:{
     metric:'회전 스플릿 / 이륙부터 착지까지 '+(b.t-a.t).toFixed(2)+'초',
-    why:'발이 뜬 동안 다리가 수평선을 지나 벌어지고 착지 전후 어깨 방향이 바뀌었습니다. 연속 도약을 각각 추정했고 상체 젖히기와 다리 교차 가산은 제외했습니다.'})
+    why:'발이 뜬 동안 다리가 수평선을 지나 벌어지고 착지 전후 어깨 방향이 바뀌었습니다. 연속 도약을 각각 추정했고 상체 젖히기와 다리 교차 가산은 제외했습니다.'})})
   }
  }
  return output

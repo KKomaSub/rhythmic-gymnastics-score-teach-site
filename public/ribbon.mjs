@@ -1,4 +1,4 @@
-import {flightCamera} from "./flight.mjs?v=261218j"
+import {flightCamera} from "./flight.mjs?v=261218k"
 // Find thin chromatic strokes, in any hue. Compare the colour opponent
 // channels on both sides of a ridge to avoid counting shadow boundaries.
 const distance=(x,y)=>Math.hypot(x,y)
@@ -907,4 +907,181 @@ export function bentTurns({bent,frames,ribbon,cycle},events){
   }
  }
  return result
+}
+
+// FIG 10.2.2. A short but clearly stopped passé can be valid and incur
+// a separate E deduction. Require both entry and exit before timing it.
+// A concealed ankle alone is insufficient to infer a folded free leg.
+export function ribbonPasses({frames,ribbon,cycle},events){
+ if(!ribbon?.length||!frames?.length||cycle==='2022')return []
+ const out=[],seen=f=>f.tilt<22&&f.conf>=.36&&f.thighVisible&&f.leg&&
+  Math.abs(f.swing)===1&&!f.stretched&&Math.abs(f.height)<.525&&
+  Math.abs(f.leg.x-f.hips.x)*f.ratio>.63*f.size&&Math.abs(f.leg.x-f.hips.x)*f.ratio<1.28*f.size
+ const groups=timedGroups(frames.filter(seen),.211,(a,b)=>a.swing===b.swing&&
+  Math.abs(a.hips.x-b.hips.x)*a.ratio<.35*a.size&&Math.abs(a.hips.y-b.hips.y)<.34*a.size)
+ for(const g of groups){
+  const a=g[0],b=g.at(-1)
+  if(g.length<5||duration(g)<.46||duration(g)>3.5||g.filter(p=>Math.abs(p.height)<=.34).length<3)continue
+  const view=frames.filter(f=>f.t>=a.t&&f.t<=b.t)
+  const clean=g.find(f=>f.anchor&&f.bend>=26&&f.bend<=80&&f.supportAngle>=158&&f.conf>.48&&f.supportKnee)
+  if(!clean||view.some(f=>f.flat||f.floor||f.stretched||f.tilt>31||f.swing&&f.swing!==a.swing)||
+    view.some((f,i)=>i&&f.t-view[i-1].t>.16))continue
+  const anchored=g.filter(f=>f.anchor&&f.anchor.y>f.hips.y+1.76*f.size)
+  if(anchored.length<4||duration(anchored)<.37||anchored.some(f=>
+    distance((f.anchor.x-clean.anchor.x)*f.ratio,f.anchor.y-clean.anchor.y)>.29*f.size))continue
+  const lifted=g.filter(f=>Math.abs((f.leg.x-f.hips.x)*f.ratio/f.size-
+    (clean.leg.x-clean.hips.x)*clean.ratio/clean.size)<.22)
+  if(lifted.length<g.length*.8)continue
+  const closest=f=>f.conf>.36&&f.leg&&f.tilt<36&&f.leg.y>f.hips.y+.58*f.size
+  const prior=frames.findLast(f=>f.t<a.t&&f.t>=a.t-.46&&closest(f))
+  const later=frames.find(f=>f.t>b.t&&f.t<=b.t+.46&&closest(f))
+  if(!prior||!later||[...events,...out].some(e=>(e.start??e.t)<=b.t+.1&&(e.end??e.t)>=a.t-.1&&
+   (e.code.startsWith('drop')||e.code.startsWith('fouette')||['passe','support','step','fall','risk','brief','turn'].includes(e.code))))continue
+  const coil=ribbon.filter(p=>p.t>=a.t&&p.t<=b.t&&p.gap<1.65&&p.y>clean.hips.y+.55*clean.size&&
+   Math.abs(p.x-clean.anchor.x)*clean.ratio<1.37*clean.size&&p.span>=1.5&&p.peak>=4&&p.rings>=3&&p.repeat>=2)
+  if(coil.length<4||duration(coil)<.36||coil.filter(p=>p.peak>=5).length<2||
+    !coil.some(p=>Math.abs(p.span-coil[0].span)>1)||coil.some((p,i)=>i&&p.t-coil[i-1].t>.31))continue
+  const point={start:a.t,end:b.t,t:clean.t,x:clean.leg.x,y:clean.leg.y}
+  out.push({...point,code:'passe',metric:'무릎 고정 '+duration(g).toFixed(2)+'초 / 리본 나선',
+   why:'한쪽 발이 같은 위치에 있고 반대 무릎을 들어 접은 동안 리본 나선이 이어졌습니다. 발꿈치 높이는 확인이 필요합니다.'})
+  if(later.t-prior.t<.995)out.push({...point,code:'brief',action:'파세 균형',
+   metric:'최대 유지 '+(later.t-prior.t).toFixed(2)+'초',why:'무릎을 들기 전부터 내린 직후까지 합쳐도 1초보다 짧습니다.'})
+  // The knee and torso indicate the front. The working hand, not just
+  // the silk, must stay behind throughout the observed pattern.
+  const hand=coil.filter(p=>p.hand&&p.gap<.83)
+  const rear=view.filter(f=>f.wrist&&(f.wrist.x-f.shoulders.x)*a.swing*f.ratio<-.41*f.size&&
+   (f.wrist.x-f.hips.x)*a.swing<0&&Math.abs(f.wrist.y-f.hips.y)<.54*f.size)
+  if(hand.length<2||hand.some(p=>p.hand!==hand[0].hand)||rear.length<4||duration(rear)<.39||
+    coil.some(p=>!rear.some(q=>Math.abs(q.t-p.t)<.125))||
+    !hand.every(p=>rear.some(f=>Math.abs(p.t-f.t)<.055&&f.wrists?.some(w=>w.id===p.hand&&
+     distance((w.x-f.wrist.x)*f.ratio,w.y-f.wrist.y)<.22*f.size))))continue
+  const peak=hand.reduce((u,v)=>u.repeat>v.repeat?u:v)
+  out.push({code:'daSpiral',t:peak.t,start:coil[0].t,end:coil.at(-1).t,x:peak.x,y:peak.y,dbAt:clean.t,
+   radius:.11,metric:'파세 균형 / 등 뒤 나선',
+   why:'파세 중 지지발 옆에서 나선이 반복됐습니다. 든 무릎 반대편에서 손목이 허리 뒤로 향해 시야 밖 조작으로 추정했습니다.'})
+ }
+ return out
+}
+
+// Fouetté components are separated by pliés. A component may contain
+// several complete turns. Revisit only plausible long, upright sequences.
+export function supportWindows(frames,seconds){
+ const times=new Set()
+ for(const g of timedGroups(frames.filter(f=>f.swing&&f.tilt<38),.83)){
+  if(duration(g)<2.3||g.filter(f=>f.stretched).length<7||
+     ![-1,1].every(sign=>g.filter(f=>f.swing===sign).length>=3))continue
+  for(let i=Math.max(0,Math.floor(g[0].t*20)-10);i<=g.at(-1).t*20+6&&i/20<seconds;i++){
+   if(times.size>=360)break
+   times.add(i/20)
+  }
+ }
+ return times
+}
+// Near-horizontal projections of the free leg provide side profiles.
+// The visible width of the distal support is an indirect heel cue.
+export function supportProjection(px,w,h,t,poses){
+ const mid=a=>a.sort((a,b)=>a-b)[a.length>>1]
+ const nearby=poses.filter(f=>Math.abs(f.t-t)<.28&&f.anchor&&f.anchor.y>f.hips.y+1.24*f.size&&f.conf>=.31&&f.tilt<36)
+ if(nearby.length<2)return
+ const x=mid(nearby.map(f=>f.anchor.x)),y=mid(nearby.map(f=>f.hips.y)),foot=mid(nearby.map(f=>f.anchor.y))
+ const cx=Math.round(x*w),cy=Math.round(y*h),s=(foot-y)*h
+ if(s<30||s>h*.47||cx<1.2*s||cx>w-1.2*s||cy<.3*s||foot>.95)return
+ const limb=(x,y)=>{
+ const i=4*(y*w+x),r=px[i],g=px[i+1],b=px[i+2]
+ return r>=92&&g>=58&&g<=196&&r-g>=8&&r-g<83&&g-b>-9&&g-b<64&&r-b<105
+ }
+ const sides=[]
+ for(const dir of [-1,1]){
+  let best=0,total=0
+  for(let i=4;i<=23;i++){
+   const xx=Math.round(cx+s*dir*i*.05)
+   let n=0,top=0,bottom=0
+   for(let j=-Math.round(.28*s);j<=Math.round(s*.32);j++){
+    if(!limb(xx,cy+j))continue
+    if(!n)top=j
+    bottom=j;n++
+   }
+   if(n<s*.041||n>s*.35||bottom-top>s*.38)continue
+   total++
+   if(total>=i-6)best=i
+  }
+  sides.push(best/20)
+ }
+ const [l,r]=sides
+
+ const support=[]
+ for(let y=cy+Math.round(s*.26);y<Math.min(h,cy+1.3*s);y++){
+  const runs=[]
+  for(let j=cx-Math.round(.38*s);j<cx+.38*s;j++){
+   if(!limb(j,y))continue
+   if(runs.length&&j-runs.at(-1).r<3)runs.at(-1).r=j
+   else runs.push({l:j,r:j})
+  }
+  const best=runs.sort((a,b)=>b.r-b.l-a.r+a.l)[0]
+  if(!best||best.r-best.l<s*.023||best.r-best.l>.35*s)continue
+  const centre=(best.r+best.l)/2
+  if(support.length&&Math.abs(support.at(-1).c-centre)>.21*s)continue
+  support.push({y,width:(best.r-best.l+1)/s,c:centre})
+ }
+ const f=support.at(-1),floor=f?.y
+ const footShape=support.filter(p=>floor-p.y<.095*s)
+ const span=footShape.length?Math.max(...footShape.map(p=>p.c/s+p.width/2))-Math.min(...footShape.map(p=>p.c/s-p.width/2)):null
+ const measured=footShape.length>=4&&Math.abs(floor-foot*h)<.24*s&&support.length>.55*s
+ return {t,x,y,leg:foot-y,extent:r-l,...(measured?{sole:span,floor:floor/h}:{})}
+}
+export function validSupports(rows,seconds){
+ const ok=(v,l,h)=>Number.isFinite(v)&&v>=l&&v<=h
+ return Array.isArray(rows)&&rows.length<=360&&rows.every((p,i)=>p&&ok(p.t,0,seconds)&&(!i||p.t-rows[i-1].t>.048)&&
+  ok(p.leg,.062,.47)&&ok(p.x,0,1)&&ok(p.y,0,1-p.leg+.00001)&&ok(p.extent,-1.15,1.15)&&
+  (p.sole==null&&p.floor==null||ok(p.sole,0,1.1)&&ok(p.floor,0,1)&&Math.abs(p.floor-p.y-p.leg)<.25*p.leg))
+}
+export function refineFouettes({frames,supports,ribbon,cycle},events){
+ if(!supports?.length||!ribbon?.length||cycle==='2022')return
+ for(const e of events){
+  if(e.code!=='fouettePair'||e.rotations<4)continue
+  const rows=supports.filter(p=>p.t>=e.start-.46&&p.t<=e.end+.18)
+  const groups=timedGroups(rows.filter(p=>Math.abs(p.extent)>=.485),.155,(a,b)=>a.extent*b.extent>0)
+  const peaks=groups.filter(g=>g.length>=2&&duration(g)<=.36)
+   .map(g=>g.reduce((a,b)=>Math.abs(a.extent)>=Math.abs(b.extent)?a:b))
+  const valid=(a,b)=>a.extent*b.extent<0&&b.t-a.t>=.145&&b.t-a.t<=.525&&
+   Math.abs(a.x-b.x)*frames[0].ratio<.59*a.leg&&Math.abs(a.y-b.y)<.31*a.leg&&
+   Math.abs(b.leg/a.leg-1)<.235&&rows.some(p=>p.t>a.t&&p.t<b.t&&Math.abs(p.extent)<.42)
+  for(const chain of timedGroups(peaks,.53,valid)){
+   if(chain.length<11||chain[0].t>e.start+.34||chain.at(-1).t<e.end-.56)continue
+   const start=chain[0].t
+   const silk=ribbon.filter(p=>p.t>=start-.08&&p.t<=chain[4].t&&p.gap<1.45&&p.span>1.55)
+   if(silk.length<3||duration(silk)<.36||!silk.some(p=>Math.abs(p.span-silk[0].span)>1.3))continue
+   const parts=[]
+   let pulses=0,finish=start
+   for(let j=2;j<chain.length&&j<=40;j+=2){
+    const a=chain[j-2],b=chain[j-1],c=chain[j],dt=c.t-a.t
+    if(dt<.39||dt>.96||j>2&&Math.abs(dt-a.t+chain[j-4].t)>.28)break
+    const reach=frames.filter(f=>f.t>=a.t-.08&&f.t<=c.t+.08&&f.conf>=.35)
+    const ground=rows.filter(p=>p.t>=a.t&&p.t<=c.t&&p.sole!=null)
+    if(ground.length<dt*10||duration(ground)<dt*.68||reach.length<4||
+       !reach.some(f=>f.stretched&&f.anchor&&f.tilt<30&&
+         [a,b,c].some(p=>Math.abs(f.t-p.t)<.155&&f.swing*p.extent>0))||
+       reach.some(f=>f.floor||f.tilt>=55&&f.conf>=.45)||reach.filter(f=>f.tilt>=55).length>1||
+       events.some(p=>p.t>=a.t&&p.t<=c.t&&(p.code.startsWith('drop')||['support','step','fall','risk'].includes(p.code))))break
+    const sole=ground.map(p=>p.sole).sort((a,b)=>a-b)
+    // Only link adjacent revolutions with sustained narrow contact at
+    // the crossing and no detectable plié. A gap starts a new component.
+    const at=rows.filter(p=>Math.abs(p.t-a.t)<=.151)
+    const narrow=at.length>=6&&at.every(p=>p.sole!=null&&p.sole<.19&&Math.abs(p.floor-at[0].floor)<.055*p.leg)
+    const knee=reach.filter(f=>Math.abs(f.t-a.t)<=.18&&f.plant)
+    const join=parts.length&&narrow&&knee.length&&knee.every(f=>f.plant.angle>=162)&&
+      !reach.some(f=>Math.abs(f.t-a.t)<=.17&&f.flat)&&parts.at(-1)<3
+    if(!join&&parts.length===10)break
+    if(join)parts[parts.length-1]++
+    else parts.push(1)
+    if(sole.at(-1)>.19&&sole[0]<.155)pulses++
+    finish=c.t
+   }
+   const rotations=parts.reduce((sum,x)=>sum+x,0)
+   if(pulses<2||rotations<=e.rotations||e.t<start||e.t>finish)continue
+   Object.assign(e,{start,end:finish,rotations,components:parts,
+    metric:'완성한 회전 '+rotations+'회 / 지지 구간 추정 '+parts.length+'개',
+    why:'뻗은 다리가 반대편을 거쳐 다시 돌아오는 횟수를 셌습니다. 지지발의 폭과 무릎 굽힘으로 구간을 나눴습니다. 뒤꿈치 접촉은 확인이 필요합니다.'})
+  }
+ }
 }

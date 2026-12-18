@@ -128,3 +128,24 @@ test('reference scores require matching poses, cycle, totals and components',asy
   assert.equal(await validationPanel({...file,reference},data),undefined)
  }
 })
+
+test('a projected backbend has to coincide with the airborne leg sweep in that leap',()=>{
+ const feet=(t,x,facing)=>({...pose(t),tilt:13,facing,hips:{x,y:.5},anchor:{x,y:.82}})
+ const frames=[1,2].flatMap(t=>[feet(t-.1,.35,1),feet(t,.35,1),feet(t+.5,.45,-1)])
+ const ribbon=[1,2].flatMap(t=>[silk(t,2,.3),silk(t+.5,2,.5)])
+ const arch={along:1.32,offset:.17,chin:.22,bow:.2}
+ const sweeps=[1,2].flatMap(t=>[-51,-39,-12,3,30,39,45].map((right,i)=>({
+  t:t+(i+3)/30,right,gap:7,band:64,pair:{x:.4,y:.44,l:-33,r:30,n:35,edge:18,thick:16,ends:11},
+  ...(t===1&&i===5?{arch}:{})
+ })))
+ const data={w:1280,h:720,frames,ribbon,sweeps}
+ const split=[{code:'split',t:1.2,flight:true,x:.4,y:.4}]
+ const both=turningSeries(data,split)
+ assert.deepEqual(both.map(p=>!!p.backbend),[true,false])
+ assert.equal(scorecard(validEvents(both,3,true)).result.body,1000)
+ assert.equal(scorecard(validEvents(both,3,false)).result.body,800)
+ arch.offset=.6
+ assert.equal(scorecard(turningSeries(data,split)).result.body,800)
+ arch.offset=Infinity
+ assert.ok(!validSweeps(sweeps,3))
+})

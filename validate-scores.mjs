@@ -32,7 +32,10 @@ export function compare(predictions,expected){
  const rows=predictions.map(({type,values},i)=>{
   const truth=official(expected[i]),error={}
   if(values)for(const k in truth)error[k]=(values[k]-truth[k])/1000
-  return {index:i+1,type,score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
+  const missing=panels.filter(k=>!Number.isFinite(error[k]))
+  const different=panels.filter(k=>Number.isFinite(error[k])&&error[k]!==0)
+  const exact=missing.length?null:!different.length
+  return {index:i+1,type,exact,missing,different,score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
  })
  const stats={}
  for(const key of panels){
@@ -41,15 +44,17 @@ export function compare(predictions,expected){
   stats[key]={n:diffs.length,exact:diffs.filter(n=>n===0).length,
    mae:diffs.reduce((a,v)=>a+Math.abs(v),0)/diffs.length,max:Math.max(...diffs.map(Math.abs))}
  }
- return {count:rows.length,unscored:rows.filter(r=>!r.score).length,stats,rows}
+ return {count:rows.length,allExact:rows.every(r=>r.exact===true),unscored:rows.filter(r=>!r.score).length,stats,rows}
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  const path=process.argv[2]
- if(!path)throw Error('node validate-scores.mjs manifest.json')
+ if(!path)throw Error('node validate-scores.mjs manifest.json [--require-exact]')
  const read=p=>JSON.parse(readFileSync(p,'utf8'))
  const manifest=read(path)
  const paths=manifest.map(m=>resolve(dirname(path),m.file))
  if(new Set(paths).size!==paths.length)throw Error('중복 측정 파일')
  const predictions=paths.map(p=>predict(read(p)))
- console.log(JSON.stringify(compare(predictions,manifest.map(m=>m.expected)),null,2))
+ const report=compare(predictions,manifest.map(m=>m.expected))
+ console.log(JSON.stringify(report,null,2))
+ if(process.argv.includes('--require-exact')&&!report.allExact)process.exitCode=1
 }

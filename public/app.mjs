@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218j'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218j'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218j'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218j'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218k'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218k'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218k'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218k'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261218j',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261218k',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -571,7 +571,7 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
+     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
       progress('수구와 경계선 분석 중')
       try{
@@ -742,14 +742,15 @@ function manual(target,suggestion){
  if(suggestion||editing)picker.value=suggestion||editing.code
  const rotations=$('#rotations')
  const explain=()=>{
-  const key=picker.value,base=rotationBase[key],r=rule({code:key,rotations:+rotations.value})
-  $('#reason').textContent=base?r[1]+'  '+score(r[2])+' / '+(key==='fouettePair'?'같은 자세로 완성한 회전만 셉니다.':'완전히 마친 회전만 셉니다.'):r[3]
+  const key=picker.value,base=rotationBase[key],r=rule({...(key===editing?.code?editing:{}),code:key,rotations:+rotations.value,manual:true})
+  $('#reason').textContent=base?r[1]+'  '+score(r[2])+' / '+(key==='fouettePair'?'처음 10개 지지 구간에서 완성한 바퀴 수를 입력하세요.':'완전히 마친 회전만 셉니다.'):r[3]
  }
  picker.onchange=()=>{
   const base=rotationBase[picker.value]
   rotations.disabled=$('#rotationField').hidden=!base
   $('#rotationField').firstChild.textContent=picker.value==='raffaeli'?'완성한 180° 회전 수':'완성한 회전 수'
   rotations.min=base||1
+  rotations.max=picker.value==='fouettePair'&&state.points?.cycle!=='2022'?20:10
   rotations.value=(editing?.code===picker.value&&editing.rotations)||base||1
   explain()
  }
@@ -772,6 +773,11 @@ $('#record').onsubmit=e=>{
  if(editing){
   if(Math.abs(entry.t-editing.t)<.01&&(editing.code===entry.code||checks(editing).some(([k])=>k===entry.code))){
    for(const k of ['metric','action','side','radius','start','end','flight'])if(editing[k]!=null)entry[k]=editing[k]
+   if(entry.code===editing.code){
+    for(const k of ['dbAt','backbend','axisRelease','linkedRoll','legCatch','footRelease','flatFoot','airReview'])
+     if(editing[k]!=null)entry[k]=editing[k]
+    if(entry.rotations===editing.rotations&&editing.components)entry.components=editing.components.slice()
+   }
    if(entry.rotations&&entry.rotations!==editing.rotations)entry.metric=(entry.code==='raffaeli'?entry.rotations*180+'°':entry.rotations+'회전')+' / 직접 확인'
    entry.t=editing.t
   }
