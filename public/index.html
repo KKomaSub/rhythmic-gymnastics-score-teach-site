@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261217k">
-<script type="module" src="/app.mjs?v=261217k"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261218a">
+<script type="module" src="/app.mjs?v=261218a"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -28,7 +28,7 @@
 <section class="left">
 <div id="player">
 <div id="media"><div id="demo" class="still"></div><video id="movie" playsinline hidden></video><div id="embed" hidden></div>
-<canvas id="skeleton" hidden width="1280" height="720"></canvas><div id="focus" hidden><span id="ring"></span><b id="tag"></b></div>
+<canvas id="skeleton" hidden width="1280" height="720"></canvas><div id="focus" hidden><svg id="boundary" viewBox="0 0 1280 720" preserveAspectRatio="none" aria-hidden="true"><line/></svg><span id="ring"></span><b id="tag"></b></div>
 <span id="sample">예시 장면</span>
 </div>
 <div id="controls">
@@ -43,11 +43,10 @@
 <div id="ytTools" hidden><a target="_blank" rel="noopener" id="external" data-icon="out">YouTube에서 보기</a><div id="map" hidden><span></span></div><span id="mapLabel"></span></div>
 <div id="progress" hidden><span></span><progress></progress><button id="stop">중지</button></div>
 <div id="status" role="status" hidden></div>
-<details id="ending" hidden>
-<summary>마무리 확인 <span id="endTime"></span></summary>
-<p>놓친 순간에 멈춰 기록하세요. 바로 제어한 수구는 놓침에서 제외합니다.</p>
-<div id="endChoices"></div>
-</details>
+<section id="ending" hidden aria-label="마무리 자동 판정">
+<div><h2>마무리 자동 판정</h2><button id="endTime" type="button" aria-label="마무리 장면으로 이동"></button></div>
+<div id="endResult"></div>
+</section>
 <section id="coach" hidden aria-label="장면 코칭">
 <div class="coachTop"><h2>개선 포인트</h2><div class="coachNav"><button id="byPart">부위별 평가</button><button id="byAction">동작별 평가</button></div></div>
 <div id="guide"><div id="coachMeta"></div><p id="advice"></p><div id="verify"></div><details id="samples" hidden><summary>구간 측정값</summary><div id="sampleRows"></div></details></div>

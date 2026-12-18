@@ -192,15 +192,15 @@ export function finishLoss(loss,tracks,ending,duration){
   Math.abs(p.r/a.r-1)<.23&&Math.hypot((p.x-a.x)*a.ratio,p.y-a.y)<.75*a.r&&(!i||p.t-trail[i-1].t<.25))
 }
 
-export function equipment(type){
+export function equipment(type,duration=Infinity){
  const falling=type==='후프'?null:fallTracker(type)
  const canvas=document.createElement('canvas'),side=240
  canvas.width=canvas.height=side
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
- const tracks=[]
+ const tracks=[],rims=[]
  let last=-1,lastRing=-1,recentRing=-1
  return {
-  tracks,falls:falling?.events||[],
+  tracks,rims,falls:falling?.events||[],
   read(src,f,joints){
    if(!f||!joints||f.t-last<.085||f.conf<.36)return
    last=f.t
@@ -214,6 +214,11 @@ export function equipment(type){
    ctx.drawImage(src,x0,y0,span,span,0,0,side,side)
    const data=ctx.getImageData(0,0,side,side).data
    for(let i=0;i<gray.length;i++)gray[i]=(data[i*4]+2*data[i*4+1]+data[i*4+2])>>2
+   if((type==='후프'||type==='자동')&&f.t>=Math.max(0,Math.min(duration-8,60))&&f.size<.25){
+    const rim=carpetSample(gray,side,size*side/span,hands,joints.filter((p,i)=>p&&i!==4&&i!==5).map(point),f,
+      p=>({x:(x0+p.x*span/side)/src.width,y:(y0+p.y*span/side)/src.height}))
+    if(rim&&rim.x>0&&rim.x<1&&rim.y>0&&rim.y<1)rims.push(rim)
+   }
    if(falling){
     const feet=((f.anchor?.y??f.feet)*src.height-y0)*side/span
     const body=joints.filter((p,i)=>p&&i!==4&&i!==5).map(point)
@@ -240,6 +245,7 @@ export function equipment(type){
      const gap=Math.min(...offsets.map(Math.abs))
      if(gap>.64&&(f.t-recentRing>.44||p.count<32))return
      recentRing=f.t
+     p.hands=hands.length===2?offsets.reduce((mask,v,i)=>mask|(Math.abs(v)<.22?1<<i:0),0):null
      p.gap=gap
      p.free=hands.length===2&&Math.min(...offsets)>.52
      const head=f.head&&point([f.head.x,f.head.y])
@@ -374,10 +380,35 @@ export function equipmentEvents(tracks){
 // A seek suggestion, never a time penalty. Look for a held posture after
 // activity, allowing for a broadcast cut and footage after the routine.
 export function endingCue(frames,duration){
- const rows=frames.filter(f=>f?.conf>=.28&&f.hips&&f.shoulders&&Number.isFinite(f.wide))
+ const upper=frames.filter(f=>f?.conf>=.28&&f.hips&&f.shoulders)
+ const rows=upper.filter(f=>Number.isFinite(f.wide))
  if(rows.length<6)return
  const start=duration<70?Math.max(0,duration-6):Math.max(55,Math.min(75,duration-8))
- let best
+ // During a zoom the hips can drift by a torso within a held floor
+ // position. Measure the pose relative to the hips after an inversion.
+ let best,prior=0
+ for(const [i,a] of rows.entries()){
+  if(a.t<start||a.tilt>29||a.wide>46||a.conf<.42||a.size>.22)continue
+  // The torso can be upside down while both knees are occluded.
+  while(upper[prior]?.t<a.t-1.65)prior++
+  const before=upper.slice(prior,prior+105).filter(f=>f.t<a.t&&f.tilt>112&&
+   Math.hypot((f.hips.x-a.hips.x)*a.ratio,f.hips.y-a.hips.y)<3.8*a.size)
+  if(before.length<3||before.at(-1).t-before[0].t<.16)continue
+  const still=[]
+  for(let j=i;j<rows.length;j++){
+   const f=rows[j],p=still.at(-1)||a
+   if(f.t-a.t>2.4||f.t-p.t>.31||Math.abs(f.size/a.size-1)>.36||f.tilt>29||Math.abs(f.tilt-a.tilt)>19||
+     f.wide>46||Math.hypot((f.hips.x-p.hips.x)*f.ratio,f.hips.y-p.hips.y)>.31*a.size||
+     Math.hypot((f.hips.x-a.hips.x)*f.ratio,f.hips.y-a.hips.y)>1.08*a.size)break
+   still.push(f)
+  }
+  const span=still.at(-1).t-a.t
+  if(span<.95||still.length<6||still.filter(f=>f.reliable&&f.extension<26&&f.bend>148).length<4)continue
+  const after=rows.slice(i+still.length).filter(f=>f.t-a.t<17&&f.size<.31&&(f.wide>80||f.tilt>52))
+  if(after.length>=3&&after.at(-1).t-after[0].t>.62)continue
+  const weight=1.38+span
+  if(!best||weight>best.weight)best={t:a.t,...a.hips,weight,until:still.at(-1).t,floor:true}
+ }
  for(const [i,a] of rows.entries()){
   if(a.t<start||a.t>Math.min(149,duration))continue
   const still=[]
@@ -398,7 +429,7 @@ export function endingCue(frames,duration){
   if(before.filter(f=>Math.abs(f.wide-a.wide)>27||Math.abs(f.tilt-a.tilt)>22||Math.abs(f.hips.x-a.hips.x)*a.ratio>.48*a.size||f.wrist&&a.wrist&&Math.abs(f.reach-a.reach)>.76).length<2)continue
   const weight=span+Math.min(a.t,115)*.009+(a.height>-.3?.35:0)
   const mark=still.find(f=>f.wrist)?.wrist||a.hips
-  if(!best||weight>best.weight)best={t:a.t,x:mark.x,y:mark.y,weight}
+  if(!best||weight>best.weight)best={t:a.t,x:mark.x,y:mark.y,weight,until:still.at(-1).t}
  }
  return best
 }
@@ -434,6 +465,26 @@ export function fallTracker(type){
    if(Math.abs(sign)<6||contrast<290)return
    return {x,y,t:f.t,v:gray0,sign:Math.sign(sign),contrast,r,gap:Math.min(...hands.map(h=>distance(h,{x,y})))/scale}
   }
+  // Keep observing after impact. A bounce, a missed frame or a ball
+  // that returns directly to the hand cannot establish a terminal loss.
+  function follow(p){
+   const {sx:x,sy:y}=map(p),grounded=Math.abs(p.y+p.r-feet)<.28*scale
+   return {t:f.t,x,y,size:f.size,ratio:f.ratio,r:p.r/scale*f.size,v:p.v,sign:p.sign,grounded,
+    free:p.gap>.55&&body.every(b=>distance(b,p)>p.r+.1*scale),held:p.gap<.32}
+  }
+  const lastFall=events.at(-1),a=lastFall?.trail?.at(-1)
+  if(a&&f.t-a.t<.25&&f.t-lastFall.t<3.2&&Math.abs(f.size/a.size-1)<.28){
+   const o=map({x:0,y:0}),b=map({x:side,y:side})
+   const x0=(a.x-o.sx)*side/(b.sx-o.sx),y0=(a.y-o.sy)*side/(b.sy-o.sy)
+   let match,rank=-Infinity
+   for(let dy=-.65*scale;dy<.55*scale;dy+=2)for(let dx=-.68*scale;dx<.68*scale;dx+=2){
+    const q=spot(x0+dx,y0+dy,a.r/a.size*scale)
+    if(!q||q.sign!==a.sign||Math.abs(q.v-a.v)>34)continue
+    const v=q.contrast-7*Math.abs(q.v-a.v)-10*Math.hypot(dx,dy)
+    if(v>rank){match=q;rank=v}
+   }
+   if(match)lastFall.trail.push(follow(match))
+  }
   for(const path of paths){
    const a=path.at(-1),dt=f.t-a.t
    if(f.t-path[0].t>.78||Math.abs(scale/a.scale-1)>.26||dt>.24)continue
@@ -453,7 +504,7 @@ export function fallTracker(type){
    if(p.sy<=a.sy||Math.abs(p.sx-a.sx)*f.ratio>f.size*.85)continue
    if(path.length>=2&&p.t-start.t>=.18&&p.gap>.68&&p.sy-start.sy>.65*f.size&&
       p.y-start.y>.63*scale&&Math.abs(p.y+p.r-feet)<.32*scale){
-    if(!events.length||f.t-events.at(-1).t>1.6)events.push({code:'dropPath',t:p.t,x:p.sx,y:p.sy,start:start.t,end:p.t,
+    if(!events.length||f.t-events.at(-1).t>1.6)events.push({code:'dropPath',origin:{x:start.sx,y:start.sy},trail:[follow(p)],t:p.t,x:p.sx,y:p.sy,start:start.t,end:p.t,
      why:'손 옆의 물체가 양손에서 멀어지며 발 높이까지 내려왔습니다. 수구인지 확인하세요.'})
    }else if(p.y<feet)next.push([...path,p])
   }
@@ -469,4 +520,200 @@ export function fallTracker(type){
   }
   paths=next.slice(-12)
  }}
+}
+
+// A hoop that settles on the carpet projects to a narrow ellipse. Sample
+// independent rim chords and arcs instead of treating a failed circle as a drop.
+export function carpetRim(gray,w,h,unit){
+ if(unit<14)return
+ const at=pixels(gray,w,h),mask=new Uint8Array(gray.length)
+ const d=Math.max(2,Math.round(unit*.096)),dy=d*w
+ for(let y=d;y<h-d;y++)for(let x=d,i=y*w+x;x<w-d;x++,i++){
+  const a=gray[i]
+  if(ridge(gray[i-d],a,gray[i+d])>15||ridge(gray[i-dy],a,gray[i+dy])>15)mask[i]=1
+ }
+ const proposals=[]
+ for(let y=2*d;y<h-2*d;y+=2){
+  let last=-w
+  for(let x=d;x<w-d;x++){
+   if(!mask[y*w+x])continue
+   const cx=Math.round((last+x)/2),rx=(x-last)*.5
+   last=x
+   if(rx<.61*unit||rx>1.6*unit||at(cx,y)<85)continue
+   let top=y-1,base=y+1
+   while(top>0&&y-top<rx*1.46&&!mask[top*w+cx])top--
+   while(base<h-1&&base-y<rx*1.46&&!mask[base*w+cx])base++
+   if(!mask[top*w+cx]||!mask[base*w+cx])continue
+   const cy=(top+base)/2,ry=(base-top)/2
+   if(ry<.21*rx||ry>.84*rx||Math.abs(cy-y)>.37*ry)continue
+   proposals.push({cx,cy,rx,ry})
+  }
+ }
+ let best
+ // Fit a slanted ellipse, requiring visible edges in all four quadrants
+ // and a clear, near-uniform interior. Reject stripes and dark clothing.
+ const seen=[]
+ for(const p of proposals.sort((a,b)=>b.rx-a.rx)){
+  const {cx,cy,rx,ry}=p
+  if(seen.some(q=>Math.abs(q.cx-cx)+Math.abs(q.cy-cy)<2.5&&Math.abs(q.rx-rx)<2.5))continue
+  if(seen.push(p)>22)break
+  const mid=at(cx,cy)
+  if(directions.filter(([u,v])=>Math.abs(at(cx+rx*u*.56,cy+ry*v*.56)-mid)<23).length<43)continue
+  for(const slope of [0,.12,-.12,.24,-.24]){
+   let count=0,part=0,power=0
+   for(const [index,[u,v]] of directions.entries()){
+    const x=cx+u*rx,y=cy+v*ry+u*slope*rx
+    let strength=0
+    for(let offset=-2;offset<=2;offset++){
+     const a=x+offset*u,b=y+offset*v
+     const edge=ridge(at(a-d*u,b-d*v),at(a,b),at(a+d*u,b+d*v))
+     if(edge>strength)strength=edge
+    }
+    if(strength>=14){part++;count++;power+=Math.min(strength,65)}
+    if(index%12===11){
+     if(part<5){count=0;break}
+     part=0
+    }
+   }
+   const score=power/70+count
+   if(count>=32&&(!best||best.score<score))best={x:cx,y:cy,r:rx,ry,slope,count,score}
+  }
+ }
+ return best
+}
+
+export function carpetSample(gray,side,scale,hands,body,f,project){
+ const p=carpetRim(gray,side,side,scale)
+ if(!p)return
+ const distanceTo=q=>Math.hypot((q.x-p.x)/p.r,(q.y-p.y-p.slope*(q.x-p.x))/p.ry)
+ const gap=Math.min(...hands.map(distanceTo))
+ const centre=project(p),r=project({...p,y:p.y+p.r}).y-centre.y
+ const free=hands.length===2&&gap>1.25&&body.length>=6&&body.every(q=>distanceTo(q)>1.08)
+ return {t:f.t,...centre,r,ratio:f.ratio,aspect:p.ry/p.r,slope:p.slope,count:p.count,
+  free,held:hands.some(q=>Math.abs(distanceTo(q)-1)<.23)}
+}
+
+// A terminal roll can drop a hoop edge-on, with no circular trace.
+// Require a changing projection followed by a stable, separate ellipse
+// through the held pose. A prop already lying there is not a release.
+export function carpetLoss(rims,ending,duration){
+ if(!ending?.floor||ending.weight<2.3||duration-ending.t<.82)return
+ const t=ending.t,stop=Math.min(t+1.25,ending.until??t+1.25)
+ const seen=rims.filter(p=>p.t>=t-.64&&p.t<=stop&&p.count>=37&&p.aspect<=.68)
+ for(const p of seen){
+  if(p.t>t+.26||!p.free)continue
+  const same=q=>Math.abs(q.r/p.r-1)<.25&&Math.hypot((q.x-p.x)*p.ratio,q.y-p.y)<.92*p.r
+  const d=Math.hypot((p.x-ending.x)*p.ratio,p.y-ending.y)/p.r
+  if(d<1.24||d>3.8||rims.some(q=>q.t<t-.75&&q.t>t-2&&q.free&&same(q)))continue
+  const trail=seen.filter(q=>q.t>=p.t&&same(q))
+  const free=trail.filter(q=>q.free)
+  if(trail.length<5||free.length<3||free.at(-1).t<t+.53||free.at(-1).t-p.t<.59||
+     trail.some((q,i)=>q.held||i&&q.t-trail[i-1].t>.34)||
+     trail.filter(q=>q.count>=40).length<(free.length>=6?3:4))continue
+  const variation=k=>Math.max(...trail.map(q=>q[k]))-Math.min(...trail.map(q=>q[k]))
+  if(variation('slope')<.12&&variation('aspect')<.09)continue
+  const mark=free.reduce((a,b)=>Math.abs(a.t-t)<Math.abs(b.t-t)?a:b)
+  return {t:mark.t,start:p.t,end:trail.at(-1).t,x:mark.x,y:mark.y,radius:mark.r,code:'dropEnd',
+   action:'마지막 수구 처리',metric:'분리된 후프 '+free.length+'프레임',
+   why:'구르기 뒤 후프가 바닥에 따로 남았고 마지막 정지 자세까지 회수되지 않았습니다.'}
+ }
+}
+
+// Count actual support changes, not distance travelled by a panning camera.
+function recoverySteps(frames,start,end){
+ const rows=frames.filter(f=>f.t>=start-.08&&f.t<=end+.07&&f.conf>=.4)
+ if(rows.length<3||rows[0].t>start+.21||rows.at(-1).t<end-.19)return
+ let last,steps=0,first
+ for(const f of rows){
+  const foot=f.anchor
+  if(!foot||foot.visibility<.4)continue
+  const p={x:(foot.x-f.hips.x)*f.ratio/f.size,y:(foot.y-f.hips.y)/f.size,t:f.t}
+  if(!last){first=last=p;continue}
+  if(p.t-last.t>.38)return
+  const advance=p.x-last.x
+  if(Math.abs(advance)>.52&&Math.abs(advance)<1.6&&p.t-first.t>.12){
+   steps++;first=p
+  }
+  last=p
+ }
+ if(!last||last.t<end-.26)return
+ if(!steps){
+  const a=rows[0]
+  if(rows.some(b=>Math.hypot((b.hips.x-a.hips.x)*a.ratio,b.hips.y-a.hips.y)>a.size*.65))return
+ }
+ return steps
+}
+export function resolveLoss(e,tracks,frames,ending,duration,lines){
+ if(!['dropLoose','dropPath'].includes(e.code))return
+ const ring=e.code==='dropLoose'
+ const trail=ring?tracks.filter(p=>p.r&&p.t>=e.t&&p.t<=e.t+3.2&&p.count>=31)
+  .map(p=>({...p,grounded:Math.abs(p.ground)<.31,held:!p.free&&p.gap<.23&&p.inside===0,free:p.free&&p.clear})):e.trail||[]
+ if(!trail.length||Math.abs(trail[0].t-e.t)>.04)return
+ const connected=[]
+ for(const p of trail){
+  const q=connected.at(-1)
+  if(q&&(p.t-q.t>.26||Math.abs(p.r/q.r-1)>.27||
+    Math.hypot((p.x-q.x)*p.ratio,p.y-q.y)>1.08*p.size))break
+  connected.push(p)
+ }
+ const free=[]
+ for(const p of connected){
+  if(!p.grounded||!p.free)break
+  free.push(p)
+ }
+ if(free.length>=2&&lines.some(a=>a.lineSubject==='gear'&&a.t>=e.t-.12&&a.t<=free.at(-1).t+.1)){
+  return {...e,code:'dropOut',why:'손을 벗어난 수구가 경계선 밖 바닥에 닿았습니다.'}
+ }
+ if(finishLoss(e,tracks,ending,duration))return {...e,code:'dropEnd',why:'후프가 손에서 벗어나 마지막 자세까지 바닥에 남았습니다.'}
+ if(free.length<3||free.at(-1).t-e.t<.21)return
+ const end=ending?.weight>=2.3?ending.t:undefined
+ if(!ring&&free.length>=6&&e.t>=end-1.55&&e.t<=end+.2&&free.at(-1).t>=end+.76&&
+    free.every(p=>Math.hypot((p.x-e.x)*p.ratio,p.y-e.y)<.4*p.size))
+  return {...e,code:'dropEnd',why:'손에서 떨어진 수구가 마지막 정지 자세까지 바닥에 남았습니다.'}
+ const held=connected.slice(free.length).filter(p=>p.held)
+ if(held.length<2||held[1].t-held[0].t>.23||held[1].t>(end??duration)+.12||
+   !held.some(p=>!p.grounded&&p.y<free.at(-1).y-.23*p.size))return
+ const steps=recoverySteps(frames,e.start??e.t,held[0].t)
+ if(steps==null)return
+ return {...e,code:steps>=3?'drop2':steps?'drop1':'drop0',end:held[0].t,
+  why:'수구가 바닥에 떨어진 뒤 '+(steps?steps+'걸음 이동해':'제자리에서')+' 다시 잡았습니다.'}
+}
+
+// An approaching hoop must actually rebound or slip away and be caught
+// again. Two hands, a pass through the rim or a single overlap is not proof.
+export function terminalCatch(tracks,ending){
+ if(!(ending?.weight>=2.3))return
+ const rows=tracks.filter(p=>p.t>=ending.t-2.2&&p.t<=ending.t+.21&&p.r&&p.count>=32&&
+  p.hands!=null&&p.ground<-.38)
+ for(let i=2;i<rows.length-3;i++){
+  const a=rows[i-2],b=rows[i-1],c=rows[i],d=rows[i+1],e=rows[i+2],f=rows[i+3]
+  if(c.t>ending.t||!a.free||!b.free||a.inside||b.inside||b.y<=a.y+.1*c.r||c.y<=b.y+.09*c.r||
+     c.by-a.by<.28||!e.hands||!f.hands||e.free||f.free||f.t-e.t<.07)continue
+  if([a,b,c,d,e,f].some((p,j,r)=>Math.abs(p.r/c.r-1)>.18||j&&(p.t-r[j-1].t>.22||
+   Math.hypot((p.x-r[j-1].x)*c.ratio,p.y-r[j-1].y)>1.11*c.r)))continue
+  const body=c.inMask===1&&c.inside>=2&&!c.hands&&d.by<c.by-.25&&d.y<c.y-.13*c.r&&
+   !d.inMask&&!e.inside&&!f.inside
+  const help=[1,2].includes(c.hands)&&!c.inside&&d.free&&d.gap>.54&&d.by>c.by+.26&&
+   e.hands===3&&f.hands===3&&!e.inside&&!f.inside
+  if(body||help)return {t:c.t,start:a.t,end:f.t,x:c.x,y:c.y,radius:c.r,code:body?'catchBody':'catchHelp',
+   why:body?'내려오던 후프가 몸통에서 튕긴 뒤 손에 잡혔습니다.':'한 손에서 미끄러진 후프를 양손으로 다시 잡았습니다.'}
+ }
+}
+// An old rim on the floor and a different, controlled ring must be seen
+// at the same time, repeatedly. Never infer replacement from a tracking gap.
+export function replacementAfterLoss(loss,rims,tracks,ending){
+ if(loss.code!=='dropLoose'||!(ending?.weight>=2.3))return
+ const ground=rims.filter(p=>p.free&&p.count>=39&&p.t>=loss.t&&p.t<=ending.t&&
+  Math.abs(p.r/loss.radius-1)<.32&&Math.hypot((p.x-loss.x)*p.ratio,p.y-loss.y)<1.3*p.r)
+ const paired=[]
+ for(const p of ground){
+  const q=tracks.find(q=>q.r&&q.count>=33&&Math.abs(q.t-p.t)<.05&&q.gap<.18&&!q.free&&
+   q.ground<-.55&&Math.abs(q.r/p.r-1)<.27&&Math.hypot((p.x-q.x)*p.ratio,p.y-q.y)>2.6*p.r)
+  if(q)paired.push({p,q})
+ }
+ if(paired.length<4||paired.at(-1).p.t-paired[0].p.t<.39||paired[0].p.t-loss.t>1.65||
+   paired.some(({p},i)=>i&&p.t-paired[i-1].p.t>.26))return
+ const a=paired[0].q,b=paired.at(-1).q
+ if(Math.hypot((a.bx-b.bx),(a.by-b.by))<.47)return
+ return {...loss,end:b.t,code:'dropSpare',why:'떨어진 후프가 바닥에 남아 있는 동안 다른 후프를 사용한 모습이 이어집니다.'}
 }

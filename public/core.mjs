@@ -46,7 +46,7 @@ export const rules={
  rhythm:['예술','음악과 동작 불일치',-1,'동작이 음악의 강세나 구절, 템포에서 분리되었습니다.',111],
  connection:['예술','동작 연결 단절',-1,'두 동작 사이에 동작의 흐름을 끊는 불필요한 준비나 정지가 있습니다.',111],
  danceMissing:['예술','댄스 스텝 조합 부족',-3,'연기 전체에서 필요한 댄스 스텝 조합이 한 번 부족합니다.',109],
- lineOut:['벌점','경기장 이탈',-3,'선수나 수구가 경계선 밖 바닥에 닿았습니다.',11],
+ lineOut:['벌점','라인 아웃',-3,'선수나 수구가 경계선 밖 바닥에 닿았습니다.',11],
  timeFault:['벌점','시간 초과 또는 미달 1초',-.5,'연기 시간이 75~90초에서 벗어난 온전한 1초마다 적용합니다.',7],
  frontFree:['밸런스','프런트 밸런스 무보조',6,'앞으로 올린 다리를 잡지 않고 스플릿과 뒤로 기울인 수평 상체를 유지하며 수구 기술을 수행합니다.',88],
  frontHeld:['밸런스','프런트 밸런스 보조',4,'앞으로 올린 다리를 잡고 스플릿과 뒤로 기울인 수평 상체를 유지하며 수구 기술을 수행합니다.',88],
@@ -102,7 +102,7 @@ export const rules={
  catchBody:['수구','받을 때 몸에 닿음',-3,'받는 과정에서 수구가 의도하지 않게 몸에 닿았습니다.',123],
  endMusic:['예술','마지막 동작과 음악 불일치',-3,'음악보다 먼저 또는 늦게 끝내거나 명확한 정지 없이 퇴장했습니다.',115],
  dropEnd:['수구','종료 시 수구 미회수',-10,'마지막 동작에서 수구를 놓치고 회수하지 않은 채 연기를 마쳤습니다.',123],
- dropOut:['수구','경기장 밖으로 수구 놓침',-10,'경기장 밖으로 수구를 놓쳤습니다. 경계선 밖 바닥 접촉은 별도로 확인하세요.',123],
+ dropOut:['수구','경기장 밖으로 수구 놓침',-10,'경기장 밖으로 수구를 놓쳤습니다.',123],
  dropSpare:['수구','수구 놓침 후 예비 수구 사용',-10,'놓친 수구가 경기장 안에 있는데 예비 수구를 사용했습니다.',123],
  drop0:['수구','제자리 수구 회수',-5,'수구를 놓친 뒤 이동 없이 되찾았습니다.',123],
  drop1:['수구','수구 놓침',-7,'수구를 놓친 뒤 한두 걸음 이동해 되찾았습니다.',123],
@@ -200,6 +200,7 @@ const points=e=>rules[e.code]?.[2]||0
 const bodyCredit=e=>points(e)>0&&category(e)!=='수구'&&e.code!=='risk'
 function conflicts(a,b){
  const key=decision(a),dt=Math.abs(a.t-b.t)
+ if(key==='lineOut'&&a.lineSubject&&b.lineSubject&&a.lineSubject!==b.lineSubject)return false
  if(key!==decision(b)){
   // Different body shapes inferred from one frame compete. Apparatus and execution are independent.
   if(!bodyCredit(a)||!bodyCredit(b))return false
@@ -275,14 +276,16 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject})=>({code,t,x,y,
+  ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
+    edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
   ...(local&&code==='daHoop'&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
   ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&rotations<=10?{rotations}:{}),
   ...(local&&Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&start<=t&&t<=end&&end<=length&&end-start<=20?{start,end,...(flight?{flight:true}:{})}:{}),
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','floorRollReview','dropLoose','dropEnd','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['hoopTrace','passReview','daHoop','floorRollReview','dropLoose',...losses,'catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events
@@ -313,6 +316,17 @@ export function features(p,ratio,t){
  const arms=[15,16].filter(i=>ok(i,.35)&&dist(q[i],shoulders)<size*2.1)
  const wrist=arms.sort((a,b)=>q[a].y-q[b].y)[0]
  const out={t,size,ratio,head:ok(0,.3)?p[0]:null,hips:{x:hips.x/ratio,y:hips.y},shoulders:{x:shoulders.x/ratio,y:shoulders.y},tilt,conf,facing,wrist:p[wrist],reach:wrist?(shoulders.y-q[wrist].y)/size:0}
+ // Store only plausible contacts. A high free foot cannot trigger a line call.
+ const contacts=[]
+ for(const i of [27,28]){
+  if(!ok(i,.49)||!ok(i-2,.41)||q[i].y<hips.y+size*.94||q[i].y<q[i-2].y+.27*size||
+    dist(q[i],q[i-2])>size*1.68||Math.abs(q[i].x-hips.x)>size*1.5)continue
+  const sole=[i+2,i+4].filter(k=>ok(k,.54)&&dist(q[k],q[i])<.6*size&&q[k].y>=q[i].y-.04*size)
+  for(const k of sole.length?sole:[i])contacts.push({x:p[k].x,y:p[k].y,id:k})
+ }
+ for(const i of arms)if(tilt>=62&&ok(i,.55)&&ok(i-2,.42)&&q[i].y>hips.y+.38*size&&q[i].y>q[i-2].y+.23*size)
+  contacts.push({x:p[i].x,y:p[i].y,id:i})
+ if(contacts.length)out.contacts=contacts.filter(p=>!contacts.some(q=>q.y>p.y+size*.24))
  if(wrist&&[wrist,wrist-2,wrist-4].every(i=>ok(i,.4))){
   out.elbowAngle=angle(q[wrist-4],q[wrist-2],q[wrist])
   out.wristSide=wrist===15?'왼쪽':'오른쪽'
@@ -545,7 +559,11 @@ function uprightHolds(seq){
   if(clear.length<2||!clear.some(a=>a.reliable)||clear.some(a=>a.supportSide!==clear[0].supportSide)||
     clear.at(-1).t-clear[0].t<.25||!clear.some(a=>a.wide>=160&&a.extension>=160))return
   const contact=clear.filter(a=>{
-   if(!a.posture||a.posture.length!==6)return false
+   // When one arm is hidden, the paired posture array is absent. The
+   // independent balance signal still requires a measured hand/ankle
+   // contact and a planted, straight leg at this exact instant.
+   if(!a.posture||a.posture.length!==6)return a.shape==='balance'&&a.reliable&&a.plant?.angle>=150&&
+    a.wrist?.visibility>=.42&&a.reach>1&&a.height>.75&&a.extension>=160&&a.bend>=150
    const top=a.posture[a.supportSide==='왼쪽'?5:4]
    return top[1]<-1.05&&a.posture.slice(0,2).some(([x,y])=>Math.hypot(x-top[0],y-top[1])<.44)
   })
@@ -554,14 +572,22 @@ function uprightHolds(seq){
   const reach=rows.filter(a=>a.wrist&&a.reach>.72&&Math.abs(a.wrist.x-a.leg.x)*a.ratio<.65*scale)
   if(!contact.length||reach.length<4||reach.length<rows.length*.65)return
   const span=seq.filter(a=>a.t>=first.t&&a.t<=last.t)
-  if(turns(span)||span.some(a=>a.tilt>42||a.anchor&&delta(mid.anchor,a.anchor)>.48||
+  // Reject a one-frame identity swap at an occlusion. The adjacent views
+  // must agree on direction and bracket the bad frame within 140 ms.
+  const facing=span.filter((a,i)=>{
+   if(a.reliable||!(a.wide<100)||Math.abs(a.facing)<=.32)return true
+   const seen=f=>Math.abs(f.facing)>=.28&&f.wide>=147
+   const b=span.slice(0,i).findLast(seen),c=span.slice(i+1).find(seen)
+   return !b||!c||c.t-b.t>.14||b.facing*c.facing<=0||a.facing*b.facing>=0
+  })
+  if(turns(facing)||span.some(a=>a.tilt>42||a.anchor&&delta(mid.anchor,a.anchor)>.48||
     a.wide<100&&a.extension>30&&a.reliable))return
   const f=contact[Math.floor(contact.length/2)],angle=Math.round(median(peaks.map(a=>a.wide)))
   const add=(code,why,metric)=>out.push({code,why,metric,t:f.t,start:first.t,end:last.t,x:f.leg.x,y:f.leg.y,action:'사이드 밸런스'})
   add('balance','지지발이 고정되고 손과 든 발목이 만납니다. 수구 기술을 확인하세요.',
    '관찰 '+duration.toFixed(2)+'초 / 다리 '+angle+'°')
   if(peaks.every(a=>a.wide<176&&Math.abs(a.wide-angle)<9)&&
-     clear.some(a=>a.wide>=160&&Math.abs(a.extension-a.wide)<=10)&&!clear.some(a=>a.extension>=177))
+     clear.some(a=>a.wide>=160&&Math.abs(Math.round(a.extension)-Math.round(a.wide))<=10)&&!clear.some(a=>a.extension>=177))
    add(angle>=170?'balanceSmall':'balanceMedium','고정 중 다리 벌림이 화면상 약 '+angle+'°입니다.','다리 '+angle+'° / 기준 180°')
   // Bound both transitions with *visible* views. The length of the
   // detected run is only a lower bound and cannot prove a short hold.
@@ -684,7 +710,7 @@ export function executionChecks(seq,events){
  for(let i=0;i<seq.length;i++){
   const a=seq[i]
   const wide=f=>f.arm&&!f.arm.up&&f.arm.max>=165&&f.arm.min>=124&&f.arm.min<151&&f.conf>.54&&f.arm.point?.visibility>=.55
-  if(!wide(a)||[...events,...out].some(e=>decision(e)==='armReview'&&a.t>=(e.start??e.t)-.23&&a.t<=(e.end??e.t)+.23))continue
+  if(!wide(a)||[...events,...out].some(e=>e.code==='elbow'&&a.t>=(e.start??e.t)-.23&&a.t<=(e.end??e.t)+.23))continue
   const b=seq.slice(i+1,i+12).find(f=>f.t-a.t>=.21&&f.t-a.t<=.55&&wide(f)&&f.arm.side===a.arm.side&&same(f,a))
   if(!b)continue
   const zone=seq.slice(Math.max(0,i-8),i+20).filter(f=>f.t>=a.t-.23&&f.t<=b.t+.23)

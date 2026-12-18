@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261217k'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261217k'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261217k'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements} from './analyze.mjs?v=261217k'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218a'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218a'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218a'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement} from './analyze.mjs?v=261218a'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -30,6 +30,7 @@ function sample(){
 }
 function rule(e){
  const r=rotationRule(e,state.table?.[e.code]||rules[e.code]||observations[e.code])
+ if(e.code==='lineOut'&&e.lineSubject&&e.action)return [r[0],e.action,...r.slice(2)]
  if(!r[2]&&e.skill)return [r[0],e.skill,0,r[3]]
  if(['sideHelp','sideHold','balance','horizontal'].includes(e.code))return [r[0],rules[e.code][1],...r.slice(2)]
  return r
@@ -74,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261217k',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261218a',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -109,6 +110,7 @@ function guide(e){
  showReadings(e)
 }
 function checks(e){
+ if(e.code==='dropFinalReview')return []
  return (confirmations[e.code]||[]).filter(([code])=>Object.hasOwn(state.table||rules,code))
 }
 function report(mode){
@@ -188,6 +190,10 @@ function paint(t){
  guide(e||current)
  for(const item of sceneControls)item.classList.toggle('current',!!current&&(item.event===current||item.members?.includes(current)))
  $('#focus').hidden=!e||isYT||!visible;$('#map').hidden=$('#mapLabel').hidden=!isYT||!e||!visible
+ const edge=state.kind==='file'&&e?.code==='lineOut'&&e.edge
+ $('#boundary').style.display=edge&&visible?'block':'none'
+ if(edge)for(const [i,k] of ['x1','y1','x2','y2'].entries())
+  $('#boundary line').setAttribute(k,(.5+(edge[i]-.5)*(i%2?ry:rx))*(i%2?720:1280))
  if(!e||!visible||state.kind==='data')return
  const [group,name,n]=rule(e),tag=$('#tag')
  let x=e.x,y=e.y
@@ -219,45 +225,33 @@ function scope({scored,pending,observed}){
  if(!tab)return scored
  return scored.filter(e=>tab===1?rule(e)[2]<0:rule(e)[2]>0)
 }
-function endTarget(){
- const end=Math.min(state.points?.to??state.duration,state.duration)
- const from=state.points?.from??0
- const cue=state.ending
- const at=state.points?.to!=null&&state.points.to!==state.autoRange?.to?end:cue?.t>=from&&cue.t<=end?cue.t:end
- const found=state.events.findLast(e=>e.t>=from&&e.t<=end&&(e.code==='dropEnd'||e.code==='dropFinalReview'||e.code.startsWith('drop')&&Math.abs(e.t-at)<2.4))
- return {at:found?.t??Math.max(from,at-(cue?.t===at?0:1)),found}
-}
-$('#ending').ontoggle=()=>{
- if(!$('#ending').open)return
- const {at,found}=endTarget()
- pause()
- if(found)openScene(found,false)
- else jump(at)
-}
-function endPanel(){
- const block=$('#ending')
- block.hidden=state.kind==='demo'||state.kind==='data'||state.duration<=1
+function endPanel(card){
+ const block=$('#ending'),finish=state.finish
+ block.hidden=!finish||state.kind==='demo'||state.duration<=1
  if(block.hidden)return
- const {at}=endTarget()
- $('#endTime').textContent=clock(at)
- const list=$('#endChoices')
+ const list=$('#endResult'),time=$('#endTime'),media=state.kind!=='data'
+ const at=finish.at,entries=[...card.taken.keys()]
+ const end=entries.find(e=>(losses.includes(e.code)||e.code.startsWith('catch'))&&Math.abs(e.t-at)<2.45)
+ const lines=entries.filter(e=>e.code==='lineOut')
+ const music=entries.find(e=>e.code==='endMusic')
+ time.textContent=finish.pose?clock(at):'종료 시점 불명확'
+ time.disabled=!media||!finish.pose
+ time.onclick=()=>{pause();if(end)openScene(end);else jump(at)}
  list.replaceChildren()
- const quick=[...confirmations.dropFinalReview,['dropSpare','예비 수구 사용'],['lineOut','경계선 이탈'],['endMusic','음악과 끝 불일치']]
- for(const [code,label] of quick){
-  if(!Object.hasOwn(state.table||rules,code))continue
-  const b=make('button','',label+' '+score(rule({code})[2]))
-  b.onclick=()=>{
-   pause()
-   const match=state.events.find(e=>Math.abs(e.t-time)<.36&&(e.code===code||
-    (losses.includes(code)||code.startsWith('catch'))&&(e.code.startsWith('drop')||e.code.startsWith('catch'))))
-   manual(match,code)
-  }
-  list.append(b)
+ const row=(label,detail,e)=>{
+  const wrap=make('div'),value=make(e&&media?'button':'b',e?'fault':'',detail)
+  if(e&&media)value.onclick=()=>openScene(e)
+  wrap.append(make('span','',label),value);list.append(wrap)
  }
+ const change=e=>score(card.taken.get(e)/100)
+ row('마지막 수구',end?rule(end)[1]+' '+change(end):finish.item==='held'?'제어 유지':'추적 근거 부족',end)
+ row('음악 종료',music?'불일치 '+change(music):finish.timing==='match'?'동작과 일치':finish.timing==='near'?'정지 무렵 음량 감소':'종료음 불명확',music)
+ row('전체 라인 아웃',lines.length?lines.length+'회 '+score(lines.reduce((v,e)=>v+card.taken.get(e),0)/100):
+   finish.lineSamples?'감지된 이탈 없음':state.measurements&&!state.measurements.floor?'경계선 기록 없음':'경계선 불명확',lines[0])
 }
 function render(initial=false){
- endPanel()
  const sets=views(),{card,scored,pending,observed}=sets
+ endPanel(card)
  if(initial===true||tab===3&&!pending.length||tab===4&&!observed.length)
   tab=scored.length?0:pending.length?3:observed.length?4:0
  const items=scope(sets)
@@ -365,7 +359,6 @@ setInterval(()=>{
 },80)
 window.addEventListener('resize',()=>{if(state)paint(time)})
 function reset(s){
- $('#ending').open=false
  if(s.table&&s.edition==='FIG 2025–2028')s.table={...rules,...s.table}
  s.events=reconcile(s.events).events
  $('#media').classList.remove('portrait')
@@ -441,6 +434,7 @@ function finish(s,result){
  const measured=Number.isInteger(result.total)
  const checked=measured||result.validated===true
  s.events=validEvents(result.events,s.duration,checked).filter(e=>Object.hasOwn(s.table,e.code)||checked&&Object.hasOwn(observations,e.code))
+ if(result.finish?.at>0&&result.finish.at<=s.duration)s.finish=result.finish
  if(measured){
   s.music=result.music
   s.ending=result.ending
@@ -555,10 +549,10 @@ async function openMeasurements(file){
   if(file.size>48*1024*1024)throw Error()
   const result=replayMeasurements(JSON.parse(await file.text()))
   if(!input.open||file!==$('#file').files[0]||mode()!=='data')return
-  const {type,duration,events,range,music,ending,readings,measurements}=result
+  const {type,duration,events,range,music,ending,finish,readings,measurements}=result
   const name=type==='자동'?'':type+' '
   const s={title:name+'연기 분석',kind:'data',pipeline:'measurements',uid:Date.now(),apparatus:type,
-   duration,events,points:range,autoRange:range,music,ending,readings,measurements,finished:true,
+   duration,events,points:range,autoRange:range,music,ending,finish,readings,measurements,finished:true,
    table:rules,edition:'FIG 2025–2028',source:pdf,mode:'저장한 측정값 재분석'}
   input.close();reset(s);select(current,false)
   const link=message=>status(message,'원본 영상 연결',()=>{
@@ -575,6 +569,21 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
+     if(!measurements.floor&&movie.videoWidth>=480){
+      const control=job=new AbortController(),{signal}=control
+      progress('경계선과 마무리 분석 중')
+      try{
+       const fresh=await supplement(v,mediaUrl,measurements,signal,p=>progress('경계선과 마무리 분석 중',p))
+       if(signal.aborted||state!==s||!fresh)return
+       const kept=s.events.filter(e=>e.manual)
+       s.events=reconcile([...fresh.events,...kept]).events
+       s.finish=fresh.finish;s.measurements=fresh.measurements
+       current=s.events.find(e=>e.t===current?.t&&e.code===current.code)
+       render(true);save();thumbs(s)
+      }catch{
+       if(state===s&&!signal.aborted)status('영상에서 경계선을 읽을 수 없어 저장한 측정값을 표시합니다.')
+      }finally{if(job===control)stop()}
+     }
     }catch{
      if(state!==s)return
      s.duration=duration
@@ -596,7 +605,7 @@ $('#start').onsubmit=async event=>{
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='data')return openMeasurements(file)
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-4-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-5-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  let sourceFile=file
  const precision=$('#precision').value
  input.close();reset(s)

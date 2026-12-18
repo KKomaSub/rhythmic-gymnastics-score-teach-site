@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261217k'
+import {features} from './core.mjs?v=261218a'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -15,7 +15,7 @@ async function blaze(){
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
 async function tensor(detail=true){
- const worker=new Worker('/inference.mjs?v=261217k')
+ const worker=new Worker('/inference.mjs?v=261218a')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -179,6 +179,25 @@ export async function tracker(w,h,precision){
   center(f){
    box=square(f.hips.x*w,f.hips.y*h,f.size*h*5.8)
    prev=null;misses=0;previous=null;lastSeen=null;orientation=0
+  },
+  async inclined(src,t,seed){
+   if(!model)return
+   const s=seed.size*h,x=seed.hips.x*w,y=seed.hips.y*h
+   const side=seed.shoulders.x>seed.hips.x?-1:1
+   const align=-Math.atan2(seed.shoulders.y-seed.hips.y,(seed.shoulders.x-seed.hips.x)*ratio)-Math.PI/2
+   let best,quality=-1
+   // Prefer a complete, supported chain over a high-confidence view
+   // of only the torso. Never copy a joint from the neighbouring frame.
+   for(const [angle,zoom] of [[align,5.5],[side*Math.PI/2,6.3],[0,5.8],[-side*Math.PI/2,5]]){
+    const v=await infer(src,square(x,y,s*zoom),t,angle)
+    const f=v?.f
+    if(!f?.thighVisible||!(f.wide>112)||f.conf<.35||Math.abs(f.tilt-seed.tilt)>32||
+     Math.abs(f.size/seed.size-1)>.45||Math.hypot((f.hips.x-seed.hips.x)*ratio,f.hips.y-seed.hips.y)>.78*seed.size)continue
+    const q=f.conf+(f.anchor?.visibility||0)*.25+(f.reliable ? .4 : 0)
+    if(q>quality){best=v;quality=q}
+    if(f.reliable&&f.anchor)break
+   }
+   if(best)return {f:best.f,joints:coco.slice(5).map(i=>best.p[i]?.visibility>=.32?[best.p[i].x,best.p[i].y]:null)}
   },
   async recover(src,t,a,b){
    if(!model)return

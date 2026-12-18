@@ -1059,3 +1059,160 @@ test('the visible supporting chain remains measurable with the opposite ankle be
  p[25].visibility=.28
  assert.equal(features(p,1,.6).plant,undefined)
 })
+
+import {locateFloor,boundaryEvents,validFloor} from './public/floor.mjs'
+import {carpetLoss,carpetRim,resolveLoss} from './public/apparatus.mjs'
+function borderData(xs,gear=false){
+ const edge=[.8,.14,.8,.93]
+ const floor=xs.map((_,i)=>({t:i/10,lines:[{edge,side:1,width:.007}]}))
+ const frames=xs.map((x,i)=>({t:i/10,size:.12,tilt:5,conf:.7,ratio:1,hips:{x:x-.04,y:.56},shoulders:{x:x-.04,y:.44},
+  contacts:[{x,y:.78,id:27}]}))
+ const apparatus=gear?xs.map((x,i)=>({t:i/10,ratio:1,r:.11,size:.12,x,y:.67,ground:0,count:35})):[]
+ return {floor,frames,apparatus,duration:xs.length/10,fps:10,type:'후프'}
+}
+test('finite tape detection on a mat, including a tilted narrow boundary, excludes empty carpet and decoration',()=>{
+ const w=480,h=270,img=new Uint8Array(w*h*4)
+ for(let i=0;i<w*h;i++)img.set([196,187,177,255],i*4)
+ const stripe=(from,to)=>{for(let x=from;x<to;x++)for(let j=0;j<2;j++)
+  img.set([175,90,105,255],4*((Math.round(.14*x+195)+j)*w+x))}
+ stripe(21,45)
+ assert.equal(locateFloor(img,w,h).length,0)
+ stripe(80,390)
+ const lines=locateFloor(img,w,h)
+ assert.ok(validFloor([{t:0,lines}]))
+ assert.equal(lines.length,1)
+ const [a,b,c,d]=lines[0].edge
+ assert.ok(Math.abs((d-b)*h/((c-a)*w)-.14)<.012&&Math.abs(a*w-80)<6&&Math.abs(c*w-390)<6)
+ assert.ok(!validFloor([{t:0,lines:[{edge:[0,0,1,2],width:.01,side:1}]}]))
+})
+test('line out needs a re-entry before another charge and rejects tape contact, a single excursion, cuts and exits',()=>{
+ const row=[.66,.69,.7,.73,.764,.8,.84,.85,.848,.85]
+ assert.equal(boundaryEvents(borderData(row)).events.length,1)
+ assert.equal(boundaryEvents(borderData([...row,...row])).events.length,2)
+ assert.equal(boundaryEvents(borderData(row),{t:.51}).events.length,0)
+ assert.equal(boundaryEvents(borderData(row),null,{from:.5}).events.length,0)
+ assert.equal(boundaryEvents(borderData(row.map(x=>Math.min(x,.807)))).events.length,0)
+ assert.equal(boundaryEvents(borderData(row.slice(0,7))).events.length,0)
+ const cut=borderData(row)
+ cut.floor=cut.floor.filter(f=>f.t<.32||f.t>.72)
+ assert.equal(boundaryEvents(cut).events.length,0)
+ const high=borderData(row)
+ for(const f of high.frames)if(f.t>.5){f.flat=true;f.wide=167}
+ assert.equal(boundaryEvents(high).events.length,0)
+})
+test('simultaneous, independent body and hoop line calls both reach P, never from the hoop in flight',()=>{
+ const d=borderData([.55,.57,.65,.7,.77,.8,.845,.851,.85,.86],true)
+ const a=replayMeasurements(d),lines=a.events.filter(e=>e.code==='lineOut')
+ assert.deepEqual(lines.map(e=>e.lineSubject).sort(),['body','gear'])
+ assert.ok(lines.every(e=>e.edge.length===4))
+ assert.equal(scorecard(a.events).result.p,600)
+ assert.equal(scorecard([...a.events,...lines]).result.p,600)
+ assert.equal(scorecard(a.events).result.e,10000)
+ for(const p of d.apparatus)p.ground=-1
+ assert.equal(scorecard(replayMeasurements(d).events).result.p,300)
+ assert.throws(()=>replayMeasurements({...d,frames:[{...d.frames[0],contacts:'bad'}]}))
+ assert.throws(()=>replayMeasurements({...d,floor:[{t:1,lines:[{}]}]}))
+})
+test('a pan moving the line and athlete together never becomes a line crossing',()=>{
+ const data=borderData([.68,.7,.74,.766,.79,.81,.84,.86,.87,.88])
+ data.floor.forEach((r,i)=>{const x=data.frames[i].contacts[0].x+.09;r.lines[0].edge=[x,.1,x,.93]})
+ assert.deepEqual(boundaryEvents(data).events,[])
+})
+test('carpet hoop geometry requires a closed, unobstructed rim',()=>{
+ const zone=new Uint8Array(240*240).fill(197)
+ for(let i=0;i<zone.length;i++){
+  const x=i%240-158,y=Math.floor(i/240)-101
+  if(Math.abs(Math.hypot(x/32,y/15)-1)<.053)zone[i]=49
+ }
+ const e=carpetRim(zone,240,240,30)
+ assert.ok(e&&Math.abs(e.x-158)<4&&Math.abs(e.ry-15)<3)
+ zone.fill(195)
+ assert.equal(carpetRim(zone,240,240,30),undefined)
+})
+test('a floor pose can stop the routine before a salute, a detached hoop counts just once',()=>{
+ const frames=Array.from({length:50},(_,i)=>({...f,t:84+i/10,conf:.7,wide:27,tilt:i<8?153:10,
+  reliable:true,height:-.41,bend:172,extension:8,hips:{x:.4,y:.66-i*.002},shoulders:{x:.4,y:.56-i*.002},
+  ratio:1.5,size:.1,flat:false}))
+ const rims=Array.from({length:12},(_,i)=>({t:84.9+i/10,x:.54,y:.55,r:.098,ratio:1.5,
+  aspect:.4+i%2*.13,slope:i%2*.12,count:43,free:true,held:false}))
+ const end=endingCue(frames,96)
+ assert.ok(end.floor&&end.t<86)
+ const a=carpetLoss(rims,end,96)
+ assert.equal(a.code,'dropEnd')
+ assert.equal(carpetLoss(rims.map(p=>({...p,aspect:.4,slope:0})),end,96),undefined)
+ assert.equal(carpetLoss(rims.map(p=>({...p,held:true})),end,96),undefined)
+ assert.equal(carpetLoss(rims.slice(0,3),end,96),undefined)
+ assert.equal(carpetLoss(rims,{...end,t:87},96),undefined)
+ const res=assessRecording({duration:96,frames,type:'후프',rims,apparatus:[]})
+ assert.equal(res.finish.item,'dropEnd')
+ assert.equal(res.events.filter(e=>e.code==='dropEnd').length,1)
+ assert.ok(!res.events.some(e=>e.code==='dropFinalReview'))
+ assert.equal(scorecard(res.events).deductions.e,1000)
+})
+test('a confirmed apparatus loss may become a recovery, out of bounds or no retrieval, never from a brief bounce',()=>{
+ const path=Array.from({length:12},(_,i)=>({t:80+i/10,x:.65,y:.69,r:.02,size:.1,ratio:1,grounded:true,free:true,held:false}))
+ const frames=path.map(p=>({...p,anchor:{x:.5,y:.72,visibility:.9},conf:.7,hips:{x:.5,y:.55}}))
+ const e={t:80,x:.65,y:.69,code:'dropPath',trail:path},end={t:80.2,weight:2.7}
+ assert.equal(resolveLoss(e,[],frames,end,82,[]).code,'dropEnd')
+ assert.equal(resolveLoss(e,[],frames,end,82,[{lineSubject:'gear',t:80.1}]).code,'dropOut')
+ assert.equal(resolveLoss({...e,trail:path.slice(0,2)},[],frames,end,82,[]),undefined)
+ const recovered=path.map((p,i)=>i>=4?{...p,free:false,held:true,grounded:false,y:.64}:p)
+ assert.equal(resolveLoss({...e,trail:recovered},[],frames,{t:81,weight:2.7},82,[]).code,'drop0')
+ assert.equal(resolveLoss({...e,trail:recovered},[],frames,end,82,[]),undefined)
+})
+
+import {terminalCatch,replacementAfterLoss} from './public/apparatus.mjs'
+import {musicBreaks} from './public/music.mjs'
+test('ending catch needs a visible slip or body rebound before control, not hand count alone',()=>{
+ const end={t:81,weight:2.5}
+ const track=[.35,.39,.44,.48,.47,.47].map((y,i)=>({x:.45,y,t:80+.1*i,r:.10,ratio:1,size:.1,by:(y-.52)*10,
+  count:35,inside:0,ground:-1,hands:[0,0,1,0,3,3][i],free:[0,1,3].includes(i),gap:i===3?.73:.16}))
+ assert.equal(terminalCatch(track,end).code,'catchHelp')
+ assert.equal(terminalCatch(track.map(p=>({...p,free:false})),end),undefined)
+ assert.equal(terminalCatch(track.slice(1),end),undefined)
+ const rebound=track.map((p,i)=>i===2?{...p,inMask:1,inside:2,hands:0}:i===3?{...p,y:.408,by:-1.12}:p)
+ assert.equal(terminalCatch(rebound,end).code,'catchBody')
+ assert.equal(terminalCatch(rebound,{...end,weight:1.7}),undefined)
+})
+test('replacement requires sustained evidence of two separate hoops in use after a loss',()=>{
+ const loss={code:'dropLoose',t:81,x:.36,y:.51,radius:.1}
+ const rims=Array.from({length:7},(_,i)=>({t:81+i/10,x:.36,y:.51,r:.1,count:40,ratio:1.7,free:true}))
+ const held=rims.map((p,i)=>({...p,y:.31,x:.71,gap:.1,ground:-1,free:false,bx:.2*i,by:0}))
+ assert.equal(replacementAfterLoss(loss,rims,held,{t:82,weight:2.5}).code,'dropSpare')
+ assert.equal(replacementAfterLoss(loss,rims,held.slice(2,4),{t:82,weight:2.5}),undefined)
+ assert.equal(replacementAfterLoss(loss,rims,rims,{t:82,weight:2.5}),undefined)
+})
+test('music breaks under ambient noise are informational and cannot add an artistry fault',()=>{
+ const full=new Float32Array(580).fill(.32)
+ full.fill(.033,400,450)
+ const breaks=musicBreaks({full})
+ assert.equal(breaks.length,1)
+ assert.ok(Math.abs(breaks[0]-8)<.15)
+ assert.equal(musicStop({full}),undefined)
+ assert.equal(endTiming({t:8,weight:3},undefined,[],12),undefined)
+})
+test('a weak short arm review cannot displace a longer, validated elbow extension at dense sampling rates',()=>{
+ const seq=Array.from({length:13},(_,i)=>({...features(pose(),1,i*.05),conf:.78,wristSide:'오른쪽',elbowAngle:143,reach:.12,
+  arm:[3,8,9].includes(i)?{min:143,max:179,up:false,side:'오른쪽',point:{x:.4,y:.5,visibility:.86}}:null}))
+ assert.deepEqual(reconcile(executionChecks(seq,[])).events.map(e=>e.code),['elbow'])
+})
+test('a momentary shoulder swap between matching planted views does not erase the balance',()=>{
+ const rows=highHold().map(r=>({...r,facing:.47}))
+ const miss={...rows[4],t:1.45,facing:-.59,wide:7,height:-.3,reliable:false}
+ const result=detect([...rows.slice(0,5),miss,...rows.slice(5)])
+ assert.deepEqual(result.map(e=>e.code),['balance','balanceMedium','brief'])
+ assert.ok(!detect([...rows.slice(0,5),{...miss,reliable:true},...rows.slice(5)]).some(e=>e.code==='balance'))
+})
+test('an occluded turn into the last floor pose still uses measured torso angles, and excludes later activity',()=>{
+ const frames=Array.from({length:32},(_,i)=>({...f,t:88+i/10,conf:.74,wide:i<6?undefined:30,tilt:i<6?147:14,
+  reliable:true,height:-.42,bend:170,extension:8,hips:{x:.4,y:.62-i*.002},shoulders:{x:.4,y:.52-i*.002},ratio:1.5,size:.1}))
+ assert.ok(endingCue(frames,96)?.floor)
+ assert.ok(!endingCue(frames.map((p,i)=>i<6?{...p,tilt:21}:p),96)?.floor)
+})
+test('external analysis must locate an observed ground contact before the last movement for a line penalty',()=>{
+ const row={code:'lineOut',lineSubject:'body',grounded:true,t:80,x:.85,y:.75,edge:[.82,.22,.82,.87],why:'오른발의 경계선 밖 접촉'}
+ assert.equal(checkedScenes([row,{...row,lineSubject:'gear'}],true,81).length,2)
+ assert.equal(checkedScenes([row],true,79).length,0)
+ assert.equal(checkedScenes([{...row,grounded:false}],true,81).length,0)
+ assert.equal(checkedScenes([{...row,edge:undefined}],true,81).length,0)
+})

@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261217k'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218a'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -150,6 +150,11 @@ export function feedback(e){
   action=code==='dropLoose'?'후프 이탈 확인':'마지막 수구 처리'
   tip='수구가 바닥에 닿는 순간과 회수 여부를 확인하세요. 의도한 연출이나 즉시 제어한 받기는 놓침에서 제외합니다.'
  }
+ if(code==='lineOut'&&e.lineSubject){
+  part=e.lineSubject==='gear'?'수구':e.action?.startsWith('손')?'손목과 손':'발목과 발끝'
+  tip=e.lineSubject==='gear'?'던지기 방향을 매트 안쪽으로 맞추고 받는 지점을 앞당겨 보세요.':'경계선에 도달하기 전 마지막 이동 폭을 줄여 보세요.'
+ }
+ if(code==='dropEnd')tip='마지막 자세에서 수구가 멈출 때까지 손이나 몸으로 제어하세요.'
  if(code==='sideReview'&&!e.skill)action='사이드 밸런스 후보'
  if(e.skill&&rule[2]===0){
   const match=Object.values(coaching).find(a=>normalizeName(a[1]).replace(/ 후보$/,'')===e.skill)

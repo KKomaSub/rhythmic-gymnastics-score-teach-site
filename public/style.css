@@ -154,13 +154,13 @@ div.sampleRow{position:sticky;top:0;background:#f1f4fa}
 #tabs button{letter-spacing:-.45px;white-space:nowrap}
 @media(max-width:440px){#tabs{margin-inline:10px}#tabs button{font-size:13px;padding-inline:2px}}
 
-#ending{margin:10px 0 0;padding:11px 14px;background:#f3f6fb;border-radius:12px;font-size:13px;color:#294263}
-#ending summary{cursor:pointer;font-weight:650}
-#endTime{margin-left:6px;font-weight:500;font-variant-numeric:tabular-nums}
-#ending p{margin:9px 0;line-height:1.45}
-#endChoices{display:flex;flex-wrap:wrap;gap:6px}
-#endChoices button{padding:8px 10px;border:1px solid #d9e2f1;border-radius:9px;background:white;font-size:12px}
-#endChoices button:first-child{color:#b42442;font-weight:650}
+
+
+
+
+
+
+
 
 /* The competition board keeps Body and App together next to D, A, E and P. */
 #board{margin-bottom:18px;background:white;border:1px solid var(--line);border-radius:16px;overflow:hidden;font-variant-numeric:tabular-nums}
@@ -247,3 +247,16 @@ details[open]>summary.scoreRowTitle>span:after{transform:rotate(225deg);vertical
 .thumb small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#334765;font-size:12px;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere;padding:0 4px}
 .thumb:has(small) span{background:none;color:#435774;font-size:11px;padding:0;bottom:6px;right:8px}
 .thumb:has(small) em{top:auto;left:8px;bottom:8px}
+
+#ending{margin-top:12px;padding:14px 16px;background:#f4f6fa;color:#263446;border-radius:14px}
+#ending>div:first-child,#endResult>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#ending h2{font-size:15px;letter-spacing:-.03em;margin:0;color:#192231}
+#endTime,#endResult button{color:#245eb6;font-size:13px;font-variant-numeric:tabular-nums;background:none;padding:3px 0;font-weight:650}
+#endTime:not(:disabled)::after{content:" ▶";font-size:10px}
+#endResult{margin-top:7px;padding-top:7px;border-top:1px solid #dee3eb}
+#endResult>div{min-height:25px;font-size:13px;line-height:1.4}
+#endResult span{color:#57677d}
+#endResult b{font-weight:550}
+#endResult .fault{color:#b82645;font-weight:650}
+#boundary{position:absolute;inset:0;width:100%;height:100%;display:none;pointer-events:none}
+#boundary line{stroke:#ffe867;stroke-width:4;stroke-linecap:round;filter:drop-shadow(0 0 2px #402428)}

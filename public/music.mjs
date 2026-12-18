@@ -85,6 +85,7 @@ export async function audioTrack(file,duration,signal){
    meter.add(buffer.getChannelData(0),buffer.sampleRate,0,buffer.numberOfChannels>1?buffer.getChannelData(1):null)
    const signalData=meter.read(),beats=accents(signalData)
    beats.stop=musicStop(signalData)
+   beats.breaks=musicBreaks(signalData)
    return beats
   }catch{signal.throwIfAborted();return []}
  }
@@ -103,6 +104,7 @@ export async function audioTrack(file,duration,signal){
   }
   const signalData=meter.read(),beats=accents(signalData)
   beats.stop=musicStop(signalData)
+  beats.breaks=musicBreaks(signalData)
   return beats
  }catch(e){signal.throwIfAborted();console.warn('Music analysis',e.message);return fallback()}
  finally{input?.dispose?.()}
@@ -280,3 +282,20 @@ export function rhythmAnalysis(hits,beats){
  return report
 }
 export function rhythmEvents(hits,beats){return rhythmAnalysis(hits,beats).events}
+
+// A fade followed by applause may identify a nearby musical break. Unlike
+// a clean ending followed by silence, this can never establish an A fault.
+export function musicBreaks({full}){
+ const marks=[]
+ if(!full||full.length<160)return marks
+ for(let i=85;i+40<full.length;i+=2){
+  if(marks.length&&i/50-marks.at(-1)<1.6)continue
+  const before=middle([...full.slice(i-75,i-5)])
+  if(before<.03||middle([...full.slice(i-12,i)])<.54*before)continue
+  const quiet=full.slice(i,i+40)
+  if(middle([...quiet])>.27*before||quiet.filter(x=>x>.48*before).length>4||
+     middle([...quiet.slice(-14)])>.19*before)continue
+  marks.push(i/50)
+ }
+ return marks
+}
