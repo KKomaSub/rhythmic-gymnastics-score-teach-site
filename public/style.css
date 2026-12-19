@@ -283,3 +283,7 @@ details[open]>summary.scoreRowTitle>span:after{transform:rotate(225deg);vertical
 .detailStrip:not(:empty){display:flex;gap:6px;flex:0 0 100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:5px;scroll-snap-type:x proximity}
 #verify .detailStrip button{display:block;padding:4px;flex:none;scroll-snap-align:start;font-variant-numeric:tabular-nums}
 .detailStrip canvas{display:block;width:112px;height:112px;border-radius:5px;margin-bottom:5px}
+.trackGaps{margin:8px 0 12px;font-variant-numeric:tabular-nums;font-size:13px}
+.trackGaps>summary{cursor:pointer;color:#445367;padding:4px 0}
+.trackGaps>button,.trackGaps>small{display:block;text-align:left;color:#186057;font-size:13px;padding:7px 0}
+.trackGaps>button:hover{text-decoration:underline}

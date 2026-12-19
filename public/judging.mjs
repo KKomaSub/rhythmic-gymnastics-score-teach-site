@@ -1,5 +1,5 @@
-import {gapAccents} from './performance.mjs?v=261219f'
-import {floorCoverage} from './floor.mjs?v=261219f'
+import {gapAccents} from './performance.mjs?v=261219g'
+import {floorCoverage} from './floor.mjs?v=261219g'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -954,4 +954,43 @@ export function ballBounce(e,frames,events,table){
  if(!knee||!db)return
  return {code:'daBounce',x:a.x,y:a.y,t:e.t,start:e.start,end:b.t,dbAt:db.t,
   metric:'시야 밖 / 신체난도 / 무릎 높이',why:'몸 뒤에서 내려보낸 볼이 바닥에 닿고 무릎 높이 이상 올라와 손에 돌아왔습니다.'}
+}
+
+// A physical accent may coincide with neither a strong beat nor a weak
+// onset. Compare the actual audio on both sides, and only act if the
+// neighbouring gestures set a clear local rhythm. Keep the original
+// attack times, including subdivisions that failed the tempo vote.
+export function accentIsolation({marks,beats,levels,frames,claimed=[],events=[],fps}){
+ const out=[]
+ if(!levels?.length||!frames?.length||!beats?.length||!(fps>=8)||!(marks?.length>=4))return out
+ const raw=beats.flatMap(b=>[b,b.low]).filter(b=>b?.strength>.28&&Number.isFinite(b.t)).sort((a,b)=>a.t-b.t)
+ for(const h of marks){
+  if(h.on||!h.label||h.uncertain||!Number.isFinite(h.x+h.y)||!(h.conf>=.5&&h.strength>=1.6)||
+    troubled(events,h.t)||[...claimed,...out].some(p=>Math.abs(p.t-h.t)<1.2)||
+    quietAt(levels,h.t)||h.pulse&&Math.abs(h.pulse.offset)<.115)continue
+  const near=raw.filter(b=>Math.abs(b.t-h.t)<3.1)
+  const a=near.findLast(p=>p.t<=h.t),b=near.find(p=>p.t>=h.t)
+  if(!a||!b||near.length<7||b.t-a.t>1.36)continue
+  const delta=Math.min(h.t-a.t,b.t-h.t)
+  if(delta+1e-6<.14+.5/fps||Math.max(a.strength,b.strength)<median(near.map(q=>q.strength)))continue
+  const neighbours=marks.filter(p=>p!==h&&!p.uncertain&&Math.abs(p.t-h.t)<4.3)
+  const related=neighbours.filter(p=>p.on&&p.conf>.41&&p.nearest<.11)
+  if(!related.some(p=>p.t<h.t)||!related.some(p=>p.t>h.t))continue
+  const phase=(h.t-a.t)/(b.t-a.t)
+  if(neighbours.some(q=>!q.on&&(
+    h.pulse&&q.pulse&&Math.abs(q.pulse.period-h.pulse.period)<.042&&
+    Math.abs((q.t-h.t)/h.pulse.period-Math.round((q.t-h.t)/h.pulse.period))<.15||
+    q.label===h.label&&(Math.abs(phase-.5)<.09||Math.abs(q.delta-h.delta)<.07))))continue
+  const section=frames.filter(p=>Math.abs(p.t-h.t)<.26&&p.conf>=.25)
+  const f=section.find(p=>Math.abs(p.t-h.t)<.065)
+  if(!f||section.length<4||span(section)<.31||section.some((p,j)=>Math.abs(p.size/f.size-1)>.4||
+    j&&(p.t-section[j-1].t>.21||Math.hypot((p.hips.x-section[j-1].hips.x)*p.ratio,
+     p.hips.y-section[j-1].hips.y)>1.35*f.size)))continue
+  const k=Math.round(h.t*10),audio=levels.slice(k-3,k+4)
+  if(k<20||k+20>levels.length||audio.length!==7||Math.min(...audio)<-46)continue
+  out.push({t:h.t,x:h.x,y:h.y,code:'rhythm',action:h.label,
+   metric:'앞 음과 '+(h.t-a.t).toFixed(2)+'초 / 뒤 음과 '+(b.t-h.t).toFixed(2)+'초',
+   why:h.label+' 동작이 앞뒤 '+related.length+'개 동작과 달리 저음과 전체 음역의 강세 사이에 있습니다. 반복되는 엇박과 촬영 전환을 검사했습니다. 음악에 맞춘 표현인지 확인하세요.'})
+ }
+ return out
 }

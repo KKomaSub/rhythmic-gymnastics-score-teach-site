@@ -1,10 +1,11 @@
-import {lightLevel} from './performance.mjs?v=261219f'
-import {studio,validFlights} from './flight.mjs?v=261219f'
-import {uprightRun} from './wide.mjs?v=261219f'
+import {floorOutline,validOutlines} from './reception.mjs?v=261219g'
+import {lightLevel} from './performance.mjs?v=261219g'
+import {studio,validFlights} from './flight.mjs?v=261219g'
+import {uprightRun} from './wide.mjs?v=261219g'
 // Additional image evidence for ball and clubs. Keep timestamps in seconds,
 // positions in video coordinates and lengths relative to the video height.
-import {raisedLeg,validLegs,supportWindows,supportProjection,validSupports,bentContour,validBent} from './ribbon.mjs?v=261219f'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219f'
+import {raisedLeg,validLegs,supportWindows,supportProjection,validSupports,bentContour,validBent} from './ribbon.mjs?v=261219g'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219g'
 const mid=a=>a.sort((a,b)=>a-b)[a.length>>1]
 const during=(a,b)=>p=>p.t>=a&&p.t<=b
 const span=g=>g.length?g.at(-1).t-g[0].t:0
@@ -106,7 +107,7 @@ export function apparatusReader(frames,w,h,plan,type){
  const jump=splitReader(w,h,sweeps),find=spots(w,h)
  const track=airborne(w,h,sky),small=reception(w,h),returns=[]
  const floor=studio(w,h),distant=[]
- const view={sweeps,legs,supports,bent,disks,sky,returns,distant,...(type==='곤봉'?{rods:[]}:{})}
+ const view={sweeps,legs,supports,bent,disks,sky,returns,distant,...(type==='볼'?{outlines:[]}:type==='곤봉'?{rods:[]}:{})}
  return {view,read(buf,t){
   if(plan.jump.has(t))jump(buf,t,plan.jump.get(t))
   if(Math.abs(t*20-Math.round(t*20))>.001)return
@@ -117,6 +118,10 @@ export function apparatusReader(frames,w,h,plan,type){
    if(mark&&mark.sky<=8&&mark.dx<=.22*h&&frames.some(f=>Math.abs(t-f.t)<1.45&&Math.abs(mark.x-f.hips.x*w)<.142*w))distant.push(mark)
   }
   if(type==='볼'){
+   if(frames.some(p=>Math.abs(t-p.t)<=1&&!p.anchor&&p.tilt>=44&&p.hips.y>.46)){
+    const silhouette=floorOutline(buf,w,h,t)
+    if(silhouette)view.outlines.push(silhouette)
+   }
    const g=far?frames.filter(f=>Math.abs(f.t-t)<.375&&f.conf>.23&&f.size<.073):[]
    const v=small(buf,t,g)
    if(v)returns.push(v)
@@ -273,7 +278,7 @@ export function validApparatusView(view,seconds,width,height){
  const valid=(arr,perFrame,more)=>Array.isArray(arr)&&arr.length<=3000*perFrame&&arr.every((p,i)=>
   p&&finite(p.t,0,seconds)&&finite(p.x,0,1)&&finite(p.y,0,1)&&Math.abs(p.t*20-Math.round(p.t*20))<.001&&
   Number.isInteger(p.q)&&(!i||arr[i-1].t<=p.t)&&(i<perFrame||p.t-arr[i-perFrame].t>.048)&&more(p))
- return !!view&&validFlights(view.distant,seconds,width,height,8)&&validLegs(view.legs,seconds)&&validSweeps(view.sweeps,seconds)&&validBent(view.bent,seconds)&&
+ return !!view&&(view.outlines==null||validOutlines(view.outlines,seconds))&&validFlights(view.distant,seconds,width,height,8)&&validLegs(view.legs,seconds)&&validSweeps(view.sweeps,seconds)&&validBent(view.bent,seconds)&&
   validSupports(view.supports,seconds)&&valid(view.disks,4,p=>finite(p.r,.001,.25)&&finite(p.q,19,40))&&
   (view.rods==null||valid(view.rods,4,p=>finite(p.len,.001,.5)&&finite(p.q,1,700)&&
     finite(p.dx,0,1)&&finite(p.dy,-1,1)&&Math.abs(Math.hypot(p.dx,p.dy)-1)<.001))&&
@@ -983,4 +988,29 @@ export function clubRecoveries({frames,type,cycle,objectView,apparatus},events){
    metric:'바닥 방향 전환 '+swings.length+'회 / 회수까지 '+(end-a.t).toFixed(2)+'초',
    why:'곤봉 하나가 매트에서 여러 번 방향을 바꾸고 멈춘 뒤 손이 그 자리로 이동했습니다. 발을 옮기지 않은 회수로 추정했습니다. 안무상 놓기인지 확인하세요.'})
  }
+}
+
+// FIG A 5.2.5. A clearly observed high throw can interrupt dance steps
+// even when there is no DA or R. The flight alone never awards difficulty.
+// Only use the visible portion of the arc and the scale in the same shot.
+export function highThrowIntervals(data){
+ const {frames,objectView,type,cycle,w,h}=data
+ if(!objectView?.sky?.length||!frames?.length||cycle==='2022'||!['볼','곤봉'].includes(type)||!(w>0&&h>0))return []
+ const r=w/h,out=[]
+ for(const {g,top,peak} of highPaths(objectView.sky,r)){
+  const a=g[0],z=g.at(-1)
+  if(g.length<24||span(g)<1.22||Math.min(peak-a.t,z.t-peak)<.44||
+    g.some((q,i)=>i&&q.t-g[i-1].t>.158))continue
+  const people=frames.filter(f=>during(a.t,z.t)(f)&&f.conf>=.23)
+  if(people.length<9||span(people)<.95||people[0].t-a.t>.24||z.t-people.at(-1).t>.24)continue
+  const s=mid(people.map(p=>p.size))
+  if(s>.085||people.some((p,i)=>p.size<s*.6||p.size>s*1.45||i&&p.t-people[i-1].t>.34))continue
+  const heights=people.filter(p=>p.anchor&&p.tilt<25&&p.bend>=153).map(p=>p.anchor.y-p.hips.y+1.79*p.size)
+  const stature=Math.max(3.55*s,heights.length>=3?mid(heights):3.95*s)
+  if(!(Math.min(a.y,z.y)-top.y>2*stature)||
+     Math.abs(a.x-people[0].hips.x)*r>2.8*s||Math.abs(z.x-people.at(-1).hips.x)*r>2.8*s||
+     Math.abs(top.x-mid(people.map(p=>p.hips.x)))*r>3.3*s)continue
+  out.push({high:true,t:top.t,start:a.t,end:z.t})
+ }
+ return out
 }

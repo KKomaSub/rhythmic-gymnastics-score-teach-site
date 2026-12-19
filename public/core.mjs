@@ -1,5 +1,6 @@
 // Values in tenths of a point. The detector and AI choose a rule, never a score.
 export const rules={
+ sideSplitTurn:['회전','보조 사이드 스플릿 피벗',4,'다리를 잡고 옆으로 스플릿을 하며 상체를 수평으로 기울입니다. 기본 180°는 0.400점이고 추가 180°마다 0.200점입니다.',99],
  splitPivotFree:['회전','스플릿 피벗 무보조',5,'앞이나 옆으로 다리를 잡지 않고 스플릿을 유지한 채 발꿈치를 들어 360° 회전하고 수구 기술을 수행합니다.',98],
  splitPivotHeld:['회전','스플릿 피벗 보조',3,'앞이나 옆으로 다리를 잡고 스플릿을 유지한 채 발꿈치를 들어 360° 회전하고 수구 기술을 수행합니다.',98],
  raffaeli:['회전','라파엘리 피벗',5,'상체를 옆으로 수평에 가깝게 기울이고 굽힌 다리를 잡지 않은 채 회전합니다. 기본 180°에 0.500점, 추가 180°마다 0.200점입니다.',99],
@@ -121,7 +122,7 @@ export const rules={
  drop2:['수구','수구 놓침 후 이동',-10,'수구를 놓친 뒤 세 걸음 이상 이동해 되찾았습니다.',123]
 }
 // FIG 12.2.5 and 12.11. Count full turns inside one DB, not separate DBs.
-export const rotationBase={fouettePasse:2,fouettePair:2,pencheTurn:1,raffaeli:1,turn:1}
+export const rotationBase={sideSplitTurn:1,splitPivotHeld:1,splitPivotFree:1,fouettePasse:2,fouettePair:2,pencheTurn:1,raffaeli:1,turn:1}
 export const standingBalance=code=>rules[code]?.[0]==='밸런스'&&rules[code][2]>0
 // §12.11 limits components, not revolutions. More than ten rotations
 // require supporting segments or a count explicitly reviewed by the user.
@@ -173,9 +174,9 @@ export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
  const min=rotationBase[e.code]
  const extended=cycle!=='2022'&&e.code==='fouettePair'&&(e.manual===true||componentTurns(e.code,e.rotations,e.components))
  const count=Number.isInteger(e.rotations)&&e.rotations>=min&&e.rotations<=(extended?20:10)?e.rotations:min
- if(e.code==='raffaeli'){
-  const [,name,,why,page]=rules.raffaeli
-  return ['회전',name+' '+count*180+'°',cycle==='2022'?0:5+2*(count-1),cycle==='2022'?'이 회전은 2025년 규정에서만 계산합니다.':why,page]
+ if(e.code==='raffaeli'||e.code==='sideSplitTurn'){
+  const [,name,base,why,page]=rules[e.code]
+  return ['회전',name+' '+count*180+'°',cycle==='2022'?0:base+2*(count-1),cycle==='2022'?'이 회전은 2025년 규정에서만 계산합니다.':why,page]
  }
  const label=rules[e.code][1].replace(/ 2회$/,'')+' '+count+'회'
  if(r[1]===label&&r.rotationAdjusted)return r
@@ -185,7 +186,7 @@ export function rotationRule(e,r=rules[e.code]||observations[e.code],cycle){
  // additional rotations on a flat foot. Never infer relevé from the count.
  const old=cycle==='2022'
  const value=old&&e.code==='fouettePair'?count*2:
-  old&&e.code==='pencheTurn'?4+count-min:base+count-min
+  old&&e.code==='pencheTurn'?4+count-min:base+(!old&&['splitPivotHeld','splitPivotFree'].includes(e.code)?2:1)*(count-min)
  const result=old&&e.code==='pencheTurn'?
   [r[0],'팡셰 회전 '+count+'회',value,'발꿈치 높이가 불확실해 발바닥 지지로 추정합니다. 첫 회전 0.400점, 추가 회전당 0.100점입니다.',100]:
   [r[0],label,value,r[3],r[4]]
@@ -271,7 +272,7 @@ const alternatives=[
  ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','deepFront','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
  ['horizontal','levelReview','arabesque'],['passe','passeForm'],
  ['fouetteSpin','fouettePair','fouettePasse','fouetteOpen'],['pencheSpin','pencheTurn','raffaeli'],
- ['splitSpin','splitPivotHeld','splitPivotFree','inclineTurn']
+ ['splitSpin','splitPivotHeld','splitPivotFree','sideSplitTurn','inclineTurn']
 ]
 const family=new Map(alternatives.flatMap(row=>row.map(code=>[code,row[0]])))
 const decision=e=>family.get(e.code)||e.code

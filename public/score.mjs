@@ -1,6 +1,6 @@
-import {confirmations} from './review.mjs?v=261219f'
-import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261219f'
-import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261219f'
+import {confirmations} from './review.mjs?v=261219g'
+import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261219g'
+import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261219g'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -192,11 +192,32 @@ export function difficultyBreakdown(s){
  for(const e of s.entries.app){da.count++;da.value+=s.taken.get(e)}
  return {db,risk,da}
 }
+// Coverage of the primary apparatus track only. Independent close-up
+// contour passes can still score within its gaps. Never turn the number
+// of samples, or their absence, into a difficulty or a deduction.
+export function trackWindows(m,from=0,to=Infinity){
+ const points=m?.type==='볼'?m.balls:m?.type==='리본'?m.ribbon:m?.apparatus
+ const stop=Math.min(m?.duration,to)
+ if(!Array.isArray(points)||!Number.isFinite(from)||!Number.isFinite(stop)||stop<=from||stop-from>1800)return
+ const n=Math.floor(2*(stop-from)+1e-6)
+ if(!n)return
+ const bins=Array.from({length:n},()=>new Set())
+ for(const p of points)if(Number.isFinite(p.t))bins[Math.floor((p.t-from)*2+1e-7)]?.add(p.t)
+ const gaps=[]
+ for(let i=0;i<n;i++){
+  if(bins[i].size)continue
+  const first=i
+  while(i+1<n&&!bins[i+1].size)i++
+  const start=from+first/2,end=from+(i+1)/2
+  if(end-start>=1.5)gaps.push({start,end,seconds:end-start})
+ }
+ return {n,observed:bins.filter(b=>b.size>=2).length,gaps:gaps.sort((a,b)=>b.seconds-a.seconds)}
+}
 function panelText(s,k){
  const state=s.detection[k]
  return state==='undetected'?'미검출':state==='pending'?'검토 중':fmt(s.result[k])
 }
-function evidence(s,lookup,go,dialog,pending,music,coverage,state){
+function evidence(s,lookup,go,dialog,pending,music,coverage,state,seek){
  const v=s.result,details=q('scoreEvidence')
  q('scorePreview').textContent=s.has?
   'D '+fmt(v.d)+' + A '+fmt(v.a)+' + E '+fmt(v.e)+' − P '+fmt(v.p)+' = '+fmt(v.total):
@@ -228,8 +249,12 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['drop0','support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['sideSplitTurn','splitPivotHeld','splitPivotFree','fouettePasse','frontHeld','backFree','pivotSmall','pivotMedium','balanceSmall','balanceMedium','torsoSmall','drop0','support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
+  if(e.evidence?.trajectoryVerified&&e.evidence.baseVerified&&!e.manual){
+   const names={outsideVisualField:'시야 밖',withoutHands:'손 미사용',rotation360:'360° 회전',floorPosition:'바닥 자세',validDB:'인정 신체난도',underLeg:'다리 아래'}
+   text.append(build('small','궤적 '+e.evidence.samples+'장  /  '+e.evidence.criteria.map(k=>names[k]||k).join(' + ')))
+  }
   if(e.code==='turningSplit'&&e.backbend&&s.taken.has(e))
    text.append(build('small','상체 젖히기 추정 +0.200점'))
   if(e.code==='support'&&!e.manual&&e.action==='회전 중 손 짚기'&&s.taken.has(e)){
@@ -265,6 +290,25 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const heading=build(count?'summary':'div','','scoreRowTitle')
   heading.append(build('span',abbr[k]+'  '+(fields[k]||'난도')),build('small',hint),build('b',panelText(s,k)))
   container.append(heading)
+  if(k==='app'&&state.measurements){
+   const w=trackWindows(state.measurements,s.from,s.to)
+   if(w){
+    container.append(build('small','0.5초 구간 '+w.n+'개 중 '+w.observed+'개에서 기본 수구 추적기가 두 시점 이상을 기록했습니다. 추가 윤곽 분석은 별도로 적용합니다.'))
+    const top=w.gaps.slice(0,3)
+    if(top.length){
+     const gapList=build('details','','trackGaps')
+     gapList.append(build('summary','기본 추적 기록이 없는 긴 구간 '+top.length+'곳'))
+     for(const {start,end,seconds} of top){
+      const canSeek=typeof seek==='function'&&state.kind!=='data'
+      const stamp=t=>clock(Math.floor(t))+'.'+Math.floor(t*10+1e-6)%10
+      const link=build(canSeek?'button':'small',stamp(start)+' ~ '+stamp(end)+'  /  '+seconds.toFixed(1)+'초')
+      if(canSeek){link.type='button';link.onclick=()=>{dialog.close();seek(start)}}
+      gapList.append(link)
+     }
+     container.append(gapList)
+    }
+   }
+  }
   if(k==='a'&&state.measurements&&!rows.some(e=>/^(character|face|body)/.test(e.code)))
    container.append(build('small','표정과 신체 표현, 동작의 개성은 별도 확인이 필요합니다.'))
   if(k==='a'){
@@ -459,7 +503,7 @@ function rangeControls(state,lookup,save,render,dialog){
  }
  set(state.points)
 }
-export function showScore(state,lookup,save,go,render,s,pending){
+export function showScore(state,lookup,save,go,render,s,pending,seek){
  const box=q('board'),dialog=q('scoreSheet')
  box.hidden=!state.events.length&&!state.finished
  if(box.hidden)return
@@ -521,7 +565,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
  function openPanel(key){
-  evidence(s,lookup,go,dialog,pending,state.music,coverage,state)
+  evidence(s,lookup,go,dialog,pending,state.music,coverage,state,seek)
   compareImage(state,s)
   rangeControls(state,lookup,save,render,dialog)
   const panels=key==='d'?['body','app']:[key]

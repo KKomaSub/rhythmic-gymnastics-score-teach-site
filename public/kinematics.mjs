@@ -1,0 +1,517 @@
+import {highPaths} from './apparatus-view.mjs?v=261219g'
+// Measure a centred, 6-torso-wide crop. The two halves must be observed
+// independently. A vertical line alone is not a split or a revolution.
+const paths=[]
+for(let dx=-16;dx<=16;dx+=4)for(let root=-6;root<=6;root+=3){
+ const line=[]
+ for(let d=11;d<=41;d+=3){
+  const x=Math.round(root+dx*d/40),w=d<=21?10:7
+  line.push([d,x,w])
+ }
+ paths.push({root,dx,line})
+}
+function ray(img,sign,horizontal){
+ const step=horizontal?576:4
+ let best=0,angle=0,offset=0
+ for(const {root,dx,line} of paths){
+  let hits=0,score=0,inner=0,outer=0
+  for(const [d,x,w] of line){
+   const i=41760+(horizontal?4*sign*d+576*x:576*sign*d+4*x)
+   const a=i-w*step,b=i+w*step
+   if(!img[a+3]||!img[b+3]||!img[i+3])continue
+   let diff=0,match=0,side=0
+   for(let c=i;c<i+3;c++){
+    const l=img[c-w*step],r=img[c+w*step],mid=img[c]
+    diff+=Math.min(Math.abs(l-mid),Math.abs(r-mid))
+    match+=Math.abs(l-r)
+    side+=Math.abs(img[c-2*step]-mid)+Math.abs(img[c+2*step]-mid)
+   }
+   if(diff<43||diff<match*.67||side>diff*1.4+55)continue
+   hits++
+   if(d<21)inner++
+   if(d>30)outer++
+   score+=Math.min(1,diff/168)
+  }
+  if(inner<2||outer<2||hits<6)continue
+  const q=Math.round(hits*12+score*10)
+  if(q>best){angle=dx;offset=root;best=q}
+ }
+ return [best,angle,offset]
+}
+export function crossSection(img){
+ const up=ray(img,-1,false),down=ray(img,1,false)
+ const left=ray(img,-1,true),right=ray(img,1,true)
+ // Width of the two halves of a tilted torso, measured against the
+ // background on the same scanline. A venue banner spans both sides.
+ const flanks=[0,0]
+ for(let y=56;y<89;y+=2)for(let x=13;x<=31;x+=2){
+  const j=576*y+288
+  for(let side=0;side<2;side++){
+   const dx=side?4:-4,i=j+dx*x,h=j+dx*(x+20)
+   if(!img[h+3]||!img[i+3])continue
+   let dist=0,noise=0
+   for(let k=0;k<3;k++){
+    dist+=Math.abs(img[i+k]-img[h+k])
+    noise+=Math.abs(img[h+k]-img[h+5*dx+k])
+   }
+   if(dist>=75+noise*.58)flanks[side]++
+  }
+ }
+ return [...up,...down,...left,...right,...flanks]
+}
+export const validCross=v=>Array.isArray(v)&&v.length===14&&v.every((x,i)=>Number.isInteger(x)&&
+ (i>=12?x>=0&&x<=170:i%3===0?x>=0&&x<=242:i%3===1?Math.abs(x)<=16&&x%4===0:Math.abs(x)<=6&&x%3===0))
+
+const inside=(a,b)=>p=>p.t>=a-1e-6&&p.t<=b+1e-6
+const elapsed=g=>g.length?g.at(-1).t-g[0].t:0
+const median=v=>v.slice().sort((a,b)=>a-b)[v.length>>1]
+const range=v=>v.length?Math.max(...v)-Math.min(...v):0
+const intersects=(a,b,pad=0)=>(a.start??a.t)<=(b.end??b.t)+pad&&(a.end??a.t)>=(b.start??b.t)-pad
+const hazardous=e=>['risk','support','fall','handReview','catch2','catch3'].includes(e.code)||/^drop/.test(e.code)
+function groups(list,gap){
+ const result=[]
+ for(const p of list){
+  if(!result.length||p.t-result.at(-1).at(-1).t>gap+1e-6)result.push([])
+  result.at(-1).push(p)
+ }
+ return result
+}
+const interval=g=>({start:g[0].t,end:g.at(-1).t})
+const raised=f=>f.height>.24&&f.wide>=146
+const longAxis=p=>p.cross[0]>=106&&p.cross[3]>=106&&Math.abs(p.cross[1]+p.cross[4])<=20
+const flank=p=>p.cross[13]-p.cross[12]
+const geo=f=>({t:f.t,x:f.hips.x,y:f.hips.y})
+const side=f=>Math.sign(f.shoulders.x-f.hips.x)
+const equipment=d=>(d.type==='리본'?d.ribbon:d.type==='볼'?d.balls:d.apparatus)||[]
+function manipulations(d,span){
+ const points=equipment(d).filter(inside(span.start-.045,span.end+.045)).filter(p=>
+  d.type==='리본'?p.length>1.1&&p.gap<=1.8:d.type==='곤봉'?p.score>=350&&Math.hypot(p.bx,p.by)<3.5:
+  d.type==='볼'?p.quality>=20&&Math.hypot(p.bx,p.by)<3.1:p.count>=22&&p.r>0)
+ return new Set(points.map(p=>p.t)).size>=2&&elapsed(points)>=.095&&
+  (d.type==='리본'?range(points.map(p=>p.width))+range(points.map(p=>p.height))>.032:
+   Math.hypot(range(points.map(p=>p.bx)),range(points.map(p=>p.by)))>.43||
+   d.type==='곤봉'&&Math.hypot(range(points.map(p=>p.dx)),range(points.map(p=>p.dy)))>.86)
+}
+function opposing(g,dir,mindelta,maxdelta){
+ let last=0
+ const runs=[]
+ for(const p of g){
+  const sign=dir(p)
+  if(!sign)continue
+  if(sign===last){runs.at(-1).push(p);continue}
+  if(runs.length&&p.t-runs.at(-1)[0].t<mindelta)continue
+  if(runs.length&&p.t-runs.at(-1).at(-1).t>maxdelta)break
+  runs.push([p]);last=sign
+ }
+ return runs
+}
+// A run of leg observations is verified against an independent contrast
+// profile. The upper limb and the support must coincide in time. For turns
+// use actual returns to the starting side, never elapsed time / a period.
+function splitPhases(d,events,table,rows){
+ const f=d.frames,out=[]
+ for(const g of groups(f.filter(p=>p.conf>=.21&&(p.height>.28||p.tilt>=68&&p.tilt<150)),.353)){
+  if(elapsed(g)<.31||elapsed(g)>5.2||g.length<5)continue
+  const window=interval(g),{start,end}=window
+  if(events.some(e=>hazardous(e)&&intersects(window,e,.1)))continue
+  const local=rows.filter(inside(start-.025,end+.025)),axis=local.filter(longAxis)
+  const anchors=g.filter(p=>p.anchor&&p.anchor.y>p.hips.y+1.19*p.size)
+  const highs=g.filter(raised)
+  if(axis.length<4||elapsed(axis)<.23||anchors.length<3||highs.length<3||
+     !highs.some(p=>p.wide>=160)||!manipulations(d,window))continue
+  const size=median(g.map(p=>p.size)),r=g[0].ratio
+  // Smooth camera following may carry the whole figure several
+  // torso lengths across the frame. Reject cuts, not cumulative panning.
+  const moving=range(g.map(p=>p.hips.x))*r>2.5*size
+  if(range(g.map(p=>p.hips.y))>1.46*size||moving&&(
+    axis.length<12||anchors.length<6||elapsed(g)<1.5||
+    local.some((q,i)=>i&&(q.t-local[i-1].t>.175||Math.hypot((q.x-local[i-1].x)*r,q.y-local[i-1].y)>1.28*size))))continue
+  const grip=g.filter(p=>p.wrists?.some(w=>w.y<p.hips.y-1.23*size&&Math.abs(w.x-p.hips.x)*r<.85*size))
+  const parent=events.find(e=>table[e.code]?.[2]>0&&table[e.code][0]!=='수구'&&intersects(window,e,.055))
+  const point=highs.reduce((a,b)=>a.wide>b.wide?a:b)
+  const metrics='다리 양쪽 윤곽 '+axis.length+'장 / 지지발 '+anchors.length+'장'
+  const broad=g.filter(p=>p.tilt>=52&&p.tilt<147)
+  const swings=opposing(local,p=>Math.abs(flank(p))>27&&(p.cross[3]>=100||p.cross[0]>=140&&moving)?Math.sign(flank(p)):0,.155,.43)
+  const confirmed=swings.filter(seg=>seg.length>=2&&broad.some(q=>side(q)===Math.sign(flank(seg[0]))&&
+   q.t>=seg[0].t-.065&&q.t<=seg.at(-1).t+.065))
+  const phases=opposing(confirmed.map(a=>a[a.length>>1]),p=>Math.sign(flank(p)),.14,.55)
+  if(phases.length>=3&&broad.length>=5&&elapsed(highs)>=.34){
+   const n=phases.length-1
+   const assisted=grip.length>=2&&g.some(p=>p.wrists?.some(w=>w.y>p.hips.y+.48*size))
+   const code=assisted?'sideSplitTurn':'pencheTurn'
+   if(assisted&&(!g.some(p=>p.tilt>72&&p.tilt<105)||!grip.some(p=>p.tilt>=52)))continue
+   if(!assisted&&(broad.filter(p=>p.tilt>=85).length<5||grip.length||elapsed(broad)<1.05))continue
+   const rotations=assisted?n:Math.floor(n/2)
+   if(parent&&(parent.code!==code||!Number.isInteger(parent.rotations)||rotations<=parent.rotations||
+      !inside(start,end)(parent)||parent.components))continue
+   const detail={code,rotations,...window,metric:(assisted?n*180+'°':rotations+'회전')+' / '+metrics,
+    why:'지지 다리와 들어 올린 다리의 윤곽, 양쪽으로 번갈아 보이는 상체 방향을 함께 추적했습니다. 수구 이동과 손의 보조 여부를 대조했습니다.'}
+   if(parent)Object.assign(parent,detail,{start:Math.min(parent.start,start),end:Math.max(parent.end,end)})
+   else out.push({...geo(point),...detail})
+   continue
+  }
+  if(moving||parent||elapsed(highs)<.295||elapsed(g)>1.55||
+    range(anchors.map(p=>p.anchor.x))*r>.5*size||highs.length<4)continue
+  const upright=g.filter(p=>p.tilt<30)
+  if(upright.length>=.85*g.length&&grip.length>=4&&highs.filter(p=>p.anchor).length>=4){
+   const hands=grip.map(p=>({...p,u:median(p.wrists.filter(w=>w.y<p.hips.y-1.23*size).map(w=>(w.x-p.hips.x)*r/size))}))
+   const turns=opposing(hands,p=>Math.abs(p.u)>.25?Math.sign(p.u):0,.14,.45)
+   const vertical=turns.length>=3&&g.some(p=>p.facing>.05)&&g.some(p=>p.facing<-.3)
+   if(turns.length>=2&&!vertical)continue
+   if(vertical||elapsed(highs)>=.4&&g.every(p=>p.facing<=0||g.every(a=>a.facing>=0))){
+    out.push({...geo(point),...window,code:vertical?'splitPivotHeld':'balance',
+     ...(vertical?{rotations:Math.floor((turns.length-1)/2)}:{}),
+     metric:metrics+' / 위쪽 손 '+hands.length+'장',
+     why:'직립 스플릿에서 지지발과 높은 손의 위치를 추적하고 수구 방향 전환을 확인했습니다. 손의 보조와 발꿈치를 확인하세요.'})
+   }
+   continue
+  }
+  const hold=highs.filter(p=>p.tilt>=66&&p.tilt<=108&&p.anchor)
+  if(hold.length>=4&&elapsed(hold)>=.24&&grip.length>=1&&
+     hold.every(p=>side(p)===side(hold[0]))&&axis.length>=6&&
+     local.filter(p=>flank(p)*side(hold[0])>20).length>=6&&
+     events.some(e=>['sideReview','inclineReview'].includes(e.code)&&intersects(e,window,.1))){
+   out.push({...geo(point),...window,code:'frontHeld',metric:metrics+' / 최대 '+Math.round(point.wide)+'°',
+    why:'지지 다리와 위쪽 다리가 나란히 펴져 있고 높은 손과 수구 이동이 이어집니다. 스플릿 방향과 손의 보조를 확인하세요.'})
+  }
+ }
+ return out
+}
+export function kineticEvents(d,events,table){
+ if(d.cycle==='2022'||!d.actionView?.length||!d.frames?.length)return []
+ const rows=d.actionView.filter(p=>p.cross)
+ if(rows.length<6)return []
+ classifyRear(d,events,rows)
+ const out=splitPhases(d,events,table,rows)
+ out.push(...verticalTurns(d,rows,[...events,...out],table))
+ out.push(...backLine(d,rows,[...events,...out],table))
+ if(d.type==='볼'&&d.balls?.length)out.push(...controlledLift(d,rows,[...events,...out],table))
+ turningSequence(d,rows,[...events,...out],table)
+ if(d.objectView?.sky?.length)out.push(...airborneCycles(d,[...events,...out],table,highPaths(d.objectView.sky,d.w/d.h)))
+ return out
+}
+
+// Upright turn components. Count a crossed shoulder profile only when it
+// is bracketed by returns to the same orientation. A cut or a pause
+// breaks a run, and a bobbing knee cannot complete a turn.
+export function shoulderCycles(frames){
+ const segments=groups(frames.filter(f=>f.conf>=.20&&f.tilt<38&&Math.abs(f.facing)>.235),.34)
+ const valid=[]
+ for(const g of segments){
+  const runs=opposing(g,p=>Math.sign(p.facing),.085,.35)
+  const turns=[]
+  for(let k=0;k+2<runs.length;k+=2){
+   const a=runs[k].at(-1),z=runs[k+2][0],b=runs[k+1]
+   const mid=b.reduce((x,y)=>Math.abs(x.facing)>Math.abs(y.facing)?x:y)
+   const area=frames.filter(inside(a.t,z.t)),s=median(area.map(f=>f.size))
+   if(z.t-a.t<.185||z.t-a.t>1||z.t-mid.t<.075||mid.t-a.t<.075||
+      Math.abs(mid.facing)<.31||area.filter(f=>f.anchor).length<2||
+      area.some((p,i)=>p.tilt>55||Math.abs(p.hips.y-a.hips.y)>1.25*s||
+       i&&(p.t-area[i-1].t>.217||Math.abs(p.hips.x-area[i-1].hips.x)*p.ratio>1.28*s)))continue
+   turns.push({start:a.t,end:z.t,t:mid.t,mid})
+  }
+  for(const part of groups(turns,.96))valid.push(part)
+ }
+ return valid.sort((a,b)=>b.length-a.length)[0]||[]
+}
+function movingDisk(section,first){
+ const points=section.filter(inside(first.start,first.end))
+ for(const row of points){
+  for(const [x,y,,w,r,g,b] of row.disks||[]){
+   if(w<73||Math.abs(x)>42||y>=0||y< -39||Math.max(r,g,b)-Math.min(r,g,b)<65)continue
+   const path=[{t:row.t,x,y}]
+   for(const p of points){
+    const last=path.at(-1)
+    if(p.t<=last.t||p.t-last.t>.11)continue
+    const hit=p.disks.find(([u,v,,q,R,G,B])=>q>=61&&Math.hypot(u-last.x,v-last.y)<14&&
+     Math.abs((R-G)-(r-g))+Math.abs((B-G)-(b-g))<110)
+    if(hit)path.push({t:p.t,x:hit[0],y:hit[1]})
+   }
+   if(path.length>=5&&elapsed(path)>=.19&&range(path.map(p=>p.x))>=14)return true
+  }
+ }
+ return false
+}
+function turningSequence(d,rows,events,table){
+ for(const db of events.filter(e=>['fouettePair','fouetteSpin','fouettePasse'].includes(e.code)&&e.end-e.start>=2.4)){
+  if(db.components||events.some(e=>hazardous(e)&&!['dropReview','dropPath','dropLoose'].includes(e.code)&&intersects(e,db)))continue
+  const g=d.frames.filter(inside(db.start,db.end))
+  if(!g.length||g.some((p,k)=>p.tilt>55||k&&p.t-g[k-1].t>.27))continue
+  const turns=shoulderCycles(g)
+  if(turns.length<4||elapsed(turns)<1.48||turns.some((p,j)=>j&&p.t-turns[j-1].t<.27))continue
+  const section=rows.filter(inside(db.start,db.end))
+  const verified=turns.map(p=>{
+   const near=g.filter(inside(p.t-.32,p.t+.32))
+   const mark=section.filter(inside(p.t-.32,p.t+.32)).find(q=>q.cross[3]>110&&
+    Math.max(q.cross[6],q.cross[9])>=122&&Math.abs(q.cross[6]-q.cross[9])>63&&
+    near.some(f=>Math.abs(f.t-q.t)<.076&&f.anchor&&f.swing===Math.sign(q.cross[9]-q.cross[6])))
+   return {p,mark,open:near.some(q=>q.anchor&&q.swing&&q.wide>=63&&q.wide<=117)}
+  })
+  const openings=verified.filter(x=>x.open).length
+  const parallel=new Set(verified.map(q=>q.mark?.t).filter(Number.isFinite))
+  const first={start:db.start,end:Math.min(turns[1].end,db.start+1.6)}
+  if(openings<turns.length*.68||parallel.size<3||
+     !manipulations(d,first)&&!movingDisk(section,first))continue
+  if(db.code==='fouetteSpin'&&events.some(e=>table[e.code]?.[2]>0&&table[e.code][0]!=='수구'&&intersects(e,db)))continue
+  const rotations=Math.min(10,turns.length)
+  if(rotations<=(db.rotations||0))continue
+  // Distinguish an open leg in plié from a leg held straight during
+  // the actual spin. Retain the lower passé value when the latter is hidden.
+  const stretched=turns.filter(p=>section.some(q=>Math.abs(p.t-q.t)<.105&&
+   q.cross[3]>100&&Math.abs(q.cross[9]-q.cross[6])>=110)).length
+  const extended=turns.filter(p=>g.some(q=>Math.abs(q.t-p.t)<.105&&q.stretched&&
+   Math.abs(q.elevation)<=18&&q.anchor&&q.wide>63&&q.wide<117)).length
+  const code=stretched>=turns.length*.68&&extended>=turns.length*.5&&db.code!=='fouettePasse'?'fouettePair':'fouettePasse'
+  if(db.code==='fouettePair'&&code==='fouettePasse'&&rotations<=db.rotations+1)continue
+  Object.assign(db,{code,rotations,metric:'어깨 방향 복귀 '+rotations+'회 / 다리 윤곽 '+parallel.size+'회',
+   why:'기존의 다리 방향 검출과 별도로 양 어깨가 반대 방향을 거쳐 돌아오는 순서를 셌습니다. 지지발과 처음 두 구간의 수구 움직임을 대조했습니다. 다리 모양과 각 회전의 완성 여부를 확인하세요.'})
+ }
+}
+
+// Combine a high arc with upright resets. Use only the tracked interval,
+// and require evidence of a release and a reception on the same axis.
+function airborneCycles(d,events,table,paths){
+ const out=[],r=d.w/d.h
+ for(const {g,top,peak,k} of paths){
+  if(g.length<24||elapsed(g)<1.23||Math.min(peak-g[0].t,g.at(-1).t-peak)<.46)continue
+  const a=g[0],z=g.at(-1),part=d.frames.filter(inside(a.t,z.t))
+  if(part.length<11||elapsed(part)<1.03||part.filter(p=>p.anchor).length<8)continue
+  const s=median(part.map(p=>p.size)),y=median(part.map(p=>p.hips.y))
+  if(s>.087||y-top.y<9*s||y<.51||Math.abs(a.x-part[0].hips.x)*r>3.4*s||
+    Math.abs(z.x-part.at(-1).hips.x)*r>2.72*s||part.some((p,i)=>p.tilt>45||
+     Math.abs(p.hips.y-y)>1.3*s||i&&p.t-part[i-1].t>.235))continue
+  const half=Math.sqrt((y-s-top.y)/k)
+  const before=peak-half,after=peak+half
+  if(before>a.t+.13||after<z.t-.13||after-z.t>.52||a.t-before>.52)continue
+  const turns=[]
+  for(const p of shoulderCycles(part)){
+   if(turns.length&&p.t-turns.at(-1).t<.27)break
+   turns.push(p)
+  }
+  if(turns.length<2||elapsed(turns)<.345)continue
+  const span={start:Math.min(a.t,before),end:Math.max(z.t,after)}
+  if([...events,...out].some(e=>intersects(e,span,.075)&&(hazardous(e)||table[e.code]?.[2]>0)))continue
+  const near=t=>d.frames.filter(inside(t-.33,t+.32)).filter(f=>Math.abs(f.size/s-1)<.6&&f.conf>=.225)
+  const high=t=>near(t).some(p=>p.wrist&&p.wrist.y<p.shoulders.y-.18*s)
+  const gear=t=>equipment(d).filter(inside(t-.38,t+.48)).some(p=>p.held||p.score>=320)
+  if(!high(before)&&!gear(before)||!high(after)&&!gear(after))continue
+  const detail=turns.length>=3&&elapsed(turns)>=.84
+  const mark=turns[1].mid
+  out.push({...geo(mark),...span,code:'risk',...(detail?{extraTurn:true}:{}),
+   metric:'높은 궤적 '+g.length+'장 / 비행 중 '+(detail?3:2)+'회전',
+   why:'포물선 상승과 하강, 던지기와 받기 위치, 지지발과 어깨의 앞뒤 전환을 대조했습니다. 같은 비행은 수구난도로 다시 더하지 않습니다. 최종 손 접촉을 확인하세요.'})
+ }
+ return out
+}
+
+// A fixed back split may be projected as an inversion with *both* feet
+// missing. Require collinear upper and lower contours throughout, entry
+// and exit on foot, plus a separately tracked technical element.
+function backLine(d,rows,events,table){
+ const out=[]
+ if(!['볼','후프','곤봉'].includes(d.type))return out
+ const holds=groups(rows.filter(longAxis),.16)
+ for(const g of holds){
+  if(g.length<7||elapsed(g)<.32||elapsed(g)>2.42)continue
+  const span=interval(g),{start,end}=span
+  if([...events,...out].some(e=>(hazardous(e)||table[e.code]?.[2]>0&&table[e.code][0]!=='수구')&&intersects(e,span,.22)))continue
+  const work=d.frames.filter(inside(start-.15,end+.15))
+  const low=work.filter(p=>p.tilt>105&&p.tilt<157&&p.conf>.21)
+  if(low.length<4||elapsed(low)<.26||range(low.map(side))||
+   !low.some(p=>p.height>.7&&p.wide>148)||!low.some(p=>p.tilt>=119))continue
+  const s=median(g.map(p=>p.s)),r=work[0].ratio
+  if(range(g.map(p=>p.x))*r>.8*s||range(g.map(p=>p.y))>.65*s||
+   g.some(p=>Math.abs(p.s/s-1)>.41)||!work.some(p=>p.anchor)||
+   !d.frames.some(p=>p.t<=start&&p.t>=start-.52&&p.anchor)||
+   !d.frames.some(p=>p.t>=end&&p.t<=end+.56&&p.anchor)||
+   work.some(p=>p.wrists?.some(w=>w.y-p.hips.y>1.46*s)&&p.tilt>142))continue
+  const mark=low.find(p=>p.wide>148&&p.height>.7)
+  const moving=manipulations(d,{start:start-.18,end:end+.18})
+  if(!moving)continue
+  const hands=low.filter(p=>p.wrists?.some(w=>w.y<p.hips.y-.8*s))
+  if(hands.length)continue
+  const aligned=g.filter(q=>Math.abs(q.cross[1]+q.cross[4])<=12)
+  if(aligned.length<g.length*.65||elapsed(aligned)<.27)continue
+  out.push({...geo(mark),start:Math.min(mark.t,start),end:Math.max(end,mark.t),code:'backFree',
+   metric:'다리 윤곽 '+aligned.length+'장 / 상체 '+Math.round(median(low.map(p=>p.tilt)))+'°',
+   why:'상체를 수평 아래로 기울인 동안 지지 다리와 위쪽 다리의 윤곽이 일직선에 가깝게 이어집니다. 손의 보조와 수구 이동, 지지발을 확인하세요.'})
+ }
+ return out
+}
+
+// Match each distinct camera observation once, even when the second
+// pass of the pose estimator supplied three samples around that image.
+function projections(frames,rows){
+ const pairs=[]
+ let i=0,last
+ for(const p of rows){
+  while(i+1<frames.length&&Math.abs(p.t-frames[i+1].t)<Math.abs(p.t-frames[i].t))i++
+  const f=frames[i]
+  if(!p.cross||!f||f===last||!f.hips||!f.shoulders||!(f.size>0)||f.conf<.24||
+    Math.abs(f.t-p.t)>.027||Math.abs(p.s/f.size-1)>.45)continue
+  last=f
+  pairs.push({...f,c:p.cross})
+ }
+ return pairs
+}
+const degrees=(y,x)=>Math.atan2(y,x)*180/Math.PI
+function smooth(g){
+ return g.every((p,i)=>!i||p.t-g[i-1].t<=.16&&Math.abs(p.size/g[i-1].size-1)<.39&&
+  Math.hypot((p.hips.x-g[i-1].hips.x)*p.ratio,p.hips.y-g[i-1].hips.y)<1.27*p.size)
+}
+const reach=f=>f.leg&&f.anchor&&f.swing&&f.tilt<37&&f.wide>55&&f.wide<120&&
+ f.c[3]>=103&&Math.max(f.c[6],f.c[9])>=115&&Math.sign(f.c[9]-f.c[6])===f.swing&&
+ Math.abs(f.c[9]-f.c[6])>44&&Math.abs(f.leg.x-f.hips.x)*f.ratio>=.68*f.size
+function levelDeviation(g){
+ // Compare the whole extended limb, its thigh and its contour. A bent
+ // leg changing into passé has a different ankle elevation.
+ const seen=[]
+ for(const f of g.filter(reach)){
+  const j=f.swing>0?9:6
+  const limb=-f.elevation
+  const knee=degrees(f.leg.y-f.hips.y,Math.abs(f.leg.x-f.hips.x)*f.ratio)
+  const edge=degrees(f.c[j+1]+f.c[j+2],40)
+  if(!Number.isFinite(limb)||Math.abs(knee-limb)>6||Math.abs(edge-limb)>6||
+    Math.abs(limb)>20||Math.abs(limb)<4||Math.sign(knee)!==Math.sign(limb)||Math.sign(edge)!==Math.sign(limb))continue
+  seen.push({...f,deg:median([limb,knee,edge])})
+ }
+ for(const sign of [-1,1]){
+  const cluster=seen.filter(p=>sign*p.deg>=5)
+  if(cluster.length<3||elapsed(cluster)<.19)continue
+  const value=median(cluster.map(q=>q.deg))
+  const matching=cluster.filter(q=>Math.abs(q.deg-value)<4)
+  if(matching.length<3||elapsed(matching)<.19||Math.abs(value)>20)continue
+  const best=matching.find(p=>p.deg===value)
+  return {...geo(best),x:best.leg.x,y:best.leg.y,code:matching.every(p=>Math.abs(p.deg)>10)?'legLower':'legLow',
+   metric:'수평 편차 '+Math.abs(value).toFixed(1)+'° / '+matching.length+'장',
+   why:'포에테에서 다리를 펼친 순간의 허벅지와 발목, 영상 윤곽에서 같은 방향의 편차가 반복됐습니다. 접는 단계는 제외했습니다.'}
+ }
+}
+export function formErrors(d,events){
+ if(!d.actionView?.length||!d.frames?.length||d.cycle==='2022')return []
+ const obs=projections(d.frames,d.actionView),out=[]
+ for(const db of events){
+  if(!(db.end-db.start>.28)||db.evidenceStatus==='unresolved'||db.airReview||
+    events.some(e=>hazardous(e)&&intersects(e,db)))continue
+  const linked=codes=>[...events,...out].some(e=>codes.includes(e.code)&&intersects(e,db,.12))
+  const g=obs.filter(inside(db.start,db.end))
+  if(g.length<4)continue
+  if(['fouettePair','fouettePasse'].includes(db.code)){
+   if(linked(['legLow','legLower','legLarge']))continue
+   const fault=levelDeviation(g)
+   if(fault)out.push({...fault,start:db.start,end:db.end})
+   continue
+  }
+  const pivot=['pencheTurn','sideSplitTurn','splitPivotFree','splitPivotHeld'].includes(db.code)
+  if(!pivot&&!['sideHold','sideHelp','frontFree','frontHeld','uprightFree','backFree','backHeld','deepFront'].includes(db.code))continue
+  const core=g.filter(f=>f.anchor&&f.height>.31&&f.wide>=155&&f.c[0]>=100&&f.c[3]>=100&&
+   f.anchor.y-f.hips.y>1.16*f.size&&f.t>db.start+.045&&f.t<db.end-.045)
+  if(core.length<3||elapsed(core)<.16)continue
+  const profile=core.filter(p=>Math.abs(p.shoulders.x-p.hips.x)*p.ratio>.85*p.size&&p.tilt>66&&p.tilt<115)
+  if(['sideHold','sideHelp','frontHeld','frontFree','sideSplitTurn'].includes(db.code)&&
+    !linked(['torsoSmall','torsoMedium','torsoLarge'])&&profile.length>=3){
+   const group=groups(profile,.16).sort((a,b)=>elapsed(b)-elapsed(a))[0]
+   const v=median(group.map(p=>p.tilt)),off=Math.round(Math.abs(v-90))
+   if(elapsed(group)>=.16&&smooth(group)&&range(group.map(p=>p.tilt))<9&&off>=5&&off<=20&&
+    group.every(p=>Math.abs(p.tilt-90)>3&&side(p)===side(group[0])&&p.conf>=.32)){
+    const point=group.find(p=>p.tilt===v)
+    out.push({...geo(point),...interval(group),x:point.shoulders.x,y:point.shoulders.y,
+     code:off>10?'torsoMedium':'torsoSmall',metric:'상체 수평 편차 '+off+'° / '+group.length+'장',
+     why:'세로로 뻗은 두 다리와 지지발이 보이는 고정 구간에서 어깨와 골반을 잇는 선의 기울기를 비교했습니다. 원근에 의한 투영 오차를 확인하세요.'})
+   }
+  }
+  if(linked(['pivotSmall','pivotMedium','balanceSmall','balanceMedium']))continue
+  const line=core.map(f=>({...f,dev:180-f.wide,edge:Math.abs(degrees(f.c[1],40)+degrees(f.c[4],40))}))
+  const agree=line.filter(p=>p.dev>=4&&p.dev<=20&&p.edge>=4&&Math.abs(p.dev-p.edge)<6&&p.conf>=.3)
+  if(agree.length<3||elapsed(agree)<.15||agree.length<line.length*.6)continue
+  const value=median(agree.map(p=>p.dev)),point=agree.find(p=>p.dev===value)
+  if(range(agree.map(p=>p.dev))>8||!pivot&&core.some(f=>f.wide>177))continue
+  out.push({...geo(point),...interval(agree),code:(pivot?'pivot':'balance')+(value>10?'Medium':'Small'),
+   metric:'다리 벌림 '+Math.round(180-value)+'° / '+agree.length+'장',
+   why:'지지발이 보이는 동안 두 허벅지 사이의 각도와 위아래 다리의 윤곽을 대조했습니다. 같은 구간은 한 번만 감점했습니다.'})
+ }
+ return out
+}
+
+// Distinguish profile back splits from frontal side balances. A profile
+// with both shoulders superimposed, a forward fold and an arm trailing
+// behind the hips is not a second instance of a later side balance.
+function classifyRear(d,events,rows){
+ for(const e of events.filter(p=>p.code==='sideHold'&&!p.manual&&p.end>p.start)){
+  const g=d.frames.filter(inside(e.start,e.end))
+  const folded=g.filter(f=>f.tilt>=100&&f.tilt<140&&Math.abs(f.facing)<.21&&f.conf>=.22)
+  if(folded.length<5||elapsed(folded)<.31||range(folded.map(side))||
+    folded.filter(p=>p.anchor&&raised(p)).length<3||
+    !folded.some(p=>p.wrists?.some(w=>(w.x-p.hips.x)*p.ratio*side(p)<-.27*p.size&&w.y>p.hips.y))||
+    folded.some(p=>p.wrists?.some(w=>w.y<p.hips.y-p.size))||
+    rows.filter(inside(e.start,e.end)).filter(longAxis).length<4)continue
+  const dir=side(folded[0])
+  const low=g.filter(f=>f.tilt>90&&f.wrists?.some(w=>(w.x-f.hips.x)*f.ratio*dir>.58*f.size&&w.y>f.hips.y+1.18*f.size))
+  if(!low.length||low[0].t>=folded.at(-1).t-.17)continue
+  Object.assign(e,{code:'backFree',why:'두 어깨가 포개지는 옆모습에서 앞으로 숙이며 다리를 뒤로 올렸습니다. 손이 바닥 쪽에서 골반 뒤쪽으로 이동한 순서를 대조했습니다.'})
+ }
+}
+// A raised knee can disappear behind the upper arm on each half turn.
+// Bridge only gaps covered by the independent vertical contour AND a
+// continuous standing support. Never manufacture unseen revolutions.
+function verticalTurns(d,rows,events,table){
+ const out=[]
+ const poses=d.frames.filter(f=>f.conf>.21&&f.tilt<32&&f.anchor&&f.anchor.y>f.hips.y+1.22*f.size)
+ for(const g of groups(poses,.212)){
+  if(g.length<9)continue
+  const lifted=g.filter(f=>f.height>.5&&f.wide>155&&f.wrists?.some(w=>w.y<f.hips.y-1.45*f.size))
+  for(const high of groups(lifted,.66)){
+   if(high.length<6||elapsed(high)<.78||elapsed(high)>4.5)continue
+   const window=interval(high)
+   if([...events,...out].some(e=>intersects(e,window,.1)&&(hazardous(e)||table[e.code]?.[2]>0&&table[e.code]?.[0]!=='수구')))continue
+   const section=g.filter(inside(window.start,window.end)),r=section[0].ratio,s=median(section.map(q=>q.size))
+   if(range(section.map(f=>f.hips.x))*r>.85*s||range(section.map(f=>f.hips.y))>.67*s||
+     section.some(f=>Math.abs(f.size/s-1)>.45)||!manipulations(d,window))continue
+   const axis=rows.filter(inside(window.start,window.end)).filter(longAxis)
+   if(axis.length<10||elapsed(axis)<elapsed(high)*.68||axis.some((p,j)=>j&&p.t-axis[j-1].t>.32))continue
+   const signals=high.map(f=>({...f,dir:median(f.wrists.filter(w=>w.y<f.hips.y-1.45*f.size).map(w=>(w.x-f.hips.x)*r/s))}))
+   const phases=opposing(signals,f=>Math.abs(f.dir)>.22&&Math.abs(f.dir)<.93?Math.sign(f.dir):0,.135,.66)
+   if(phases.length<3||phases.filter(p=>p.length>=2).length<2||
+     !section.some(f=>Math.abs(f.facing)<.22)||!section.some(f=>Math.abs(f.facing)>.51)||
+     signals.filter(p=>p.wrists.length>1).length<2)continue
+   const rotations=Math.min(10,Math.floor((phases.length-1)/2))
+   const peak=high.reduce((a,b)=>a.wide>b.wide?a:b)
+   out.push({...window,...geo(peak),code:'splitPivotHeld',rotations,
+    metric:'위쪽 손 방향 '+(2*rotations)+'회 전환 / 두 다리 윤곽 '+axis.length+'장',
+    why:'다리를 잡은 손이 몸통 양옆으로 돌아온 구간에서 수구 움직임과 지지발을 확인했습니다. 손 위치가 가려지면 두 다리가 수직으로 이어지는 구간만 연결했습니다.'})
+  }
+ }
+ return out
+}
+
+// For a back split close to the floor, the raised knee may be hidden by
+// the pelvis. Validate the long leg contours against the moments in
+// which both thighs are visible and a controlled change of ball height.
+function controlledLift(d,rows,events,table){
+ const out=[]
+ for(const g of groups(rows.filter(q=>q.cross[0]>133&&q.cross[3]>118&&Math.abs(flank(q))>25),.12)){
+  if(elapsed(g)<.85||elapsed(g)>3.5||g.length<16)continue
+  const s=median(g.map(p=>p.s)),r=d.w/d.h,dir=Math.sign(flank(g[0]))
+  if(range(g.map(p=>p.x))*r>s*.7||range(g.map(p=>p.y))>s*.62||
+    g.some(p=>Math.sign(flank(p))!==dir||Math.abs(p.s/s-1)>.49))continue
+  const work=d.frames.filter(inside(g[0].t,g.at(-1).t))
+  const shape=work.filter(f=>f.tilt>94&&f.tilt<139&&side(f)===dir&&raised(f)&&f.conf>=.25)
+  if(shape.length<6||elapsed(shape)<.66||shape.filter(p=>p.wide>=165).length<5||
+     shape.some((p,j)=>j&&p.t-shape[j-1].t>.51)||shape.filter(p=>p.anchor).length<3||
+     work.some(p=>p.tilt>=151||p.wrists?.some(w=>w.y<p.hips.y-s)))continue
+  const span=interval(shape)
+  if([...events,...out].some(e=>intersects(e,span,.2)&&(hazardous(e)||table[e.code]?.[2]>0&&table[e.code][0]!=='수구')))continue
+  const balls=d.balls.filter(inside(span.start,span.end)).filter(p=>p.quality>=22&&p.bx*dir>.53&&p.by>1&&p.by<2.6)
+  if(balls.length<8||elapsed(balls)<.65||!balls.some(b=>b.held&&b.by>=1.8)||
+    balls.some((p,j)=>j&&p.t-balls[j-1].t>.231))continue
+  const lift=balls.filter(q=>q.by<1.58&&q.held&&work.some(f=>Math.abs(f.t-q.t)<.04&&
+   f.wrists?.some(w=>Math.hypot((w.x-q.x)*r,w.y-q.y)<s*.52)))
+  const low=balls.filter(q=>q.held&&q.t<lift[0]?.t&&q.by>1.8)
+  if(low.length<3||lift.length<2||elapsed(lift)<.085||median(low.map(q=>q.y))-median(lift.map(q=>q.y))<s*.28)continue
+  const p=shape.reduce((a,b)=>a.wide>b.wide?a:b)
+  out.push({...geo(p),...span,code:'backFree',
+   metric:'두 다리 윤곽 '+g.length+'장 / 볼 이동 '+balls.length+'장',
+   why:'한쪽 다리를 뒤로 올린 채 앞으로 숙이고 바닥 부근의 볼을 들어 올렸습니다. 볼이 손과 함께 움직이는 동안 세로 윤곽과 지지발을 대조했습니다. 볼에 체중을 실었는지 확인하세요.'})
+ }
+ return out
+}
