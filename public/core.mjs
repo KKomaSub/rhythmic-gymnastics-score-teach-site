@@ -53,6 +53,7 @@ export const rules={
  danceMissing:['예술','댄스 스텝 조합 부족',-3,'연기 전체에서 필요한 댄스 스텝 조합이 한 번 부족합니다.',109],
  lineOut:['벌점','라인 아웃',-3,'선수나 수구가 경계선 밖 바닥에 닿았습니다.',11],
  timeFault:['벌점','시간 초과 또는 미달 1초',-.5,'연기 시간이 75~90초에서 벗어난 온전한 1초마다 적용합니다.',7],
+ deepFront:['밸런스','프런트 스플릿 밸런스 상체 깊이 젖히기',6,'앞 스플릿을 유지하며 상체를 수평 아래로 젖히고 수구 기술을 수행합니다.',88],
  frontFree:['밸런스','프런트 밸런스 무보조',6,'앞으로 올린 다리를 잡지 않고 스플릿과 뒤로 기울인 수평 상체를 유지하며 수구 기술을 수행합니다.',88],
  frontHeld:['밸런스','프런트 밸런스 보조',4,'앞으로 올린 다리를 잡고 스플릿과 뒤로 기울인 수평 상체를 유지하며 수구 기술을 수행합니다.',88],
  uprightFree:['밸런스','직립 스플릿 밸런스 무보조',5,'발꿈치를 들고 상체를 세운 채 다리를 앞이나 옆으로 180° 올립니다. 손으로 잡지 않고 자세와 수구 기술을 유지합니다.',89],
@@ -261,7 +262,7 @@ const alternatives=[
  ['sway','step','support','fall','handReview'],[...losses,'dropPath','dropReview','dropLoose','dropFinalReview'],['catch1','catch2','catch3'],['catchHelp','catchBody'],
  ['daSpiral','daSnake','ribbonPattern'],['tail','drag'],['connection','flowReview'],
  ['daClub','daMill','circleReview'],['daHoop','passReview'],
- ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
+ ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','deepFront','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
  ['horizontal','levelReview','arabesque'],['passe','passeForm'],
  ['fouetteSpin','fouettePair','fouettePasse','fouetteOpen'],['pencheSpin','pencheTurn','raffaeli'],
  ['splitSpin','splitPivotHeld','splitPivotFree','inclineTurn']
@@ -335,7 +336,7 @@ export function reconcile(list){
   else kept.push(e)
  }
  const rows=kept.sort(byTime).filter(e=>{
-  if(!['split','splitSmall','splitMedium','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','inclineReview'].includes(e.code))return true
+  if(!['split','splitSmall','splitMedium','sideHold','sideHelp','frontHeld','frontFree','deepFront','backHeld','backFree','ringFree','inclineReview'].includes(e.code))return true
   const invalid=kept.find(a=>a.code===(e.code.startsWith('split')?'splitLarge':'torsoLarge')&&
    (Math.abs(e.t-a.t)<.38||bounded(a)&&bounded(e)&&Math.min(a.end,e.end)>Math.max(a.start,e.start)))
   if(invalid)duplicates.set(e,invalid)

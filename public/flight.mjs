@@ -4,7 +4,7 @@ export function studio(w,h){
  const gray=new Uint8Array(w*h),mask=new Uint8Array(w*h),queue=new Uint32Array(w*h)
  function read(buf,t){
   if(t-previousT<.049)return
-  let horizon=0,delta=0
+  let horizon=0,delta=0,dark=0
   for(let y=h-1;y>=0;y--){
    let n=0
    for(let x=0;x<w;x++){
@@ -21,15 +21,21 @@ export function studio(w,h){
   for(let i=1;i<w*end&&allowed;i+=9){
    const off=i*4
    delta+=Math.abs(gray[i]-((previous[off]+2*previous[off+1]+previous[off+2])>>2))
+   if(gray[i]<75)dark++
   }
   if(!allowed||delta*9/(end*w)>15){previous.set(buf);return}
+  // A thin ribbon can be less than a pixel wide against dark seating.
+  // Only admit low-contrast ridges in a locked, predominantly dark shot.
+  // Require an extended moving stroke and corroboration across frames.
+  const dim=delta*9<2*end*w&&dark*9>.62*end*w
+  const light=dim?30:69,colour=dim?14:32,change=dim?22:46,edge=dim?12:28
   air.fill(0)
   for(let y=2;y<end;y++)for(let x=4;x<w-4;x++){
    const i=y*w+x,j=4*i,r=buf[j],g=buf[j+1],b=buf[j+2]
    const hi=Math.max(r,g,b),c=hi-Math.min(r,g,b)
-   if(hi<69||c<32||Math.abs(r-previous[j])+Math.abs(g-previous[j+1])+Math.abs(b-previous[j+2])<46)continue
+   if(hi<light||c<colour||Math.abs(r-previous[j])+Math.abs(g-previous[j+1])+Math.abs(b-previous[j+2])<change)continue
    const diff=k=>Math.abs(r-g-buf[j+k]+buf[j+k+1])+Math.abs(b-g-buf[j+k+2]+buf[j+k+1])
-   if(diff(12)<28||diff(-12)<28)continue
+   if(diff(12)<edge||diff(-12)<edge)continue
    air[i]=1
   }
   previous.set(buf)

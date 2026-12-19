@@ -1,4 +1,4 @@
-import {flightCamera} from "./flight.mjs?v=261219a"
+import {flightCamera} from "./flight.mjs?v=261219b"
 // Find thin chromatic strokes, in any hue. Compare the colour opponent
 // channels on both sides of a ridge to avoid counting shadow boundaries.
 const distance=(x,y)=>Math.hypot(x,y)
@@ -816,7 +816,7 @@ export function supportedSpirals(raised,frames,trace,body){
 // The bent free leg of a Raffaeli pivot folds back into the silhouette.
 // Use two opposite side views of the supported split to set the scale.
 // Near a frontal view the calf must shorten again before switching sides.
-const bentPose=f=>f.conf>=.32&&f.anchor&&f.wide>=155&&f.leg&&f.tilt>=70&&f.tilt<=113&&
+const bentPose=f=>f.conf>=.32&&f.anchor&&f.wide>=155&&f.leg&&f.tilt>=70&&f.tilt<=118&&
  f.leg.y<f.hips.y-.78*f.size&&f.anchor.y>f.hips.y+1.1*f.size&&
  Math.abs(f.hips.x-f.shoulders.x)*f.ratio>.63*f.size&&!f.floor
 export function bentWindows(frames,seconds){
@@ -831,6 +831,22 @@ export function bentWindows(frames,seconds){
   for(let k=Math.max(0,Math.ceil(a.t*20)-26);k<=Math.floor(b.t*20)+26&&k/20<seconds&&times.size<240;k++){
    if(!times.has(k/20))times.set(k/20,aim)
   }
+ }
+ // The far ankle may disappear at the opposite side of a fast turn.
+ // An observed flexed leg and two opposite splits schedule a second
+ // look only. Neither the missing ankle nor a time gap awards a turn.
+ for(const f of frames){
+  if(!f.anchor||!f.thighVisible||!(f.wide>=155&&f.bend>=30&&f.bend<=120&&
+    f.tilt>=70&&f.tilt<=120&&f.conf>.35&&f.leg&&f.leg.y<f.hips.y-.8*f.size)||f.floor||f.flat)continue
+  const size=(f.anchor.y-f.hips.y)/2
+  if(size<.055||size>.21)continue
+  const opposite=poses.find(p=>Math.abs(p.t-f.t)<1.18&&side(f)!==side(p)&&
+   Math.abs(f.anchor.y-p.anchor.y)<.21*size&&Math.abs(f.anchor.x-p.anchor.x)*f.ratio<.85*size&&
+   Math.abs(f.hips.y-p.hips.y)<.35*size)
+  if(!opposite)continue
+  const aim={x:(f.anchor.x+opposite.anchor.x)/2,y:(f.hips.y+opposite.hips.y)/2,size}
+  for(let k=Math.max(0,Math.ceil(Math.min(f.t,opposite.t)*20)-15);k<=Math.floor(Math.max(f.t,opposite.t)*20)+15&&k/20<seconds&&times.size<240;k++)
+   if(!times.has(k/20))times.set(k/20,aim)
  }
  return times
 }
@@ -887,7 +903,7 @@ export function bentTurns({bent,frames,ribbon,cycle},events){
    if(chain.length<4)continue
    const rotations=Math.min(10,chain.length-1),start=chain[0].t,end=chain[rotations].t
    const during=p=>p.t>=start-.055&&p.t<=end+.055
-   const poses=frames.filter(during),support=poses.filter(bentPose)
+   const poses=frames.filter(during),support=frames.filter(f=>f.t>=start-.17&&f.t<=end+.17&&bentPose(f))
    if(![-1,1].every(d=>support.some(f=>(f.hips.x-f.shoulders.x)*d>0&&
      wide.some(p=>Math.abs(p.t-f.t)<.115&&p.dir*d>0&&Math.abs(p.y-f.leg.y)<.4*p.size&&
        Math.abs(p.x-f.anchor.x)*f.ratio<.7*p.size))))continue

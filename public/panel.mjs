@@ -163,3 +163,33 @@ export async function validationPanel(input,data){
  if(recording!==await recordingDigest(data))return
  return {...values,name,...(limited?{totalOnly:true}:{})}
 }
+
+// Read only the labelled value column of a pasted results table. Neither
+// remarks nor expressions in the third column are used to infer scores.
+export function readResultsTable(text){
+ if(typeof text!=='string'||text.length>16000)return
+ const aliases={
+  body:['db','body','신체난도','신체난도db','신체난이도','difficultybody'],
+  app:['da','app','수구난도','수구난도da','수구난이도','difficultyapparatus'],
+  d:['d','dscore','난도','난도합계','난도합계dscore','난도dscore','difficulty'],
+  a:['a','ascore','예술','예술점수','예술점수ascore','artistry'],
+  e:['e','escore','실시','실시점수','실시점수escore','execution'],
+  p:['p','penalty','벌점','벌점penalty','penalties'],
+  total:['total','최종총점','최종총점total','총점','총점total','finalscore']
+ }
+ const v={}
+ for(const line of text.normalize('NFKC').split(/\r?\n/)){
+  const raw=line.replace(/[*_`]/g,'').trim().replace(/^\|/,'').trim()
+  const parts=raw.split(/\s*(?:\||\t|[:：])\s*|\s+(?=\d)/)
+  const label=parts[0].toLowerCase().replace(/[\s()]/g,'')
+  const key=Object.keys(aliases).find(k=>aliases[k].includes(label))
+  if(!key)continue
+  const number=parts[1]?.trim().replace(/\s*점$/,'')
+  if(!/^\d{1,2}([.,]\d{1,3})?$/.test(number)||key in v)return
+  v[key]=Math.round(Number(number.replace(',','.'))*1000)
+ }
+ const split='body' in v||'app' in v
+ if(split&&(!Number.isInteger(v.body)||!Number.isInteger(v.app)||v.body+v.app!==v.d))return
+ if(!checkStrip([v.d,v.a,v.e,v.p],'AE',v.total))return
+ return {...v,name:'직접 입력한 점수표',pasted:true}
+}

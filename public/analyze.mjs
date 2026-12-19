@@ -1,14 +1,16 @@
-import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261219a'
-import {floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261219a'
-import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261219a'
-import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261219a'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261219a'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261219a'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261219a'
-import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261219a'
-import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261219a'
-import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261219a'
-import {tracker} from './pose.mjs?v=261219a'
+import {rimReader,rimPlan,validRimView,hoopTurns,projectedSeries,matRotations,floorTraverse,splitHolds,deepReception,edgeFlights} from './rim-view.mjs?v=261219b'
+import {wideFlights,profileTurns,tuckedSpirals} from './wide.mjs?v=261219b'
+import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261219b'
+import {floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261219b'
+import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261219b'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261219b'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261219b'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261219b'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261219b'
+import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261219b'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261219b'
+import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261219b'
+import {tracker} from './pose.mjs?v=261219b'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -1428,6 +1430,9 @@ export async function local({cycle,url,file,signal,progress,stream,player,rect,a
     details=await measureRibbonDetails(file,v,frames.filter(Boolean),silk.windows(),signal,
      (n,total)=>progress('난도 구간 확인 '+n+' / '+total,.92+.05*n/total))
    }
+   if(apparatus==='후프'||apparatus==='자동'&&gear.tracks.filter(p=>p.r).length>=6){
+    details={rimView:await measureRim(file,v,frames.filter(Boolean),signal,progress)}
+   }
    progress('밸런스 지지발 확인 중',.97)
    soles=await scanSupport(v,frames.filter(Boolean),signal)
    vertical=await scanVertical(v,frames.filter(Boolean),signal)
@@ -1537,6 +1542,7 @@ export function replayMeasurements(raw){
  if(d.sweeps!=null&&!validSweeps(d.sweeps,duration))invalid()
  if(d.airLegs!=null&&!validAirLegs(d.airLegs,duration))invalid()
  if(d.ripples!=null&&!validRipples(d.ripples,duration))invalid()
+ if(d.rimView!=null&&!validRimView(d.rimView,duration,w,h))invalid()
  if(d.raised!=null&&!validLegs(d.raised,duration))invalid()
  if(d.pivots!=null&&!validPivots(d.pivots,duration))invalid()
  if(balls!=null&&!validBalls(balls,duration))invalid()
@@ -1546,7 +1552,7 @@ export function replayMeasurements(raw){
  if(breaks!=null&&(!Array.isArray(breaks)||breaks.length>1000||!breaks.every(Number.isFinite)))invalid()
  const music=d.music&&['beats','hits','compared','aligned'].every(k=>Number.isFinite(d.music[k]))?
   {beats:d.music.beats,hits:d.music.hits,compared:d.music.compared,aligned:d.music.aligned}:undefined
- const data={frames:floorViews(frames,balls),fps,w,h,duration,...(d.cycle==='2022'?{cycle:d.cycle}:{}),type,apparatus,...(type==='리본'&&d.ribbon?{ribbon:d.ribbon,pivots:d.pivots,flights:d.flights,raised:d.raised,ripples:d.ripples,airLegs:d.airLegs,sweeps:d.sweeps,strands:d.strands,bent:d.bent,kicks:kickProjections(d.kicks,frames),slides:d.slides,legViews:d.legViews,rotationPatterns:d.rotationPatterns,supports:d.supports,overhead:d.overhead}:{}),...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(stags?{stags}:{}),...(vertical?{vertical}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
+ const data={frames:floorViews(frames,balls),fps,w,h,duration,...(d.cycle==='2022'?{cycle:d.cycle}:{}),type,apparatus,...(d.rimView&&['후프','자동'].includes(type)?{rimView:d.rimView}:{}),...(type==='리본'&&d.ribbon?{ribbon:d.ribbon,pivots:d.pivots,flights:d.flights,raised:d.raised,ripples:d.ripples,airLegs:d.airLegs,sweeps:d.sweeps,strands:d.strands,bent:d.bent,kicks:kickProjections(d.kicks,frames),slides:d.slides,legViews:d.legViews,rotationPatterns:d.rotationPatterns,supports:d.supports,overhead:d.overhead}:{}),...(balls?{balls}:{}),...(profiles?{profiles}:{}),...(openings?{openings}:{}),...(stags?{stags}:{}),...(vertical?{vertical}:{}),...(d.axis?{axis}:{}),...(d.soles?{soles}:{}),levels,onsets,stop,breaks,falls,music,...(d.floor?{floor}:{}),...(d.rims?{rims}:{})}
  const result=assessRecording(data)
  return {...result,duration,type,measurements:{...data,music:result.music,ending:result.ending,range:result.range},readings:readFrames(frames)}
 }
@@ -1615,6 +1621,15 @@ export function assessRecording(data){
  const rings=tracks.filter(p=>p.r)
  const axis=['후프','자동'].includes(type)&&data.axis?.length?axisDifficulty(frames,rings,data.axis):[]
  if(type==='후프'||type==='자동'&&(axis.length||traces.some(e=>e.radius))){
+  if(data.rimView&&data.cycle!=='2022'&&rings.length>=6){
+   events.push(...hoopTurns(data,events))
+   events.push(...splitHolds(data,events))
+   events.push(...deepReception(data,events))
+   events.push(...edgeFlights(data,events))
+   events.push(...matRotations(data,[...events,...axis]))
+   events.push(...floorTraverse(data,events))
+   events.push(...projectedSeries(data,events))
+  }
   events.push(...hoopDifficulty(rings,events),...axis,...hoopAdjustments(frames,rings),
    ...hoopBases(frames,rings,events,rules),...smallHoopThrows(rings,events,rules))
  }else if(type==='곤봉'||type==='자동'&&traces.some(e=>e.code==='clubTrace'||e.code==='circleReview'))
@@ -1655,10 +1670,15 @@ export function assessRecording(data){
   events.push(...balanceBoomerangs(data,events))
   const tracked={...data,type}
   refineOpening(tracked,events)
+  events.push(...projectedSeries(tracked,events))
+  events.push(...profileTurns(tracked,events))
+  events.push(...splitHolds(tracked,events))
+  events.push(...tuckedSpirals(tracked,events))
   refineDA(tracked,events)
   supineSpirals(tracked,events)
   backTurns(tracked,events)
   refineHorizontal(tracked,events)
+  events.push(...wideFlights(tracked,events))
   refineExecution(tracked,events)
  }
  const ending=confirmEnding(endingCue(frames,duration),frames,{duration,balls,stop,breaks:data.breaks})
@@ -1840,6 +1860,8 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   const soles=measurements.soles??await scanSupport(v,frames,signal)
   const axis=measurements.axis??(['후프','자동'].includes(type)?
    await scanAxis(v,frames,measurements.apparatus,signal,progress):undefined)
+  if(!measurements.rimView&&(type==='후프'||type==='자동'&&(measurements.apparatus||[]).filter(p=>p.r).length>=6))
+   measurements={...measurements,rimView:await measureRim(file,v,frames,signal,progress)}
   const audio=!measurements.levels&&await audioTrack(file,duration,signal)
   const sound={levels:audio?.levels??measurements.levels,breaks:audio?.breaks??measurements.breaks,
    stop:audio?.stop??measurements.stop,onsets:measurements.onsets?.length?measurements.onsets:
@@ -2031,4 +2053,20 @@ export async function measureRibbonDetails(file,v,frames,windows,signal,report){
   }
  }
  return {raised,ripples,airLegs,sweeps,strands,bent,kicks:kickProjections(kicks,frames),slides,legViews,rotationPatterns,supports,overhead,flights:airWindows(rows,w,h,true).flat()}
+}
+
+export async function measureRim(file,v,frames,signal,progress=()=>{}){
+ const scale=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight))
+ const w=Math.round(v.videoWidth*scale),h=Math.round(v.videoHeight*scale)
+ const plan=rimPlan(frames,h,v.duration),reader=rimReader(frames,w,h,plan)
+ if(!plan.times.length)return reader.view
+ const ctx=canvas(w,h).getContext('2d',{willReadFrequently:true})
+ let i=0
+ for await(const {src,t} of samples(file,v,w,h,20,v.duration,signal,plan.times)){
+  signal.throwIfAborted()
+  ctx.drawImage(src,0,0,w,h)
+  reader.read(ctx.getImageData(0,0,w,h).data,t)
+  if(++i%12===0)progress('후프 회전과 도약 확인 '+i+' / '+plan.times.length,.82+.14*i/plan.times.length)
+ }
+ return reader.view
 }

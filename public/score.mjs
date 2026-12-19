@@ -1,5 +1,5 @@
-import {scoreImage,validationPanel} from './panel.mjs?v=261219a'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219a'
+import {scoreImage,validationPanel,readResultsTable} from './panel.mjs?v=261219b'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219b'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -282,7 +282,7 @@ function compareImage(state,s){
   const other=references.get(state)
   if(!other)return
   const split=Number.isInteger(other.body)&&Number.isInteger(other.app)
-  if(split||other.totalOnly){
+  if(split||other.totalOnly||other.pasted){
    view.append(build('p',other.name))
    const from=state.autoRange?.from??0,to=state.autoRange?.to??state.duration
    if(Math.abs(s.from-from)>.001||Math.abs(Math.min(s.to,state.duration)-to)>.001){
@@ -294,12 +294,17 @@ function compareImage(state,s){
   const diff=k=>fmt(Math.abs(result[k]-other[k]))
   const verified=split&&['body','app','d','a','e','p','total'].every(k=>result[k]===other[k])
   const status=build('p',other.totalOnly?'총점 절대 오차 '+diff('total')+'점. 항목별 기준점수가 없어 개별 오차는 확인할 수 없습니다.':
-   !split?'신체와 수구 점수가 없어 난도별 오차를 확인할 수 없습니다.':
+   !split?'난도 절대 오차 '+diff('d')+'점 / 총점 '+diff('total')+'점. 신체와 수구의 개별 점수가 없습니다.':
    verified?'7개 항목의 점수가 모두 일치합니다. 동작별 판정은 별도 확인이 필요합니다.':
    '절대 오차  신체 '+diff('body')+' / 수구 '+diff('app')+' / 총점 '+diff('total'))
   status.dataset.exact=verified?'yes':split?'no':'unknown'
   status.dataset.totalMatch=result.total===other.total?'yes':'no'
   view.append(status)
+  if(Number.isInteger(other.d)){
+   const {db,risk,da}=difficultyBreakdown(s)
+   view.append(build('p','신체 '+fmt(db.value)+' + 회전 던지기 '+fmt(risk.value)+' + 수구 '+fmt(da.value)+' = 난도 '+fmt(result.d)))
+   if(other.d!==result.d)view.append(build('p','추정 난도가 입력 점수보다 '+diff('d')+'점 '+(result.d<other.d?'낮습니다.':'높습니다.')))
+  }
   const detail=discrepancies(result,other)
   if(detail?.cancelled>0)
    view.append(build('p','항목별로 높게 나온 점수 '+fmt(detail.excess)+'점과 낮게 나온 점수 '+fmt(detail.shortfall)+'점 중 '+fmt(detail.cancelled)+'점이 서로 상쇄됐습니다.'))
@@ -318,11 +323,28 @@ function compareImage(state,s){
   view.append(table)
  }
  display()
+ const pasted=q('pastePanel'),apply=q('usePanel'),reset=q('resetPanel')
+ pasted.value=''
+ let request=0
+ apply.onclick=()=>{
+  request++;pick.disabled=false
+  const panel=readResultsTable(pasted.value)
+  if(!panel){
+   references.delete(state)
+   view.textContent='D, A, E, P, 총점과 합계를 확인하세요. DB와 DA는 두 항목을 함께 입력하세요.'
+   return
+  }
+  references.set(state,panel);display()
+ }
+ reset.onclick=()=>{
+  request++;pick.disabled=false;references.delete(state);pasted.value='';view.replaceChildren()
+ }
  pick.disabled=false
  pick.onclick=()=>{file.value='';file.click()}
  const select=async()=>{
   const image=file.files[0]
   if(!image)return
+  const id=++request
   pick.disabled=true;view.textContent='점수표 읽는 중'
   let panel
   const json=/[.]json$/i.test(image.name)||image.type==='application/json'
@@ -330,7 +352,7 @@ function compareImage(state,s){
    if(!json)panel=await scoreImage(image)
    else if(image.size<=1024*1024)panel=await validationPanel(JSON.parse(await image.text()),state.measurements)
   }catch{}
-  if(file.onchange!==select)return
+  if(file.onchange!==select||id!==request)return
   pick.disabled=false;file.value=''
   if(panel){references.set(state,panel);display()}
   else{
@@ -425,7 +447,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
-  if(airReview)notes.push('리본 받기 확인 필요')
+  if(airReview)notes.push((state.apparatus==='후프'?'후프':'리본')+' 받기 확인 필요')
   if(fewBody)notes.push('신체 DB '+db.count+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')

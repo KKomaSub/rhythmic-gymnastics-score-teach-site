@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Relevé | 리듬체조 연기 분석</title>
 <meta name="description" content="리듬체조 영상에서 감점과 난도 장면을 찾아보세요.">
-<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261219a">
-<script type="module" src="/app.mjs?v=261219a"></script>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css?v=261219b">
+<script type="module" src="/app.mjs?v=261219b"></script>
 </head>
 <body>
 <header><div class="wrap bar"><a class="brand" href="/"><img src="/logo.svg" alt="">Relevé</a>
@@ -70,7 +70,11 @@
 <div id="scoreCounts"></div>
 <details id="compare">
 <summary>점수표 비교</summary>
-<p>중계 점수표 사진 또는 같은 측정값의 검증 파일을 선택하세요.</p>
+<p>점수표를 붙여 넣거나 사진 또는 검증 파일을 선택하세요. 영상 추정값은 그대로 유지됩니다.</p>
+<label for="pastePanel">점수표 붙여넣기</label>
+<textarea id="pastePanel" rows="3" maxlength="16000" spellcheck="false" placeholder="D, A, E, P, 총점을 한 줄에 한 항목씩 입력하세요. DB와 DA도 함께 비교할 수 있습니다."></textarea>
+<button type="button" id="usePanel">표 비교</button>
+<button type="button" id="resetPanel">비교 지우기</button>
 <button type="button" id="pickPanel">사진 또는 검증 파일 선택</button><input id="panelFile" type="file" accept="image/*,.json,application/json" hidden>
 <div aria-live="polite" id="comparison"></div>
 </details>
