@@ -1,5 +1,5 @@
-import {scoreImage,validationPanel,readResultsTable} from './panel.mjs?v=261219b'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219b'
+import {scoreImage,validationPanel,readResultsTable} from './panel.mjs?v=261219c'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219c'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -438,7 +438,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const incomplete=!demo&&s.has&&duration>=45&&!s.entries.app.length
  const {db,da}=difficultyBreakdown(s)
  const fewBody=!demo&&s.has&&duration>=45&&db.count<2
- const limited=['리본','후프'].includes(state.apparatus)&&!demo&&s.has&&duration>=45&&
+ const limited=['리본','후프','볼','곤봉'].includes(state.measurements?.type||state.apparatus)&&!demo&&s.has&&duration>=45&&
   (da.count<3||db.count<4)
  const airReview=s.entries.app.some(e=>e.airReview)
  const segment=!demo&&s.has&&duration>0&&duration<45
@@ -456,7 +456,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
   else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')
   if(lowVisibility&&!sparse)notes.push('다리 인식 제한')
   if(incomplete)notes.push('수구난도 미검출')
-  else if(limited)notes.push('난도 일부만 인식')
+  else if(limited)notes.push(da.count<3?'수구난도 '+da.count+'건 검출, 누락 가능':'난도 일부만 인식')
   const start=['a','e'].filter(k=>!s.entries[k].length&&!(sparse&&k==='e')).map(k=>fields[k])
   if(start.length)notes.push(start.join(', ')+' 감점 미검출')
  }

@@ -377,7 +377,7 @@ export function validEvents(list,length,local=false){
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
-  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daSmall','daBounce','daCatch','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
+  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
   ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&
     (rotations<=10||rotations<=20&&componentTurns(code,rotations,components))?{rotations,
      ...(componentTurns(code,rotations,components)?{components:components.slice()}:{} )}:{}),

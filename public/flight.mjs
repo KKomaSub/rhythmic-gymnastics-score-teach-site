@@ -176,13 +176,13 @@ function dimensions(width,height){
  const scale=Math.min(1,480/Math.max(width,height))
  return [Math.round(width*scale),Math.round(height*scale)]
 }
-export function validFlights(rows,duration,width,height){
+export function validFlights(rows,duration,width,height,skyLimit=5){
  if(!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return false
  const [w,h]=dimensions(width,height)
  const ok=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max
  return Array.isArray(rows)&&rows.length<=460&&rows.every((p,i)=>p&&ok(p.t,0,duration)&&(!i||p.t-rows[i-1].t>.048)&&
   ok(p.x,.12*w,.88*w)&&ok(p.horizon,.42*h,.84*h)&&ok(p.a,p.horizon,h)&&ok(p.b,p.a+1,h)&&
-  ok(p.n,24,w*h*.0037)&&ok(p.dx,0,.22*h)&&ok(p.sky,0,5)&&ok(p.width,0,w)&&
+  ok(p.n,24,w*h*.0037)&&ok(p.dx,0,.22*h)&&ok(p.sky,0,skyLimit)&&ok(p.width,0,w)&&
   ok(p.mass,0,w*h)&&ok(p.above,0,w*h)&&ok(p.side,-w,w)&&
   (p.top==null&&p.bot==null&&p.tx==null||ok(p.top,0,p.horizon)&&ok(p.bot,p.top+1,p.horizon)&&ok(p.tx,0,w)))
 }

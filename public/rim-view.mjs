@@ -1,9 +1,9 @@
-import {studio,periodRun,validFlights} from './flight.mjs?v=261219b'
+import {studio,periodRun,validFlights} from './flight.mjs?v=261219c'
 // At a low camera angle a horizontal hoop projects to two short, almost
 // parallel arcs. Record the thin contrasting rim independently of the
 // circle detector. A line on its own is never a difficulty.
-import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261219b'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219b'
+import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261219c'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219c'
 const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
 const duration=g=>g.length?g.at(-1).t-g[0].t:0
 const within=(a,b)=>p=>p.t>=a&&p.t<=b

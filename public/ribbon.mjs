@@ -1,4 +1,4 @@
-import {flightCamera} from "./flight.mjs?v=261219b"
+import {flightCamera} from "./flight.mjs?v=261219c"
 // Find thin chromatic strokes, in any hue. Compare the colour opponent
 // channels on both sides of a ridge to avoid counting shadow boundaries.
 const distance=(x,y)=>Math.hypot(x,y)
@@ -1720,7 +1720,7 @@ function fouetteDip(d,e){
   why:'첫 회전 이후 양쪽 측면에서 뻗은 다리의 무릎과 발목이 모두 수평선 아래로 내려간 모습이 반복됐습니다. 촬영 각도를 확인하세요.'}
 }
 export function refineHorizontal(data,events){
- if(data.type!=='리본'||data.cycle==='2022'||!data.frames?.length||!data.supports?.length)return
+ if(!['리본','볼','곤봉'].includes(data.type)||data.cycle==='2022'||!data.frames?.length||!data.supports?.length)return
  for(const e of events.slice()){
   if(e.code!=='fouettePair'||events.some(q=>(q.start??q.t)<=e.end&&(q.end??q.t)>=e.start&&
     (['legLow','legLower','legLarge','fall','support','step'].includes(q.code)||q.code?.startsWith('drop'))))continue
