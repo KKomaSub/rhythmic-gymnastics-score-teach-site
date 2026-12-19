@@ -1,5 +1,5 @@
-import {scoreImage,validationPanel,readResultsTable} from './panel.mjs?v=261219c'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219c'
+import {scoreImage,validationPanel,readResultsTable} from './panel.mjs?v=261219d'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219d'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -196,6 +196,14 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const audio=music.compared?'음악과 동작 '+music.compared+'건 대조':'음악 대조 자료 부족'
   const region=Number.isFinite(music.from)?'  '+clock(Math.round(music.from))+' ~ '+clock(Math.round(music.to)):''
   q('scoreCounts').append(build('small',audio+region))
+  const seen=music.observed
+  if(seen){
+   const count=n=>Number.isInteger(n)?n+' / 2':'자료 부족'
+   const info=['8초 연속 동작 후보 '+count(seen.dance),'강약 변화 후보 '+count(seen.changes)]
+   if(!seen.whole)info.push('전체 구성 판정 보류')
+   else if(!seen.contrasts)info.push('강약 변화 부족 판정 보류')
+   q('scoreCounts').append(build('small',info.join('  ·  ')))
+  }
  }
  if(coverage)q('scoreCounts').append(build('small','양다리 관절 확인 '+coverage.clear.toLocaleString('ko-KR')+' / '+coverage.seen.toLocaleString('ko-KR')+'프레임'))
  details.replaceChildren()
@@ -206,7 +214,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['drop0','support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
   if(e.code==='turningSplit'&&e.backbend&&s.taken.has(e))
    text.append(build('small','상체 젖히기 추정 +0.200점'))
@@ -442,7 +450,9 @@ export function showScore(state,lookup,save,go,render,s,pending){
   (da.count<3||db.count<4)
  const airReview=s.entries.app.some(e=>e.airReview)
  const segment=!demo&&s.has&&duration>0&&duration<45
- const partial=sparse||lowVisibility||incomplete||fewBody||limited||airReview
+ const composition=!demo&&s.has&&duration>=45&&state.measurements&&
+  (!state.music?.observed?.whole||!state.music.observed.contrasts)
+ const partial=sparse||lowVisibility||incomplete||fewBody||limited||airReview||composition
  q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':segment?'구간 추정':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
@@ -452,6 +462,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
   if(airReview)notes.push((state.apparatus==='후프'?'후프':'리본')+' 받기 확인 필요')
   if(fewBody)notes.push('신체 DB '+db.count+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
+  if(composition)notes.push('예술 구성 일부 보류')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
   else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')
   if(lowVisibility&&!sparse)notes.push('다리 인식 제한')

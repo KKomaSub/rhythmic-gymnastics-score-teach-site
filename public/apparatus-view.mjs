@@ -1,9 +1,10 @@
-import {studio,validFlights} from './flight.mjs?v=261219c'
-import {uprightRun} from './wide.mjs?v=261219c'
+import {lightLevel} from './performance.mjs?v=261219d'
+import {studio,validFlights} from './flight.mjs?v=261219d'
+import {uprightRun} from './wide.mjs?v=261219d'
 // Additional image evidence for ball and clubs. Keep timestamps in seconds,
 // positions in video coordinates and lengths relative to the video height.
-import {raisedLeg,validLegs,supportWindows,supportProjection,validSupports,bentContour,validBent} from './ribbon.mjs?v=261219c'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219c'
+import {raisedLeg,validLegs,supportWindows,supportProjection,validSupports,bentContour,validBent} from './ribbon.mjs?v=261219d'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219d'
 const mid=a=>a.sort((a,b)=>a-b)[a.length>>1]
 const during=(a,b)=>p=>p.t>=a&&p.t<=b
 const span=g=>g.length?g.at(-1).t-g[0].t:0
@@ -105,7 +106,7 @@ export function apparatusReader(frames,w,h,plan,type){
  const jump=splitReader(w,h,sweeps),find=spots(w,h)
  const track=airborne(w,h,sky),small=reception(w,h),returns=[]
  const floor=studio(w,h),distant=[]
- const view={sweeps,legs,supports,bent,disks,sky,returns,distant}
+ const view={sweeps,legs,supports,bent,disks,sky,returns,distant,...(type==='곤봉'?{rods:[]}:{})}
  return {view,read(buf,t){
   if(plan.jump.has(t))jump(buf,t,plan.jump.get(t))
   if(Math.abs(t*20-Math.round(t*20))>.001)return
@@ -119,6 +120,13 @@ export function apparatusReader(frames,w,h,plan,type){
    const g=far?frames.filter(f=>Math.abs(f.t-t)<.375&&f.conf>.23&&f.size<.073):[]
    const v=small(buf,t,g)
    if(v)returns.push(v)
+  }
+  if(type==='곤봉'&&frames.some(f=>Math.abs(f.t-t)<.6&&!f.anchor&&f.conf>.25&&f.tilt>63&&f.tilt<120&&f.hips.y>.45)){
+   const a=frames.filter(f=>Math.abs(f.t-t)<.5&&f.conf>.25)
+   if(a.length){
+    const f=a.reduce((a,b)=>Math.abs(a.t-t)<Math.abs(b.t-t)?a:b)
+    view.rods.push(...looseClubs(buf,w,h,t,f))
+   }
   }
   const pos=location(frames,t)
   if(type==='볼'||plan.legs.has(t)||plan.feet.has(t)){
@@ -267,6 +275,8 @@ export function validApparatusView(view,seconds,width,height){
   Number.isInteger(p.q)&&(!i||arr[i-1].t<=p.t)&&(i<perFrame||p.t-arr[i-perFrame].t>.048)&&more(p))
  return !!view&&validFlights(view.distant,seconds,width,height,8)&&validLegs(view.legs,seconds)&&validSweeps(view.sweeps,seconds)&&validBent(view.bent,seconds)&&
   validSupports(view.supports,seconds)&&valid(view.disks,4,p=>finite(p.r,.001,.25)&&finite(p.q,19,40))&&
+  (view.rods==null||valid(view.rods,4,p=>finite(p.len,.001,.5)&&finite(p.q,1,700)&&
+    finite(p.dx,0,1)&&finite(p.dy,-1,1)&&Math.abs(Math.hypot(p.dx,p.dy)-1)<.001))&&
   valid(view.sky,10,p=>finite(p.q,48,6600))&&
   Array.isArray(view.returns)&&view.returns.length<=3000&&view.returns.every((p,i)=>p&&finite(p.t,0,seconds)&&
    (!i||p.t-view.returns[i-1].t>.048)&&Number.isInteger(p.line)&&finite(p.line,0,16)&&
@@ -415,6 +425,7 @@ export function refineApparatus(data,events){
  if(data.type==="곤봉")rotatingClubs(data,events)
  if(data.type==="볼")shoulderRoll(data,events,ratio)
  aerialTurns(data,events,ratio)
+ clubRecoveries(data,events)
 }
 
 function distantBent({frames,apparatus,objectView:{bent}},events,r){
@@ -862,4 +873,114 @@ function changeOfView(data,events,ratio,group,top,s,h){
    metric:'높은 던지기 / 서서 앉기 / 다리로 받기 추정',
    why:'회전 중 몸통 폭과 면적이 두 주기 변했고 앉은 뒤 볼이 손목 반대쪽 다리 사이에서 멈췄습니다. 회전 완성과 손이 닿았는지 확인하세요.'})
  return true
+}
+
+// Thin detached shafts on a light, relatively uniform carpet.
+// A ridge needs a brighter neighbour on BOTH sides. Reject broad
+// silhouettes, carpet borders and clipped line segments.
+export function looseClubs(buf,w,h,t,f){
+ const s=h*f.size
+ if(!(s>=17&&s<=.33*h&&f.hips.y>.41))return []
+ const x0=Math.max(6,Math.round(f.hips.x*w-3*s)),x1=Math.min(w-7,Math.round(f.hips.x*w+3*s))
+ const y0=Math.max(6,Math.round(f.hips.y*h-.11*s)),y1=Math.min(h-7,Math.round(f.hips.y*h+1.7*s))
+ const exposure=Math.min(1.13,Math.max(.72,lightLevel(buf,w,h,.85)/225))
+ const ink=new Set(),clubs=[]
+ const d=Math.min(6,Math.max(3,Math.round(s*.13))),offsets=[4*d,4*d*w,4*d*(w-1),4*d*(w+1)]
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+  const j=w*y+x,k=j*4+1,g=buf[k]
+  if(g>219*exposure||buf[k-1]-g>102*exposure)continue
+  for(const u of offsets){
+   const a=buf[k-u],b=buf[k+u]
+   if(Math.min(a,b)>Math.max(151*exposure,g+19*exposure)&&Math.abs(a-b)<32*exposure){ink.add(j);break}
+  }
+ }
+ for(const head of ink){
+  const group=[head];ink.delete(head)
+  let X=0,Y=0,light=255
+  for(const j of group){
+   const x=j%w,y=(j-x)/w
+   X+=x;Y+=y;light=Math.min(light,buf[j*4+1])
+   for(let u=j-w*2;u<=j+w*2;u+=w)for(let k=u-2;k<=u+2;k++)if(ink.delete(k))group.push(k)
+  }
+  const n=group.length
+  if(n<.35*s||n>7*s||light>166*exposure)continue
+  X/=n;Y/=n
+  let xx=0,xy=0,yy=0
+  for(const j of group){
+   const u=j%w-X,v=Math.floor(j/w)-Y
+   xx+=u*u;xy+=u*v;yy+=v*v
+  }
+  const theta=Math.atan2(2*xy,xx-yy)/2,dx=Math.cos(theta),dy=Math.sin(theta)
+  let lo=0,hi=0,width=0
+  for(const j of group){
+   const u=j%w-X,v=Math.floor(j/w)-Y,a=u*dx+v*dy
+   lo=Math.min(lo,a);hi=Math.max(hi,a);width+=(u*dy-v*dx)**2
+  }
+  const len=hi-lo,sigma=Math.sqrt(width/n)
+  if(len<.39*s||len>1.44*s||sigma>len*.119||n<.56*len||n>5*len)continue
+  const x=(X+(hi+lo)*dx/2)/w,y=(Y+(hi+lo)*dy/2)/h
+  clubs.push({t,x,y,q:n,dx,dy,len:len/h})
+ }
+ return clubs.sort((a,b)=>b.q-a.q).slice(0,4)
+}
+
+// Follow an individual shaft through several rebounds, a distinct rest
+// and a stationary reach to retrieve it. A placement or an uninterrupted
+// spin does not have the required sequence of damping reversals.
+export function clubRecoveries({frames,type,cycle,objectView,apparatus},events){
+ const rods=objectView?.rods
+ if(type!=='곤봉'||!rods?.length||cycle==='2022'||!frames.length)return
+ const r=frames[0].ratio
+ const dist=(a,b)=>Math.hypot((a.x-b.x)*r,a.y-b.y)
+ const delta=(p,q)=>Math.atan2(p.dx*q.dy-p.dy*q.dx,p.dx*q.dx+p.dy*q.dy)
+ for(let k=0;k<rods.length;k++){
+  const a=rods[k]
+  if(a.q<a.len*270||a.len<.055||events.some(e=>e.code.startsWith('drop')&&Math.abs(e.t-a.t)<1.8))continue
+  const path=[a]
+  for(let j=k+1;j<rods.length&&rods[j].t<=a.t+1.66;){
+   const p=path.at(-1),t=rods[j].t
+   if(t-p.t>.08)break
+   const next=[]
+   do{next.push(rods[j++])}while(j<rods.length&&rods[j].t===t)
+   if(t===p.t)continue
+   const q=next.filter(c=>dist(c,p)<.31*Math.max(p.len,c.len)&&
+    c.len>=p.len*.63&&c.len<p.len*1.87&&Math.abs(delta(p,c))<.86)
+    .sort((u,v)=>dist(u,p)-dist(v,p))[0]
+   if(!q)break
+   path.push(q)
+  }
+  if(path.length<14)continue
+  const rest=path.findIndex((p,i)=>i>=5&&path.length-i>=6&&
+   path.slice(i,i+6).every(q=>dist(q,p)<.14*p.len&&Math.abs(delta(p,q))<.145&&Math.abs(q.len-p.len)<.22*p.len))
+  if(rest<0)continue
+  const anchor=path[rest],stop=path[rest+5]
+  const angles=path.slice(0,rest+1).map(p=>delta(anchor,p))
+  const swings=[]
+  for(let i=1;i<angles.length;i++){
+   const d=angles[i]-angles[i-1]
+   if(Math.abs(d)<.08)continue
+   if(swings.length&&swings.at(-1)*d>0)swings[swings.length-1]+=d
+   else swings.push(d)
+  }
+  if(swings.length<3||Math.abs(swings[0])<.62||Math.abs(swings[1])<.43||
+     Math.abs(swings[2])<.26||dist(anchor,a)<.25*anchor.len||
+     Math.max(...angles)-Math.min(...angles)<.74||Math.max(...angles)<.14||Math.min(...angles)>-.14)continue
+  const poses=frames.filter(f=>f.t>=a.t-.12&&f.t<=stop.t+.09&&f.conf>=.25)
+  if(poses.length<6||poses.some((f,i)=>f.anchor||f.tilt<40||f.tilt>123||i&&f.t-poses[i-1].t>.23||
+    dist(f.hips,anchor)>2.1*f.size||anchor.y<f.hips.y+.36*f.size)||
+    poses.filter(f=>f.tilt>=70).length<3||
+    poses.filter(f=>f.wrist&&dist(f.wrist,anchor)>1.2*anchor.len).length<4)continue
+  const reach=frames.find(f=>f.t>stop.t&&f.t<=stop.t+.64&&f.conf>.38&&f.wrist&&
+   dist(f.wrist,anchor)<.59*anchor.len&&dist(f.hips,poses[0].hips)<.86*anchor.len&&f.tilt<47&&!f.anchor)
+  if(!reach||rods.some(q=>q.t>reach.t+.12&&q.t<reach.t+.52&&dist(q,anchor)<.17*anchor.len&&
+    Math.abs(delta(q,anchor))<.2)||!frames.some(f=>f.t>reach.t&&f.t<reach.t+.47&&
+    f.conf>.35&&f.wrist&&f.wrist.y<anchor.y-.41*anchor.len))continue
+  const end=reach.t
+  if(events.some(e=>(e.end??e.t)>=a.t-.21&&(e.start??e.t)<=end&&
+    (['risk','fall','support'].includes(e.code)||e.code.startsWith('da')||e.code.startsWith('drop'))))continue
+  if(!apparatus?.some(p=>!p.r&&p.score>250&&p.t>=a.t-.4&&p.t<stop.t))continue
+  events.push({code:'drop0',start:a.t,end,t:a.t,x:a.x,y:a.y,action:'곤봉 제자리 회수',
+   metric:'바닥 방향 전환 '+swings.length+'회 / 회수까지 '+(end-a.t).toFixed(2)+'초',
+   why:'곤봉 하나가 매트에서 여러 번 방향을 바꾸고 멈춘 뒤 손이 그 자리로 이동했습니다. 발을 옮기지 않은 회수로 추정했습니다. 안무상 놓기인지 확인하세요.'})
+ }
 }

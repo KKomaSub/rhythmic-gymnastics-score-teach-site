@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219c'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219d'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -9,6 +9,7 @@ export const confirmations={
  dropPath:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침']],
  dropLoose:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침'],['daFloorRoll','구르기 기준 2개 충족']],
  rhythmReview:[['rhythm','강세 불일치']],
+ bounceReview:[['daBounce','두 기준 확인']],
  hoopAxisReview:[['daAxis','손 분리와 축 회전 확인']],
  floorRollReview:[['daFloorRoll','기준 2개 충족']],
  dropReview:recover,
@@ -59,6 +60,7 @@ const coaching={
  backFree:['몸통과 중심','백 스플릿 밸런스','손으로 잡지 않고 뒷다리를 높인 동안 골반과 어깨를 안정시키세요.'],
  ringFree:['몸통과 중심','링 밸런스','지지 무릎을 펴고 뒷다리의 링 모양과 상체 수평을 유지하세요.'],
  uprightFree:['골반과 다리','직립 스플릿 밸런스','상체를 세우고 다리를 잡지 않은 채 높이와 균형을 유지하세요.'],
+ bounceReview:['볼과 손','바운드 확인','볼이 매트에서 올라오는 높이와 조작하는 팔의 위치를 함께 보세요.'],
  rhythmReview:['전신','음악 강세 확인','음악을 들으며 동작의 정점과 박자를 비교하세요. 의도적인 엇박일 수 있습니다.'],
  pivotSmall:['골반과 다리','스플릿 회전','회전축을 유지하면서 처음과 마지막 다리 벌림을 비교하세요.'],
  pivotMedium:['골반과 다리','스플릿 회전','회전 전부터 지지 다리와 든 다리를 펴고 높이를 유지하세요.'],

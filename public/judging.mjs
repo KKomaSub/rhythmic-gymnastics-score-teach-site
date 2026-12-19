@@ -1,4 +1,5 @@
-import {floorCoverage} from './floor.mjs?v=261219c'
+import {gapAccents} from './performance.mjs?v=261219d'
+import {floorCoverage} from './floor.mjs?v=261219d'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -764,12 +765,19 @@ export function artistry(data,events,beats,hits,range,ending,table){
   metric:'수구 회수 '+(delay.end-delay.t).toFixed(2)+'초',why:'수구를 놓친 뒤 회수할 때까지 4초 이상 연기가 끊겼습니다.'})
  const intro=introduction(frames,tracks,notes,window)
  if(intro)faults.push(intro)
- if(!completeView(frames,notes,marks,window,ending,data))return report
- const coverage=floorCoverage(frames,data.floor,window)
- if(coverage)faults.push(coverage)
+ if(data.cycle!=='2022')faults.push(...gapAccents({marks,frames,beats:played,levels,events,
+  claimed:[...faults,...(data.rhythm||[])],fps:data.fps}))
+ // Count visible opportunities even when the ending is obscured.
+ // Negative evidence for a whole routine still needs a complete view.
+ if(!frames.length||window.to-window.from<8)return report
  const throws=(data.arcs||[]).filter(a=>a.high&&inside(a)&&a.start<a.t&&a.t<a.end)
  const dance=danceCapacity(frames,[...events,...faults,...(data.rhythm||[])],[...links.stops,...throws],window,table)
  const changes=contrasts(frames,tracks,notes,marks,levels,window)
+ const whole=completeView(frames,notes,marks,window,ending,data)
+ report.observed={dance:dance.possible,changes:changes?.possible,whole,contrasts:whole&&!!changes?.clear}
+ if(!whole)return report
+ const coverage=floorCoverage(frames,data.floor,window)
+ if(coverage)faults.push(coverage)
  const deficit=(number,code,label,why,references)=>{
   for(let i=number;i<2;i++){
    const cue=references[i-number]

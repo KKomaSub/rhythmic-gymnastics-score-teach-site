@@ -1,9 +1,9 @@
-import {studio,periodRun,validFlights} from './flight.mjs?v=261219c'
+import {studio,periodRun,validFlights} from './flight.mjs?v=261219d'
 // At a low camera angle a horizontal hoop projects to two short, almost
 // parallel arcs. Record the thin contrasting rim independently of the
 // circle detector. A line on its own is never a difficulty.
-import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261219c'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219c'
+import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261219d'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261219d'
 const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
 const duration=g=>g.length?g.at(-1).t-g[0].t:0
 const within=(a,b)=>p=>p.t>=a&&p.t<=b
@@ -43,7 +43,10 @@ export function rimPlan(frames,h,seconds){
    sky.add(i/20);times.add(i/20)
   }
  }
- return {legs,jump,sky,times:[...times].sort((a,b)=>a-b)}
+ const rolls=rollPlan(frames,seconds)
+ const original=new Set(times)
+ for(const t of rolls.keys())times.add(t)
+ return {legs,jump,sky,rolls,original,times:[...times].sort((a,b)=>a-b)}
 }
 function rimLine(px,w,h,t,cx,cy,s){
  if(!(s>=13&&s<h*.25))return
@@ -97,8 +100,13 @@ function rimLine(px,w,h,t,cx,cy,s){
 }
 export function rimReader(frames,w,h,plan){
  const legs=[],lines=[],sweeps=[],jump=splitReader(w,h,sweeps)
- const arcs=[],distant=[],sky=[],reader=studio(w,h),view={legs,lines,sweeps,arcs,distant,sky}
+ const arcs=[],distant=[],sky=[],reader=studio(w,h),view={legs,lines,sweeps,arcs,distant,sky,rollEdges:[]}
  return {view,read(px,t){
+  if(plan.rolls?.has(t)){
+   const edge=rollEdge(px,w,h,t,plan.rolls.get(t))
+   if(edge)view.rollEdges.push(edge)
+   if(!plan.original.has(t))return
+  }
   if(plan.sky.has(t)){
    const f=frames.find(f=>Math.abs(f.t-t)<.075&&f.size>.018&&f.size<.064)
    const body=reader.read(px,t)
@@ -137,7 +145,7 @@ export function validRimView(d,seconds,width,height){
  const pos=v=>Number.isFinite(v)&&v>=0&&v<=1
  const band=b=>b==null||Number.isInteger(b.n)&&b.n>=3&&b.n<=480*480&&pos(b.l)&&pos(b.r)&&b.r>=b.l&&
   pos(b.top)&&pos(b.bottom)&&b.bottom>=b.top
- return !!d&&validFlights(d.distant,seconds,width,height)&&Array.isArray(d.sky)&&d.sky.length<=420&&
+ return !!d&&validRollEdges(d.rollEdges,seconds)&&validFlights(d.distant,seconds,width,height)&&Array.isArray(d.sky)&&d.sky.length<=420&&
   d.sky.every((p,i)=>p&&Number.isFinite(p.t)&&p.t>=0&&p.t<=seconds&&(!i||p.t-d.sky[i-1].t>.048)&&
   [p.x,p.y,p.n,p.count,p.score].every(n=>Number.isInteger(n)&&n>=0&&n<=480)&&p.n>=5&&p.count<=p.n&&p.score<=70&&
   Number.isFinite(p.dx)&&Math.abs(p.dx)<=.35)&&Array.isArray(d.arcs)&&d.arcs.length<=1420&&d.arcs.every((p,i)=>p&&Number.isFinite(p.t)&&p.t>=0&&p.t<=seconds&&
@@ -563,6 +571,87 @@ export function edgeFlights({frames,rimView,apparatus,w,h},events){
     ...(axis?{axisRelease:true}:turns.rotations>=3?{extraTurn:true}:{}),
     metric:(axis?'옆돌기와 회전축 변화 / ':'')+'비행 중 '+(axis?2:Math.min(3,turns.rotations))+'회전',
     why:'높은 후프 옆면과 하강 경로 사이에서 상체 너비와 면적이 반복해 변했습니다. 팔을 뻗은 뒤 다시 잡은 후프를 확인했습니다. 화면 전환 중 던지기와 받기는 검토가 필요합니다.'})
+ }
+ return out
+}
+
+// A close camera can crop the apex of the throw. Inspect the rim near
+// both edges of the flight only after finding successive inversions.
+function rollGroups(frames){
+ const dips=chunks(frames.filter(f=>f.conf>.26&&!f.anchor&&f.hips.y>.54&&
+  f.tilt>=135&&f.shoulders.y>f.hips.y+.55*f.size),.24)
+ const sequences=[]
+ for(const g of dips){
+  const p=g.reduce((a,b)=>a.tilt>b.tilt?a:b)
+  const last=sequences.at(-1)?.at(-1)
+  if(!last||p.t-last.t>1.04||p.t-last.t<.37||
+    !frames.some(f=>f.t>last.t&&f.t<p.t&&f.tilt<51&&f.conf>=.28))sequences.push([])
+  sequences.at(-1).push(p)
+ }
+ return sequences.filter(g=>g.length>=2&&g.length<=4&&g[0].tilt>153)
+}
+export function rollPlan(frames,seconds){
+ const net=new Map()
+ for(const g of rollGroups(frames)){
+  const size=median(g.map(p=>p.size))
+  for(const f of [g[0],g.at(-1)]){
+   const release=f===g[0]
+   const a=release?f.t-1.16:f.t-.19,b=release?f.t-.29:f.t+.67
+   for(let j=Math.max(0,Math.round(a*20));j<=b*20&&net.size<155&&j/20<seconds;j++){
+    const near=frames.filter(p=>Math.abs(p.t-j/20)<.16&&p.conf>.26)
+    if(near.length)net.set(j/20,{size:size*.64,hips:{x:median(near.map(p=>p.hips.x)),y:median(near.map(p=>p.hips.y))}})
+   }
+  }
+ }
+ return net
+}
+export function rollEdge(px,w,h,t,p){
+ const q=brightLine(px,w,h,t,p)
+ if(!q||q.score<19||q.count<.72*q.n)return
+ return {t,x:q.x/w,y:q.y/h,len:q.n/h,score:q.score}
+}
+function validRollEdges(rows,seconds){
+ return rows==null||Array.isArray(rows)&&rows.length<=155&&rows.every((p,i)=>p&&
+  Number.isFinite(p.t)&&p.t>=0&&p.t<=seconds&&(!i||p.t-rows[i-1].t>.048)&&
+  [p.x,p.y,p.len].every(n=>Number.isFinite(n)&&n>0&&n<=1)&&p.y<=.43&&
+  Number.isInteger(p.score)&&p.score>=19&&p.score<=70)
+}
+export function rollFlightsClose({frames,rimView,apparatus,cycle},events){
+ const out=[],edges=rimView?.rollEdges
+ if(!edges?.length||cycle==='2022'||!frames.length)return out
+ const r=frames[0].ratio
+ for(const g of rollGroups(frames)){
+  const a=g[0],b=g.at(-1)
+  const poses=frames.filter(within(a.t-.48,b.t+.55))
+  if(poses.some((p,i)=>i&&p.t-poses[i-1].t>.245)||
+    g.slice(0,2).some(q=>!poses.some(p=>Math.abs(p.t-q.t)<.22&&p.wrist&&p.wrist.y>p.hips.y+.89*p.size))||
+    poses.some(f=>f.t>a.t&&f.t<b.t&&f.anchor))continue
+  const first=edges.filter(p=>p.t>=a.t-1.16&&p.t<=a.t-.34&&p.score>=19)
+  const last=edges.filter(p=>p.t>=b.t-.09&&p.t<=b.t+.58&&p.score>=29)
+  const up=first.find(p=>p.score>=37&&p.y<.16&&first.some(q=>q.t<p.t&&p.t-q.t<.115&&
+    q.y-p.y>1.18*p.len&&Math.abs(p.x-q.x)*r<1.45*p.len))
+  const down=last.find(p=>p.y<.16&&last.some(q=>q.t>p.t&&q.t-p.t<.115&&
+    q.y-p.y>1.16*p.len&&Math.abs(p.x-q.x)*r<1.32*p.len))
+  if(!up||!down||down.t-up.t<1.84||down.t-up.t>3.21||
+    veto([...events,...out],up.t-.18,down.t+.51,['daThrow','daCatch','daAxis']))continue
+  const launch=frames.find(f=>Math.abs(f.t-up.t)<.19&&f.tilt<28&&f.conf>.46&&
+   f.wrist&&f.wrist.y<f.shoulders.y-.21*f.size&&Math.abs(f.wrist.x-up.x)*r<1.6*f.size)
+  if(!launch||!apparatus.some(p=>p.r&&p.t>=launch.t-.86&&p.t<=launch.t&&p.count>=25&&
+    Math.abs(p.x-launch.hips.x)*r<2.6*launch.size))continue
+  const catchPose=frames.filter(f=>f.t>=down.t&&f.t<down.t+.51&&f.conf>.33&&!f.anchor&&
+   f.tilt>55&&f.tilt<110&&f.wrist&&f.wrist.y<f.hips.y-.62*f.size&&
+   Math.abs(f.wrist.x-down.x)*r<1.2*f.size)
+  if(catchPose.length<2||duration(catchPose)<.08)continue
+  const end=catchPose.at(-1).t,body=poses.filter(within(a.t,end))
+  // Count a complete return to upright. The final tuck into a floor
+  // catch is not by itself proof of another 360° or of a series bonus.
+  const complete=g.filter((f,i)=>body.some(p=>p.t>f.t&&p.t<(g[i+1]?.t??end)&&p.tilt<44&&
+   body.some(q=>q.t>f.t&&q.t<p.t&&q.tilt>62&&q.tilt<112&&q.shoulders.y>f.hips.y)))
+  if(complete.length<2||complete[0]!==a||complete[1]!==g[1])continue
+  out.push({code:'risk',start:Math.min(launch.t,up.t),end,t:g[1].t,...g[1].hips,
+    ...(complete.length>=3?{extraTurn:true}:{}),
+    metric:'연속 구르기 '+Math.min(3,complete.length)+'회 / 비행 '+(down.t-up.t).toFixed(2)+'초 이상',
+    why:'후프 테두리가 화면 위로 올라갔다가 내려오고 손이 받는 위치에 도달했습니다. 상체가 다시 선 구르기만 셌습니다. 화면 밖 높이와 받기를 확인하세요.'})
  }
  return out
 }

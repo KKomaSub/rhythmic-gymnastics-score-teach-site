@@ -221,10 +221,10 @@ export function equipment(type,duration=Infinity){
  const canvas=document.createElement('canvas'),side=240
  canvas.width=canvas.height=side
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),gray=new Uint8Array(side*side)
- const tracks=[],rims=[]
- let last=-1,lastRing=-1,recentRing=-1
+ const tracks=[],rims=[],ringTracks=[]
+ let last=-1,lastRing=-1,recentRing=-1,lastDetail=-1,recentDetail=-1
  return {
-  tracks,rims,falls:falling?.events||[],
+  tracks,rims,ringTracks,falls:falling?.events||[],
   read(src,f,joints){
    if(!f||!joints||f.t-last<.085||f.conf<.36)return
    last=f.t
@@ -254,11 +254,20 @@ export function equipment(type,duration=Infinity){
    let ring
    // Sample an observed rim more often, as a release can reach the
    // floor within two ordinary ring searches.
-   if(type!=='곤봉'&&f.t-lastRing>=(f.t-recentRing<=.37||f.wide>110||f.tilt>72 ? .085 : .145)){
-    lastRing=f.t
+   // The automatic selector needs a strict sample to avoid round
+   // background objects. Once it selects hoop, use the full detail
+   // stream. Keep both clocks so an ambiguous rim cannot affect club
+   // selection or suppress the next frame of a real hoop flight.
+   const due=(at,seen)=>f.t-at>=(f.t-seen<=.37||f.wide>110||f.tilt>72 ? .085 : .145)
+   const strict=type!=='곤봉'&&due(lastRing,recentRing)
+   const detail=type==='자동'&&due(lastDetail,recentDetail)
+   if(strict||detail){
+    if(strict)lastRing=f.t
+    if(detail)lastDetail=f.t
     const shoulders=point([f.shoulders.x,f.shoulders.y]),hips=point([f.hips.x,f.hips.y]),head=f.head&&point([f.head.x,f.head.y])
     ring=hoop(gray,side,side,size*side/span,hands,(p,r)=>overlapsHead(p,r,head,shoulders,hips))
-    if(type==='자동'&&ring?.count<31)ring=null
+    if(detail&&ring)record({...ring},true)
+    if(!strict||type==='자동'&&ring?.count<31)ring=null
    }
    if(ring)record(ring)
    else if(type!=='후프'){
@@ -269,13 +278,14 @@ export function equipment(type,duration=Infinity){
      record(p)
     }
    }
-   function record(p){
+   function record(p,detailOnly=false){
     if(p.r){
      // Retain an observed rim after release. An absent rim is never a loss.
      const offsets=hands.map(hand=>distance(p,hand)/p.r-1)
      const gap=Math.min(...offsets.map(Math.abs))
-     if(gap>.64&&(f.t-recentRing>.44||p.count<32))return
-     recentRing=f.t
+     if(gap>.64&&(f.t-(detailOnly?recentDetail:recentRing)>.44||p.count<32))return
+     if(detailOnly)recentDetail=f.t
+     else recentRing=f.t
      p.hands=hands.length===2?offsets.reduce((mask,v,i)=>mask|(Math.abs(v)<.22?1<<i:0),0):null
      const contacts=hands.filter((h,i)=>Math.abs(offsets[i])<.23)
      p.behind=contacts.length===1&&contacts[0].behind
@@ -289,7 +299,8 @@ export function equipment(type,duration=Infinity){
     const x=(x0+p.x*span/side)/src.width,y=(y0+p.y*span/side)/src.height
     if(x<0||x>1||y<0||y>1)return
     const inside=p.r?[0,1,6,7,8,9,10,11].filter(i=>joints[i]&&distance(point(joints[i]),p)<.91*p.r).length:0
-    tracks.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
+    const dest=detailOnly?ringTracks:tracks
+    dest.push({...p,inside,x,y,bx:(x-f.hips.x)*f.ratio/f.size,by:(y-f.hips.y)/f.size,r:p.r?span*p.r/side/src.height:0,t:f.t,size:f.size,ratio:f.ratio})
    }
   }
  }

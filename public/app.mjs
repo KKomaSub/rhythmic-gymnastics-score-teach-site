@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219c'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219c'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219c'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219c'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219d'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219d'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219d'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219d'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261219c',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261219d',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -103,6 +103,11 @@ function guide(e){
  }
  if((e.code==='handReview'||e.code==='support'&&!e.manual)&&state.kind!=='data'){
   const ok=make('button','','안무상 접촉으로 정정')
+  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
+  verify.append(ok)
+ }
+ if(e.code==='drop0'&&!e.manual&&e.action==='곤봉 제자리 회수'&&state.kind!=='data'){
+  const ok=make('button','','안무상 내려놓기로 정정')
   ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
   verify.append(ok)
  }
@@ -576,7 +581,7 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||!measurements.objectView&&['볼','곤봉'].includes(type)&&measurements.cycle!=='2022'||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
+     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.farRibbon||!measurements.coils||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||(!measurements.objectView||type==='곤봉'&&!measurements.objectView.rods)&&['볼','곤봉'].includes(type)&&measurements.cycle!=='2022'||!measurements.rimView?.rollEdges&&type==='후프'||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
       progress('수구와 경계선 분석 중')
       try{
@@ -613,7 +618,7 @@ $('#start').onsubmit=async event=>{
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='data')return openMeasurements(file)
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-9-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-11-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  if(['pose','tab'].includes(method)&&$('#cycle').value==='2022'){
   s.cycle='2022';s.edition='FIG 2022–2024 난도';s.table=rules;s.source=pdf
  }
