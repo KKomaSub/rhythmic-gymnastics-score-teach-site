@@ -193,3 +193,41 @@ export function readResultsTable(text){
  if(!checkStrip([v.d,v.a,v.e,v.p],'AE',v.total))return
  return {...v,name:'직접 입력한 점수표',pasted:true}
 }
+
+// Horizontal results are matched by an explicit selection. Never zip rows
+// to a list of files. A missing athlete would shift all later comparisons.
+export function readRankings(text){
+ if(typeof text!=='string'||text.length>16000)return []
+ const result=[]
+ const number=s=>/^\d{1,2}([.,]\d{1,3})?$/.test(s)?Math.round(+s.replace(',','.')*1000):NaN
+ let columns
+ for(const line of text.normalize('NFKC').split(/\r?\n/)){
+  const cells=line.replace(/[*_`]/g,'').trim().replace(/^\||\|$/g,'').split(/[|\t]/).map(s=>s.trim())
+  while(cells.length&&!cells.at(-1))cells.pop()
+  if(cells.length<3)continue
+  const keys=cells.map(s=>s.toLowerCase().replace(/\s/g,''))
+  if(/순위|rank/.test(keys[0])){
+   columns=keys.slice(2).join('/')
+   continue
+  }
+  const [place,athlete,...scores]=cells
+  if(!/^\d{1,3}\s*위?$/.test(place)||!athlete||athlete.length>80)continue
+  let body,app,d,a,e,p,total
+  if(scores.length===1){
+   if(columns&&!/^총점\(db\/da\/a\/e\)$/.test(columns))continue
+   const parts=scores[0].match(/^([\d.,]+)\s*점?\s*\(\s*([\d.,]+)\s*\/\s*([\d.,]+)\s*\/\s*([\d.,]+)\s*\/\s*([\d.,]+)\s*\)$/)
+   if(!parts)continue
+   ;[total,body,app,a,e]=parts.slice(1).map(number)
+   d=body+app
+   // The compact form gives no penalty. Only accept a balanced zero.
+   p=0
+  }else{
+   if(scores.length!==7||!/^db\/da\/d\/a\/e\/(pen|p|penalty|벌점)\/(총점|total)$/.test(columns))continue
+   ;[body,app,d,a,e,p,total]=scores.map((s,i)=>number(i===5?s.replace(/^[-−]\s*/,''):s))
+  }
+  if(body+app!==d||!checkStrip([d,a,e,p],'AE',total))continue
+  const name=place.replace(/\s*위$/,'')+'위 '+athlete
+  result.push({body,app,d,a,e,p,total,name,pasted:true})
+ }
+ return result
+}

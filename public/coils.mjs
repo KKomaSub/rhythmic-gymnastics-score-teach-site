@@ -1,4 +1,4 @@
-import {lightLevel} from './performance.mjs?v=261219d'
+import {lightLevel} from './performance.mjs?v=261219e'
 // A roll can hide both wrists and reverse the pose landmarks. Around a
 // low, folded pose, inspect the carpet, moving leg and adjacent ribbon
 // separately. Keep only normalized geometry. Insufficient contrast is a miss.

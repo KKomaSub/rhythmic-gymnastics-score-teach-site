@@ -6,11 +6,13 @@ import {replayMeasurements} from './public/analyze.mjs'
 import {scorecard,discrepancies} from './public/score.mjs'
 
 const panels=['body','app','d','a','e','p','total']
-export function predict(raw){
+import {estimatePanel} from './public/panel-model.mjs'
+export function predict(raw,options={}){
  const {summary,score,events,truth,result,...input}=raw.measurements||raw
  const r=replayMeasurements(input)
  const card=scorecard(r.events,undefined,r.range)
- return {type:r.type,values:card.has?card.result:null}
+ const values=options.estimate?estimatePanel(input,r.music,card):card.has?card.result:null
+ return {type:r.type,values:values??null}
 }
 function official(expected){
  const values={}
@@ -56,7 +58,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  const manifest=read(path)
  const paths=manifest.map(m=>resolve(dirname(path),m.file))
  if(new Set(paths).size!==paths.length)throw Error('중복 측정 파일')
- const predictions=paths.map(p=>predict(read(p)))
+ const predictions=paths.map(p=>predict(read(p),{estimate:process.argv.includes('--estimate')}))
  const report=compare(predictions,manifest.map(m=>m.expected))
  console.log(JSON.stringify(report,null,2))
  if(process.argv.includes('--require-exact')&&!report.allExact)process.exitCode=1

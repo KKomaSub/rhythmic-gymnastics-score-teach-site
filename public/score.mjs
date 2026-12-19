@@ -1,5 +1,7 @@
-import {scoreImage,validationPanel,readResultsTable} from './panel.mjs?v=261219d'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219d'
+import {confirmations} from './review.mjs?v=261219e'
+import {estimatePanel,trainingSummary} from './panel-model.mjs?v=261219e'
+import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261219e'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219e'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -276,12 +278,50 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   section.append(build('summary',label+' '+rows.length+'건'),...rows)
   details.append(section)
  }
- addExtras('검토 중',pending.map(e=>scene(e,'합계 제외')))
+ const queue={app:[],a:[],e:[],body:[],other:[]}
+ for(const e of pending){
+  const choices=(confirmations[e.code]||[]).map(([code])=>component({code},rules[code])).filter(Boolean)
+  const key=['app','a','body','e'].find(k=>choices.includes(k))||'other'
+  queue[key].push(e)
+ }
+ for(const [k,label] of Object.entries({app:'수구난도 검토',a:'예술 감점 검토',e:'실시 감점 검토',body:'신체난도 검토',other:'기타 검토'})){
+  addExtras(label,queue[k].sort((a,b)=>a.t-b.t).map(e=>scene(e,'합계 제외')))
+ }
  addExtras('제외된 판정',[...s.skipped].map(([e,why])=>scene(e,why)))
 }
 // Comparison values are never persisted, and never become scoring events.
 const references=new WeakMap()
-function compareImage(state,s){
+const panelsByState=new WeakMap()
+function competitionEstimate(state,s){
+ if(!state.measurements||state.kind==='demo'||state.points?.cycle==='2022'||state.points?.timing||
+    state.edited||state.events.some(e=>e.manual)||s.from!==(state.autoRange?.from??0)||
+    s.to!==(state.autoRange?.to??Infinity))return
+ const previous=panelsByState.get(state)
+ if(previous?.measurements===state.measurements&&previous.events===state.events)return previous.value
+ const value=estimatePanel(state.measurements,state.music,s)
+ panelsByState.set(state,{measurements:state.measurements,events:state.events,value})
+ return value
+}
+let lastEstimate
+function displayEstimate(state,s,open){
+ const block=q('panelEstimate'),cells=q('estimateCells')
+ const result=competitionEstimate(state,s)
+ block.hidden=!result
+ if(!result||lastEstimate!==state)block.open=false
+ lastEstimate=state
+ cells.replaceChildren()
+ if(!result)return
+ for(const [key,title] of [['body','신체 DB + R'],['app','수구 DA'],['d','난도 D'],['a','예술 A'],['e','실시 E'],['p','벌점 P'],['total','참고 총점']]){
+  const cell=build('div','','est-'+key)
+  cell.append(build('span',title),build('b',fmt(result[key])))
+  cells.append(cell)
+ }
+ const info=trainingSummary()
+ q('estimateNote').textContent='선수 '+info.groups+'명, '+info.samples+'경기로 추정한 값입니다. 선수를 한 명씩 빼고 검증한 총점 평균 절대오차는 '+info.cv.total.toFixed(3)+'점입니다. 비슷한 수준의 점수에 몰릴 수 있습니다. 일반 대회와 연습 영상에는 적용하지 마세요.'
+ q('estimateCompare').onclick=()=>{open();q('compare').open=true;q('pastePanel').focus()}
+ return result
+}
+function compareImage(state,s,estimate){
  const block=q('compare'),pick=q('pickPanel'),file=q('panelFile'),view=q('comparison')
  block.hidden=state.kind==='demo'||!s.has
  block.open=references.has(state)
@@ -320,7 +360,7 @@ function compareImage(state,s){
    view.append(build('p',detail.indivisible.map(k=>fields[k]).join(' 및 ')+' 기준점수에는 0.1점 미만의 단위가 있습니다. 현재 영상 분석은 한 목록의 감점을 0.1점 단위로 합산합니다.'))
   const table=build('table','')
   const head=table.createTHead().insertRow()
-  for(const text of ['항목','영상 추정',other.totalOnly?'기준 총점':'점수표','추정 차이'])head.append(build('th',text))
+  for(const text of ['항목','장면 합계',other.totalOnly?'기준 총점':'점수표','추정 차이'])head.append(build('th',text))
   const body=table.createTBody()
   for(const [k,label] of [...(split?[['body','신체'],['app','수구']]:[]),['d','난도'],['a','예술'],['e','실시'],['p','벌점'],['total','합계']]){
    if(!Number.isInteger(other[k]))continue
@@ -328,15 +368,53 @@ function compareImage(state,s){
    row.append(build('th',label),build('td',fmt(s.result[k])),build('td',fmt(other[k])),
     build('td',(delta>0?'+':'')+fmt(delta),delta?'different':''))
   }
-  view.append(table)
+  const intro=view.querySelector('[data-exact]')
+  if(intro)intro.after(table)
+  else view.append(table)
+  if(estimate){
+   const detail=build('details','','estimateDiff')
+   detail.open=q('panelEstimate').open
+   detail.append(build('summary','국제대회 참고 추정과 비교'))
+   const otherTable=table.cloneNode(false)
+   const head=otherTable.createTHead().insertRow()
+   for(const label of ['항목','참고 추정','점수표','차이'])head.append(build('th',label))
+   const body=otherTable.createTBody()
+   for(const [k,title] of Object.entries({body:'신체',app:'수구',d:'난도',a:'예술',e:'실시',p:'벌점',total:'합계'})){
+    if(!Number.isInteger(other[k]))continue
+    const row=body.insertRow(),delta=estimate[k]-other[k]
+    row.append(build('th',title),build('td',fmt(estimate[k])),build('td',fmt(other[k])),
+     build('td',(delta>0?'+':'')+fmt(delta),delta?'different':''))
+   }
+   detail.append(otherTable,build('p','참고 추정은 별도 통계값입니다. 점수표를 바꿔도 두 분석 결과는 유지됩니다.'))
+   table.after(detail)
+  }
  }
  display()
+ const picker=q('rankChoice')
+ const clearChoice=()=>{picker.hidden=true;picker.replaceChildren();picker.onchange=null}
+ clearChoice()
  const pasted=q('pastePanel'),apply=q('usePanel'),reset=q('resetPanel')
  pasted.value=''
  let request=0
+ pasted.oninput=()=>{request++;pick.disabled=false;clearChoice();references.delete(state);view.replaceChildren()}
  apply.onclick=()=>{
   request++;pick.disabled=false
-  const panel=readResultsTable(pasted.value)
+  clearChoice()
+  const rows=readRankings(pasted.value)
+  if(rows.length>1){
+   references.delete(state)
+   view.textContent='점수표에서 지금 본 경기를 선택하세요. 인식한 행 '+rows.length+'개'
+   picker.hidden=false
+   picker.add(new Option('선수와 점수 선택',''))
+   rows.forEach((r,i)=>picker.add(new Option(r.name+'  '+fmt(r.total),String(i))))
+   picker.onchange=()=>{
+    references.delete(state)
+    if(picker.value!=='')references.set(state,rows[Number(picker.value)])
+    display()
+   }
+   return
+  }
+  const panel=rows[0]||readResultsTable(pasted.value)
   if(!panel){
    references.delete(state)
    view.textContent='D, A, E, P, 총점과 합계를 확인하세요. DB와 DA는 두 항목을 함께 입력하세요.'
@@ -345,7 +423,7 @@ function compareImage(state,s){
   references.set(state,panel);display()
  }
  reset.onclick=()=>{
-  request++;pick.disabled=false;references.delete(state);pasted.value='';view.replaceChildren()
+  request++;clearChoice();pick.disabled=false;references.delete(state);pasted.value='';view.replaceChildren()
  }
  pick.disabled=false
  pick.onclick=()=>{file.value='';file.click()}
@@ -353,6 +431,7 @@ function compareImage(state,s){
   const image=file.files[0]
   if(!image)return
   const id=++request
+  clearChoice()
   pick.disabled=true;view.textContent='점수표 읽는 중'
   let panel
   const json=/[.]json$/i.test(image.name)||image.type==='application/json'
@@ -471,12 +550,13 @@ export function showScore(state,lookup,save,go,render,s,pending){
   const start=['a','e'].filter(k=>!s.entries[k].length&&!(sparse&&k==='e')).map(k=>fields[k])
   if(start.length)notes.push(start.join(', ')+' 감점 미검출')
  }
- if(s.from>0||s.to<Infinity)notes.push(clock(s.from)+' ~ '+clock(Math.min(state.duration,s.to)))
+ if(s.from>0||s.to<Infinity)notes.push((state.autoRange?.broadcast&&!state.points?.timing?'중계 구간 추정  ':'')+clock(s.from)+' ~ '+clock(Math.min(state.duration,s.to)))
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
+ const estimate=displayEstimate(state,s,openPanel)
  function openPanel(key){
   evidence(s,lookup,go,dialog,pending,state.music,coverage,state)
-  compareImage(state,s)
+  compareImage(state,s,estimate)
   rangeControls(state,lookup,save,render,dialog)
   const panels=key==='d'?['body','app']:[key]
   dialog.showModal();dialog.scrollTop=0

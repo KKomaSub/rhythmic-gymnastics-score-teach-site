@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219d'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219e'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -9,6 +9,10 @@ export const confirmations={
  dropPath:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침']],
  dropLoose:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침'],['daFloorRoll','구르기 기준 2개 충족']],
  rhythmReview:[['rhythm','강세 불일치']],
+ kneeReview:[['supportKnee','지지 무릎 굽힘']],
+ coilReview:[['daSpiral','나선과 기준 충족'],['daSnake','물결과 기준 충족'],['ribbon','무늬 불균형']],
+ rimReview:[['daHoop','통과와 기준 충족'],['daRoll','큰 구르기와 기준 충족']],
+ ballArcReview:[['daSmall','같은 순간에 두 기준 충족']],
  bounceReview:[['daBounce','두 기준 확인']],
  hoopAxisReview:[['daAxis','손 분리와 축 회전 확인']],
  floorRollReview:[['daFloorRoll','기준 2개 충족']],

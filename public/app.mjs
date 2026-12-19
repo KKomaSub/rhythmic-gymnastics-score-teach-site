@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219d'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219d'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219d'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219d'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219e'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219e'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219e'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219e'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261219d',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261219e',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -103,17 +103,17 @@ function guide(e){
  }
  if((e.code==='handReview'||e.code==='support'&&!e.manual)&&state.kind!=='data'){
   const ok=make('button','','안무상 접촉으로 정정')
-  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
+  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);state.edited=true;changeFilter();save()}
   verify.append(ok)
  }
  if(e.code==='drop0'&&!e.manual&&e.action==='곤봉 제자리 회수'&&state.kind!=='data'){
   const ok=make('button','','안무상 내려놓기로 정정')
-  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
+  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);state.edited=true;changeFilter();save()}
   verify.append(ok)
  }
  if(actions.length&&['dropPath','dropLoose','dropFinalReview','dropReview'].includes(e.code)){
   const ok=make('button','','놓침 아님')
-  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
+  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);state.edited=true;changeFilter();save()}
   verify.append(ok)
  }
  if(verify.childElementCount)verify.prepend(make('span','','확인 후 기록'))
@@ -618,7 +618,7 @@ $('#start').onsubmit=async event=>{
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='data')return openMeasurements(file)
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-11-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-12-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  if(['pose','tab'].includes(method)&&$('#cycle').value==='2022'){
   s.cycle='2022';s.edition='FIG 2022–2024 난도';s.table=rules;s.source=pdf
  }
@@ -770,7 +770,7 @@ function manual(target,suggestion){
 $('#add').onclick=manual
 $('#remove').onclick=()=>{
  if(!editing)return
- state.events=state.events.filter(e=>e!==editing)
+ state.events=state.events.filter(e=>e!==editing);state.edited=true
  $('#manual').close();changeFilter();save()
 }
 $('#record').onsubmit=e=>{
@@ -797,7 +797,7 @@ $('#record').onsubmit=e=>{
  }
  const merged=reconcile([entry,...state.events.filter(e=>e!==editing)])
  const chosen=merged.duplicates.get(entry)||entry
- if(merged.events.includes(entry))state.events=merged.events
+ if(merged.events.includes(entry)){state.events=merged.events;state.edited=true}
  openScene(chosen);save();status(merged.duplicates.size?'같은 장면의 중복 판정은 한 번만 반영합니다.':'');$('#manual').close();thumbs(state)
 }
 options();reset(sample())

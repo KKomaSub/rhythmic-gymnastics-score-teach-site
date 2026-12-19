@@ -278,4 +278,22 @@ details[open]>summary.scoreRowTitle>span:after{transform:rotate(225deg);vertical
 
 #compare label[for=pastePanel]{display:block;font-weight:650;font-size:13px;margin-top:10px}
 #pastePanel{display:block;box-sizing:border-box;resize:vertical;min-height:76px;width:100%;padding:9px 11px;margin:5px 0 9px;border:1px solid #cbd7d5;border-radius:10px;font:inherit;font-size:14px;color:inherit;background:#fff}
-#compare button{margin-bottom:5px}
+#compare button{margin:0 3px 5px 0;padding:6px 9px;background:#f2f5f7;border-radius:7px;font-size:12px}
+#rankChoice{width:100%;max-width:100%;margin:6px 0 2px;font-size:14px}
+#panelEstimate{background:#f3faf8;border-top:1px solid #d9ebe5;padding:0 clamp(16px,3vw,34px);color:#1a4741}
+#panelEstimate summary,#comparison .estimateDiff summary{font-size:14px;font-weight:720;cursor:pointer;padding:12px 0;color:#126154}
+#panelEstimate summary small{margin-left:10px;font-weight:500;color:#536d68}
+#estimateCells{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+#estimateCells div{padding:10px 4px;border-radius:8px;background:white;text-align:center;font-size:12px}
+#estimateCells .est-total{color:white;background:#006652}
+#estimateCells b{display:block;font-size:19px}
+#estimateNote{margin:10px 0 6px;font-size:12px;color:#435e58}
+#estimateCompare{margin:0 0 13px;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+#comparison .estimateDiff{margin-top:8px;border-top:1px solid #deece7}
+@media(max-width:720px){
+ #estimateCells{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #estimateCells .est-total{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:10px}
+ #estimateCells b{font-size:17px}
+ #estimateCells div{padding:6px 2px;font-size:11px}
+ #panelEstimate summary small{font-size:11px}
+}
