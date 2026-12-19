@@ -37,7 +37,8 @@ export function compare(predictions,expected){
   const exact=missing.length?null:!different.length
   const detail=discrepancies(values,truth)
   const mismatch=detail&&Object.fromEntries(Object.entries(detail).map(([k,v])=>[k,typeof v==='number'?v/1000:v]))
-  return {index:i+1,type,exact,missing,different,...(mismatch?{mismatch}:{}),score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
+  const totalMatch=Number.isFinite(error.total)?error.total===0:null
+  return {index:i+1,type,exact,totalMatch,missing,different,...(mismatch?{mismatch}:{}),score:values&&Object.fromEntries(panels.map(k=>[k,values[k]/1000])),error}
  })
  const stats={}
  for(const key of panels){
@@ -50,7 +51,7 @@ export function compare(predictions,expected){
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  const path=process.argv[2]
- if(!path)throw Error('node validate-scores.mjs manifest.json [--require-exact]')
+ if(!path)throw Error('node validate-scores.mjs manifest.json [--require-exact] [--require-total]')
  const read=p=>JSON.parse(readFileSync(p,'utf8'))
  const manifest=read(path)
  const paths=manifest.map(m=>resolve(dirname(path),m.file))
@@ -59,4 +60,5 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
  const report=compare(predictions,manifest.map(m=>m.expected))
  console.log(JSON.stringify(report,null,2))
  if(process.argv.includes('--require-exact')&&!report.allExact)process.exitCode=1
+ if(process.argv.includes('--require-total')&&report.rows.some(r=>r.totalMatch!==true))process.exitCode=1
 }

@@ -148,14 +148,18 @@ export async function validationPanel(input,data){
  if(input?.format!=='releve-validation-v1'||!input?.reference||!data?.frames?.length)return
  const {recording,points,name}=input.reference
  if(typeof recording!=='string'||!points||typeof name!=='string'||name.length>96||!name.trim())return
+ // A total-only reference must opt in explicitly. Never infer component
+ // values from the predicted split, or accept a damaged full reference.
+ const limited=input.reference.scope==='total'
+ if(limited&&(Object.keys(points).length!==1||!Object.hasOwn(points,'total')))return
  const values={}
- for(const key of ['body','app','d','a','e','p','total']){
+ for(const key of limited?['total']:['body','app','d','a','e','p','total']){
   const value=points[key]
   if(!Number.isFinite(value)||value<0||value>55||Math.abs(value*1000-Math.round(value*1000))>1e-6)return
   values[key]=Math.round(value*1000)
  }
  const {body,app,d,a,e,p,total}=values
- if(body+app!==d||!checkStrip([d,a,e,p],'AE',total))return
+ if(!limited&&(body+app!==d||!checkStrip([d,a,e,p],'AE',total)))return
  if(recording!==await recordingDigest(data))return
- return {...values,name}
+ return {...values,name,...(limited?{totalOnly:true}:{})}
 }

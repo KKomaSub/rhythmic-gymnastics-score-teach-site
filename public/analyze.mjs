@@ -1,14 +1,14 @@
-import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261218l'
-import {floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261218l'
-import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261218l'
-import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261218l'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261218l'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261218l'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261218l'
-import {axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261218l'
-import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261218l'
-import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261218l'
-import {tracker} from './pose.mjs?v=261218l'
+import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261219a'
+import {floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261219a'
+import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261219a'
+import {rules,validEvents,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261219a'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261219a'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261219a'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261219a'
+import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,musicWindow} from './judging.mjs?v=261219a'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261219a'
+import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261219a'
+import {tracker} from './pose.mjs?v=261219a'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -1559,7 +1559,8 @@ export function resolveTurns(events,frames,balls=[]){
   if(!turn)continue
   const {start,end,count}=turn
   const inside=a=>a.t>=start&&a.t<=end
-  const failed=events.some(a=>inside(a)&&(a.code==='support'||a.code==='fall'||a.code.startsWith('drop')))
+  const failed=events.some(a=>a.t>=e.start&&a.t<=e.end&&(a.code==='support'||a.code==='fall'||a.code.startsWith('drop')))
+  if(failed)continue
   const technical=events.some(a=>rules[a.code]?.[0]==='수구'&&rules[a.code][2]>0&&
    !Number.isFinite(a.dbAt)&&a.start>=start&&a.end<=end&&a.end>a.start)
   const g=balls.filter(inside)
@@ -1572,7 +1573,7 @@ export function resolveTurns(events,frames,balls=[]){
    const w=f?.wrists?.find(q=>q.id===p.hand+11)
    return w&&w.y-p.y>.47*p.r&&w.y-p.y<1.65*p.r&&Math.abs(w.x-p.x)*p.ratio<1.14*p.r
   })
-  const eligible=(technical||palm)&&!failed
+  const eligible=technical||palm
   e.action='팡셰 피벗'
   e.metric='지지발 고정 / '+count+'회전 / '+(eligible?'수구 기술 확인':'수구 기술 미확인')
   e.why=eligible?'같은 지지발로 반대 방향을 거쳐 돌아왔고 회전 중 수구 기술을 확인했습니다.':
@@ -1625,6 +1626,7 @@ export function assessRecording(data){
   !ball.losses.some(b=>Math.abs(e.t-b.t)<.48)&&
   !ball.events.some(b=>b.code.startsWith('drop')&&e.t>=b.start-.12&&e.t<=b.end+.12))
  events.push(...traces,...ball.events,...ball.losses,...fallsHere.map(e=>({...e})))
+ events.push(...rotationSupports(frames,events,rings))
  resolveTurns(events,frames,balls)
  if(type==='리본'){
   events.push(...ribbonFlights(data,events))

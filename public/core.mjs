@@ -216,6 +216,7 @@ export const observations={
  inclineTurn:['회전','다리를 든 회전 확인',0,'다리를 높이 올린 채 방향이 바뀌었습니다. 회전 각도와 손 위치를 확인하세요.'],
  inclineReview:['밸런스','수평 스플릿 확인',0,'다리를 들어 상체를 기울였습니다. 다리 방향과 고정 시간을 확인하세요.'],
  splitSpin:['회전','스플릿 피벗 후보',0,'다리 높이와 발꿈치, 손 위치를 확인하세요.'],
+ handReview:['신체','회전 중 손 지지 확인',0,'손을 바닥에 짚고 균형을 회복했는지 확인하세요.'],
  pencheSpin:['회전','팡셰 피벗 후보',0,'상체를 숙이고 뒷다리를 높이 든 채 회전합니다.'],
  fouetteOpen:['회전','포에테 피벗 다리 열기',0,'지지발과 상체의 방향, 다리 높이를 연속 회전 구간에서 비교합니다.'],
  fouetteSpin:['회전','포에테 피벗 후보',0,'수평으로 든 다리와 상체가 반복해서 방향을 바꿉니다.'],
@@ -257,7 +258,7 @@ const alternatives=[
  ['balanceSmall','balanceMedium'],
  ['passeLow','passeLower'],
  ['knee','supportKnee'],['armReview','elbow'],['slide','axisReview'],
- ['sway','step','support','fall'],[...losses,'dropPath','dropReview','dropLoose','dropFinalReview'],['catch1','catch2','catch3'],['catchHelp','catchBody'],
+ ['sway','step','support','fall','handReview'],[...losses,'dropPath','dropReview','dropLoose','dropFinalReview'],['catch1','catch2','catch3'],['catchHelp','catchBody'],
  ['daSpiral','daSnake','ribbonPattern'],['tail','drag'],['connection','flowReview'],
  ['daClub','daMill','circleReview'],['daHoop','passReview'],
  ['balance','uprightFree','sideHold','sideHelp','frontHeld','frontFree','backHeld','backFree','ringFree','sideReview','inclineReview','highSide'],
@@ -308,7 +309,7 @@ export function reconcile(list){
  // Two separated observations of the same segment in a single long
  // one-leg element still count once (individual E 2.1.1.3). Do not
  // merge across separate DBs, flight phases or acrobatic elements.
- const holds=list.filter(a=>bounded(a)&&bodyCredit(a))
+ const holds=list.filter(a=>bounded(a)&&(bodyCredit(a)||['pencheSpin','splitSpin','inclineTurn'].includes(a.code)))
  const owner=new Map()
  for(const e of list){
   if(points(e)>=0||!(category(e)==='수구'&&!losses.includes(e.code)||
@@ -382,7 +383,7 @@ export function validEvents(list,length,local=false){
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['support','handReview','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events

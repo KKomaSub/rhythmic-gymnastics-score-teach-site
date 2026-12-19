@@ -1,4 +1,4 @@
-import {floorCoverage} from './floor.mjs?v=261218l'
+import {floorCoverage} from './floor.mjs?v=261219a'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -6,6 +6,71 @@ const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
 const dist=(a,b,f)=>Math.hypot((a.x-b.x)*f.ratio,a.y-b.y)/f.size
 const span=a=>a.length?a.at(-1).t-a[0].t:0
 const stable=(a,b)=>Math.abs(a.size/b.size-1)<.34&&dist(a.hips,b.hips,b)<.84
+// Individual DB 12.2.4 and E 2.1.7. The wrist landmark sits above the
+// palm. Estimate the local mat from actual foot contacts either side of
+// the press, never from the bottom of the image or a hoop contour.
+const leaningTurns=new Set(['pencheSpin','pencheTurn','raffaeli','inclineTurn',
+ 'splitSpin','splitPivotHeld','splitPivotFree'])
+export function rotationSupports(frames,events,rings=[]){
+ const out=[]
+ for(const turn of events){
+  if(!leaningTurns.has(turn.code)||!(turn.end-turn.start>=.65))continue
+  const within=e=>e.t>=turn.start&&e.t<=turn.end
+  if(events.some(e=>within(e)&&['support','fall'].includes(e.code)))continue
+  const zone=frames.filter(f=>f.t>=turn.start-.25&&f.t<=turn.end+1.3&&
+    f.hips&&f.shoulders&&f.size>0&&f.ratio>0)
+  const feet=zone.flatMap(f=>(f.contacts||[]).filter(p=>p.id>=27&&p.id<=32)
+   .map(p=>({...p,t:f.t})))
+  const candidates=[]
+  for(const id of [15,16]){
+   const side=id===15?'왼쪽':'오른쪽'
+   const presses=[]
+   for(const f of zone){
+    const p=f.contacts?.find(w=>w.id===id)
+    if(!p||!(f.tilt>=66&&f.tilt<=139)||f.t<turn.start||f.t>turn.end+.35)continue
+    let g=presses.at(-1)
+    if(!g||f.t-g.at(-1).t>.155){g=[];presses.push(g)}
+    g.push({t:f.t,f,p})
+   }
+   for(const g of presses){
+    const {t,f,p}=g[0],end=g.at(-1).t
+    if(!within(f)||t-turn.start<.42||span(g)<.06||span(g)>.48)continue
+    const prev=feet.findLast(q=>q.t<=t&&t-q.t<=1.1),next=feet.find(q=>q.t>=end&&q.t-end<=.95)
+    if(!prev||!next||dist(prev,next,f)>.95||dist(p,prev,f)>1.3||dist(p,next,f)>1.3)continue
+    const ground=s=>prev.y+(next.y-prev.y)*(s-prev.t)/(next.t-prev.t)
+    if(!g.every(a=>dist(p,a.p,f)<.23&&(ground(a.t)-a.p.y)/f.size>=-.13&&
+      (ground(a.t)-a.p.y)/f.size<=.27&&a.p.y-a.f.shoulders.y>.43*f.size&&
+      a.p.y-a.f.hips.y>.82*f.size))continue
+    const before=zone.filter(a=>within(a)&&a.t<t),after=zone.filter(a=>a.t>end&&a.t-end<=1.24)
+    // Reject a planted hand for a walkover, a roll, a transition to
+    // kneeling or a continuing series of illusions.
+    const inverted=a=>a.tilt>=148&&a.conf>=.38
+    if(zone.some(a=>a.t>=t-.36&&a.t<=end+.44&&inverted(a))||
+       after.some(a=>a.t-end<.55&&a.hips.y-f.hips.y>.65*f.size)||
+       after.filter(a=>a.conf>=.42&&a.tilt<66&&a.hips.y<=f.hips.y+.18*f.size).length<2||
+       after.some(a=>within(a)&&a.wide>=145&&a.tilt>=80&&a.conf>.42))continue
+    const lifted=before.filter(a=>a.wide>=130&&a.tilt>=62&&a.tilt<=142&&a.conf>=.32)
+    if(!lifted.length||t-lifted.at(-1).t>.45)continue
+    const down=before.filter(a=>t-a.t<=.31&&a.wrists?.some(w=>w.id===id&&
+     p.y-w.y>.5*f.size&&Math.abs(w.x-p.x)*f.ratio<1.35*f.size))
+    const arm=g.filter(({f:a,p:contact})=>a.wristSide===side&&a.wrist?.visibility>=.55&&dist(contact,a.wrist,a)<.12&&
+      a.elbowAngle>=55&&a.elbowAngle<=157&&a.conf>=.25)
+    const held=rings.some(r=>r.t>=t-.08&&r.t<=end+.08&&Number.isInteger(r.hands)&&
+     (r.hands&(id===15?1:2))&&Math.abs(Math.hypot((p.x-r.x)*f.ratio,p.y-r.y)-r.r)<.35*f.size)
+    const clear=!held&&arm.length>=2&&down.length>=2&&span(down)>=.055&&
+     span(lifted)>=.32&&g.some(a=>a.f.conf>=.4)&&g.every(a=>dist(p,a.p,f)<.14)
+    candidates.push({code:clear?'support':'handReview',t,start:t,end,x:p.x,y:p.y,side,
+     radius:Math.min(.10,.8*f.size),action:'회전 중 손 짚기',
+     metric:side+' 손목 / 바닥 높이 '+g.length+'프레임 / '+span(g).toFixed(2)+'초',
+     why:clear?'회전 중 손이 급히 내려가 바닥 높이에 멈춘 뒤 상체가 일어났습니다. 균형을 잃고 손으로 지지한 것으로 추정해 회전 난도를 제외했습니다.':
+      '손목이 바닥 높이에 머물렀습니다. 균형을 잃어 체중을 실었는지 확인하세요.'})
+   }
+  }
+  const best=candidates.find(e=>e.code==='support')||candidates[0]
+  if(best)out.push(best)
+ }
+ return out
+}
 function supine(f){
  return f.conf>=.34&&f.tilt>=66&&f.tilt<=111&&f.size>=.022&&
   !f.anchor&&f.height<.32&&!(f.wide>39)&&!(f.bend<140)&&
@@ -276,6 +341,7 @@ export function localMeter(notes,t){
  }
  return best
 }
+const syncWindow=.13
 export function phraseMarks(hits,notes){
  const marks=[]
  for(const h of hits){
@@ -292,12 +358,31 @@ export function phraseMarks(hits,notes){
   // very weak onset alone should not outweigh a clearly accented beat.
   const distance=p=>Math.min(Math.abs(h.t-p.t),Math.abs(h.t-(p.bass??p.t)))
   const alternative=near.some(p=>p.power>=Math.max(.52*power,.4*major)&&distance(p)<.133)
-  const on=abs<.13||alternative||pulse&&Math.abs(pulse.offset)<Math.min(.104,.27*pulse.period)
+  const on=abs<syncWindow||alternative||pulse&&Math.abs(pulse.offset)<Math.min(.104,.27*pulse.period)
   const strong=Math.max(a.power,b.power)>=power*1.15
   marks.push({...h,delta,pulse,on:!!on,strong,gap:b.t-a.t,
-   nearest:Math.min(...near.map(distance))})
+   nearest:Math.min(...near.map(distance)),nearestStrong:Math.min(...usable.map(distance))})
  }
  return marks
+}
+
+// The tempo vote discards weak and closely spaced attacks. It cannot
+// establish that no musical event coincided with a movement. Compare
+// both original bands before charging a gesture. A match to a weak
+// subdivision is ambiguous, not a new vote or a confirmed alignment.
+export function reviewTiming(e,mark,beats,fps){
+ if(e.code!=='rhythm'||!mark||mark.t!==e.t)return e
+ const raw=beats.flatMap(b=>[b,b.low]).filter(b=>b?.strength>.28&&Number.isFinite(b.t))
+ const closest=Math.round(1e6*raw.reduce((d,b)=>Math.min(d,Math.abs(b.t-e.t)),Infinity))/1e6
+ // Half a pose interval plus half an audio bin (50 Hz). Do not widen
+ // the gate on gaps from missing frames or weak onsets.
+ const resolution=.01+(Number.isFinite(fps)&&fps>0 ? .5/Math.max(10,fps) : 0)
+ if(closest>=syncWindow&&!(mark.nearestStrong<syncWindow+resolution-1e-6))return e
+ if(!Number.isFinite(closest))return e
+ return {...e,code:'rhythmReview',
+  metric:'가까운 음 시작과 '+closest.toFixed(2)+'초 차이',
+  why:closest<syncWindow?'동작에 가까운 다른 음이 있습니다. 이 음에 맞춘 동작인지 확인하세요.':
+   '측정 간격을 고려하면 동작과 강세가 어긋났는지 불분명합니다. 음악과 함께 확인하세요.'}
 }
 
 // An entrance, replay or ceremony is not a musical introduction. Look for
@@ -661,10 +746,12 @@ export function artistry(data,events,beats,hits,range,ending,table){
  const window=musicWindow(range,ending,levels,duration)
  const inside=p=>p.t>=window.from&&p.t<=window.to
  const frames=data.frames.filter(inside),tracks=(data.apparatus||[]).filter(inside)
- const notes=attacks(beats.filter(inside)),marks=phraseMarks(hits.filter(inside),notes)
+ const played=beats.filter(inside)
+ const notes=attacks(played),marks=phraseMarks(hits.filter(inside),notes)
  const report={marks,window,faults:[]}
  if(span(notes)<6)return report
- const off=marks.length>=5?phrasingFaults(marks,events,levels):[]
+ const off=marks.length>=5?phrasingFaults(marks,events,levels)
+  .map(e=>reviewTiming(e,marks.find(m=>m.t===e.t),played,data.fps)):[]
  const links=transitions(frames,tracks,events,notes,levels,window)
  const faults=report.faults=[...off,...links.faults.filter(q=>!off.some(e=>Math.abs(q.t-e.t)<.6))]
  const missed=missedAccents(frames,tracks,events,beats.filter(inside),notes,hits,marks,levels)

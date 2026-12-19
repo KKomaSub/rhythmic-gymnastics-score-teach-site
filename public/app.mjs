@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261218l'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261218l'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261218l'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261218l.1'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219a'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219a'
+import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219a'
+import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219a'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261218l',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261219a',result:card.result,deductions:card.deductions,units:'0.001',
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
@@ -100,6 +100,11 @@ function guide(e){
   const btn=make('button','',text+' '+score(rule({code})[2]))
   btn.onclick=()=>manual(e,code)
   verify.append(btn)
+ }
+ if((e.code==='handReview'||e.code==='support'&&!e.manual)&&state.kind!=='data'){
+  const ok=make('button','','안무상 접촉으로 정정')
+  ok.onclick=()=>{state.events=state.events.filter(a=>a!==e);changeFilter();save()}
+  verify.append(ok)
  }
  if(actions.length&&['dropPath','dropLoose','dropFinalReview','dropReview'].includes(e.code)){
   const ok=make('button','','놓침 아님')

@@ -1,5 +1,5 @@
-import {scoreImage,validationPanel} from './panel.mjs?v=261218l'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261218l'
+import {scoreImage,validationPanel} from './panel.mjs?v=261219a'
+import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219a'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -206,10 +206,14 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
    text.append(build('small',e.metric))
   if(e.code==='turningSplit'&&e.backbend&&s.taken.has(e))
    text.append(build('small','상체 젖히기 추정 +0.200점'))
+  if(e.code==='support'&&!e.manual&&e.action==='회전 중 손 짚기'&&s.taken.has(e)){
+   const without=scorecard(state.events.filter(f=>f!==e),lookup,state.points).result
+   text.append(build('small','회전 난도 제외. 안무상 접촉일 때 총점 '+fmt(without.total)+'점'))
+  }
   if(e.code==='risk'&&s.taken.has(e)&&(e.footRelease||e.legCatch))
    text.append(build('small',[e.footRelease?'시야 밖에서 손 없이 던지기 +0.200점':e.seatedRelease?'손 없이 던지기 +0.100점':'',
     e.legCatch?'손 없이 받기 +0.100점':''].filter(Boolean).join(' / ')))
@@ -244,6 +248,13 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   container.append(heading)
   if(k==='a'&&state.measurements&&!rows.some(e=>/^(character|face|body)/.test(e.code)))
    container.append(build('small','표정과 신체 표현, 동작의 개성은 별도 확인이 필요합니다.'))
+  if(k==='a'){
+   const uncertain=pending.filter(e=>e.code==='rhythmReview')
+   if(uncertain.length){
+    const decided=scorecard(state.events.map(e=>uncertain.includes(e)?{...e,code:'rhythm'}:e),lookup,state.points)
+    container.append(build('small','박자 검토 '+uncertain.length+'건. 모두 감점으로 확인하면 총점 '+fmt(decided.result.total)+'점'))
+   }
+  }
   for(const e of rows.slice().sort((a,b)=>a.t-b.t)){
    const amount=s.taken.get(e)
    container.append(scene(e,(amount>0?'+':'−')+fmt(Math.abs(amount))))
@@ -271,20 +282,23 @@ function compareImage(state,s){
   const other=references.get(state)
   if(!other)return
   const split=Number.isInteger(other.body)&&Number.isInteger(other.app)
-  if(split){
+  if(split||other.totalOnly){
    view.append(build('p',other.name))
-   if(s.from>0||s.to<state.duration){
-    view.append(build('p','영상 전체를 선택하면 검증 파일과 비교할 수 있습니다.'))
+   const from=state.autoRange?.from??0,to=state.autoRange?.to??state.duration
+   if(Math.abs(s.from-from)>.001||Math.abs(Math.min(s.to,state.duration)-to)>.001){
+    view.append(build('p',state.autoRange?.to?'자동으로 찾은 연기 구간을 선택하면 비교할 수 있습니다.':'영상 전체를 선택하면 검증 파일과 비교할 수 있습니다.'))
     return
    }
   }
   const result=s.result
   const diff=k=>fmt(Math.abs(result[k]-other[k]))
   const verified=split&&['body','app','d','a','e','p','total'].every(k=>result[k]===other[k])
-  const status=build('p',!split?'신체와 수구 점수가 없어 난도별 오차를 확인할 수 없습니다.':
+  const status=build('p',other.totalOnly?'총점 절대 오차 '+diff('total')+'점. 항목별 기준점수가 없어 개별 오차는 확인할 수 없습니다.':
+   !split?'신체와 수구 점수가 없어 난도별 오차를 확인할 수 없습니다.':
    verified?'7개 항목의 점수가 모두 일치합니다. 동작별 판정은 별도 확인이 필요합니다.':
    '절대 오차  신체 '+diff('body')+' / 수구 '+diff('app')+' / 총점 '+diff('total'))
   status.dataset.exact=verified?'yes':split?'no':'unknown'
+  status.dataset.totalMatch=result.total===other.total?'yes':'no'
   view.append(status)
   const detail=discrepancies(result,other)
   if(detail?.cancelled>0)
@@ -293,9 +307,10 @@ function compareImage(state,s){
    view.append(build('p',detail.indivisible.map(k=>fields[k]).join(' 및 ')+' 기준점수에는 0.1점 미만의 단위가 있습니다. 현재 영상 분석은 한 목록의 감점을 0.1점 단위로 합산합니다.'))
   const table=build('table','')
   const head=table.createTHead().insertRow()
-  for(const text of ['항목','영상 추정','점수표','추정 차이'])head.append(build('th',text))
+  for(const text of ['항목','영상 추정',other.totalOnly?'기준 총점':'점수표','추정 차이'])head.append(build('th',text))
   const body=table.createTBody()
   for(const [k,label] of [...(split?[['body','신체'],['app','수구']]:[]),['d','난도'],['a','예술'],['e','실시'],['p','벌점'],['total','합계']]){
+   if(!Number.isInteger(other[k]))continue
    const row=body.insertRow(),delta=s.result[k]-other[k]
    row.append(build('th',label),build('td',fmt(s.result[k])),build('td',fmt(other[k])),
     build('td',(delta>0?'+':'')+fmt(delta),delta?'different':''))
@@ -401,7 +416,7 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const incomplete=!demo&&s.has&&duration>=45&&!s.entries.app.length
  const {db,da}=difficultyBreakdown(s)
  const fewBody=!demo&&s.has&&duration>=45&&db.count<2
- const limited=state.apparatus==='리본'&&!demo&&s.has&&duration>=45&&
+ const limited=['리본','후프'].includes(state.apparatus)&&!demo&&s.has&&duration>=45&&
   (da.count<3||db.count<4)
  const airReview=s.entries.app.some(e=>e.airReview)
  const partial=sparse||lowVisibility||incomplete||fewBody||limited||airReview

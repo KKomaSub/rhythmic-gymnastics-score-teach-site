@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261218l'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219a'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -14,6 +14,7 @@ export const confirmations={
  inclineTurn:[['splitPivotHeld','스플릿 보조 1회전'],['splitPivotFree','스플릿 무보조 1회전']],
  inclineReview:[['frontFree','앞 무보조'],['frontHeld','앞 보조'],['sideHold','옆 무보조'],['sideHelp','옆 보조'],...backChoices],
  splitSpin:[['splitPivotHeld','다리 잡고 1회전'],['splitPivotFree','무보조 1회전']],
+ handReview:[['support','손 지지'],['fall','넘어짐']],
  pencheSpin:[['pencheTurn','무보조 1회전']],
  fouetteSpin:[['fouettePair','수평 포에테 2회']],
  passReview:[['daHoop','통과 난도'],['hoopFoot','발 걸림']],
@@ -42,6 +43,8 @@ export function sceneLists(events,card,canReview){
   // no time span. A video-model observation can instead have written evidence.
   if(e.code==='passReview'&&!(e.end-e.start>=.23)&&(e.radius||!e.why))continue
   if(e.code==='sideReview'&&events.some(a=>a.code==='torsoLarge'&&a.t===e.t))continue
+  if(['pencheSpin','splitSpin','inclineTurn'].includes(e.code)&&events.some(a=>
+   ['support','fall'].includes(a.code)&&card.taken.has(a)&&a.t>=e.start&&a.t<=e.end)){observed.push(e);continue}
   if(canReview(e))pending.push(e)
   else observed.push(e)
  }
@@ -116,7 +119,8 @@ const coaching={
  brief:['몸통과 중심','균형 잡기','준비 동작을 빼고 자세가 완성된 순간부터 1초를 센 뒤 다음 동작으로 넘어가세요.'],
  sway:['몸통과 중심','균형 회복','지지발 위로 중심을 옮긴 다음 팔과 다리를 펼쳐 보세요.'],
  step:['발목과 발끝','균형 회복','이동을 마치고 지지발이 안정된 다음 수구 동작을 시작해 보세요.'],
- support:['몸통과 중심','균형 회복','손을 짚기 직전에 중심이 지지발 밖으로 벗어나는지 확인하세요.'],
+ handReview:['손목과 손','회전 중 손 짚기','안무에 포함된 손 짚기와 균형을 잃어 체중을 실은 경우를 구분하세요.'],
+ support:['손목과 손','균형 회복','손을 짚기 직전에 중심이 지지발 밖으로 벗어나는지 확인하세요. 안무에 포함된 접촉이면 이 감점을 지우세요.'],
  fall:['몸통과 중심','균형 회복','넘어지기 직전 지지발 위치와 몸통의 이동 방향을 비교하세요.'],
  turn:['발목과 발끝','파세 피벗','회전 시작과 끝에서 지지발 위치와 발꿈치 높이를 비교하세요.'],
  heel:['발목과 발끝','피벗','회전이 끝나기 전에 발꿈치가 먼저 내려가는지 확인하세요.'],
