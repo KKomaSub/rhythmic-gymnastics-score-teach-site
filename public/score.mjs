@@ -226,7 +226,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
    text.append(build('small',e.catchTurn?'추가 회전 2회 추정 +0.200점':'추가 회전 1회 추정 +0.100점'))
   if(e.code==='daCatch'&&e.airReview&&s.taken.has(e)){
    const without=scorecard(state.events.filter(f=>f!==e),lookup,state.points).result
-   text.append(build('small','비행 중 회전 확인 필요. 제외 시 수구 '+fmt(without.app)+'점, 총점 '+fmt(without.total)+'점'))
+   text.append(build('small',(state.apparatus==='후프'?'높이와 시야 밖 받기':'비행 중 회전')+' 확인 필요. 제외 시 수구 '+fmt(without.app)+'점, 총점 '+fmt(without.total)+'점'))
   }
   const at=Math.round(e.t*10)
   b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))
@@ -441,12 +441,14 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const limited=['리본','후프'].includes(state.apparatus)&&!demo&&s.has&&duration>=45&&
   (da.count<3||db.count<4)
  const airReview=s.entries.app.some(e=>e.airReview)
+ const segment=!demo&&s.has&&duration>0&&duration<45
  const partial=sparse||lowVisibility||incomplete||fewBody||limited||airReview
- q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':partial?'부분 추정':'예상 점수'
+ q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':segment?'구간 추정':partial?'부분 추정':'예상 점수'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
+  if(segment)notes.push('선택 구간의 난도 '+fmt(s.result.d)+'점')
   if(airReview)notes.push((state.apparatus==='후프'?'후프':'리본')+' 받기 확인 필요')
   if(fewBody)notes.push('신체 DB '+db.count+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')

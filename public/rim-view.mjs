@@ -17,6 +17,16 @@ function chunks(g,gap){
 }
 export function rimPlan(frames,h,seconds){
  const legs=new Set(legWindows(frames,seconds)),jump=splitWindows(frames,h)
+ // Ankle and knee landmarks often vanish together when the torso turns
+ // upside down. Extend a measured window while the inverted hip stays
+ // nearby. A scheduled scan is never evidence of a turn.
+ for(const g of chunks(frames.filter(f=>f.conf>=.27&&f.tilt>=116&&f.size*h>=16),.32)){
+  if(g.length<5||duration(g)<.48||duration(g)>4)continue
+  const a=g[0],b=g.at(-1),s=median(g.map(p=>p.size))
+  if(!frames.some(f=>f.t<=a.t&&a.t-f.t<.75&&legs.has(Math.round(f.t*20)/20)&&
+   Math.abs(a.hips.x-f.hips.x)*a.ratio<1.65*s&&Math.abs(a.hips.y-f.hips.y)<s))continue
+  for(let i=Math.max(0,Math.floor(a.t*20)-5);i<=Math.ceil(b.t*20)+4&&i/20<seconds&&legs.size<480;i++)legs.add(i/20)
+ }
  const times=new Set([...legs,...jump.keys()])
  const seeds=frames.filter(f=>f.wide>=118&&f.conf>=.28&&f.size*h>=17&&(!f.anchor||f.tilt>56))
  for(const g of chunks(frames.filter(f=>f.hips.y>.6&&f.conf>=.28&&!f.anchor&&Math.abs(f.tilt-90)<32),.25)){
@@ -167,18 +177,27 @@ export function hoopTurns({frames,rimView:{lines,legs}},events){
     const start=first.t,end=p.t,inside=within(start-.12,end+.12)
     if(veto([...events,...out],start,end))continue
     const pose=frames.filter(f=>inside(f)&&f.tilt>93&&f.conf>=.25)
-    if(pose.length<rotations*3||pose.filter(f=>f.wide>=148).length<2||
-       g.filter(inside).length<rotations*8||!pose.some(f=>f.wide>158&&f.conf>.38))continue
+    const observed=g.filter(inside)
+    if(pose.length<rotations*3||observed.length<rotations*8||!pose.some(f=>f.wide>158&&f.conf>.38))continue
+    // If the second hip angle is missing, require a clearly spread
+    // thigh pair and multiple independent, nearly collinear calf traces.
+    const fallback=pose.filter(f=>f.wide>=148).length<2
+    if(fallback){
+     const straight=observed.filter(q=>q.free>=11&&q.strength>=20&&Math.abs(q.top+q.base)<=.18)
+     if(!pose.some(f=>f.thighVisible&&f.conf>=.42&&f.wide>=165)||straight.length<4||
+        duration(straight)<.6||!seq.every(q=>observed.filter(b=>Math.abs(b.t-q.t)<=.11&&
+         Math.sign(b.top)===Math.sign(q.top)&&Math.abs(b.top)>=.18).length>=2))continue
+    }
     const rim=lines.filter(q=>inside(q)&&q.dir===1&&q.len>=1.06*s&&q.hits>=18&&Math.abs(q.slope)<.24)
     if(rim.length<rotations*5||duration(rim)<.72*(end-start))continue
     const matches=seq.filter(a=>rim.some(q=>Math.abs(q.t-a.t)<.145&&q.y>a.y-.14*s&&q.y<a.y+1.83*s&&
      (a.x-q.x)*Math.sign(a.top)*ratio>.68*s&&Math.abs(a.x-q.x)*ratio<2.78*s))
-    if(matches.length<seq.length-1||matches.length<5)continue
+    if(matches.length<seq.length-(fallback?0:1)||matches.length<5)continue
     const inner=pose.filter(within(start,end))
     if(!inner.length)continue
     const peak=inner.reduce((a,b)=>(a.wide||0)>(b.wide||0)?a:b)
     best={code:'pencheTurn',t:peak.t,...peak.hips,start,end,rotations,
-     metric:'팡셰 '+rotations+'회 / 후프 방향 대조 '+matches.length+'회',
+     metric:'팡셰 '+rotations+'회 / 후프 방향 대조 '+matches.length+'회'+(fallback?' / 다리 윤곽 보완':''),
      why:'든 다리와 골반이 반대로 움직이며 처음 방향으로 돌아왔습니다. 수평 후프의 좌우 이동을 함께 확인했습니다. 발꿈치와 자세 유지는 확인이 필요합니다.'}
    }
   }
@@ -282,31 +301,45 @@ export function matRotations({frames,rimView:{arcs},apparatus},events){
  for(const g of chunks(frames.filter(grounded),.26)){
   if(g.length<6||duration(g)<.54)continue
   const rows=arcs.filter(within(g[0].t,g.at(-1).t))
-  const open=rows.filter(p=>p.hi?.n>=9&&p.mid?.n>=10&&[p.hi,p.mid].every(b=>
+  const open=rows.filter(p=>p.hi?.n>=6&&p.mid?.n>=10&&p.hi.n+p.mid.n>=19&&[p.hi,p.mid].every(b=>
    span(b,r)>1.25*p.size&&span(b,r)<2.45*p.size&&Math.abs(mid(b)-p.x)*r<.91*p.size)&&
    Math.abs(mid(p.hi)-mid(p.mid))*r<.4*p.size)
+  let review,scored=false
   const groups=chunks(open,.085)
   for(let i=0;i+2<groups.length;i++){
    const [a,b,c]=groups.slice(i,i+3).map(seq=>seq[0])
-   const narrow=(u,v)=>rows.some(p=>p.t>u.t+.025&&p.t<v.t-.024&&
+   const narrow=(u,v,review=false)=>rows.some(p=>p.t>u.t+.025&&p.t<v.t-.024&&
     (p.hi?.n>=5||p.mid?.n>=6)&&span(p.hi,r)<.75*p.size&&span(p.mid,r)<.75*p.size&&
-    Math.abs(mid(p.hi||p.mid)-p.x)*r<.91*p.size)
+    (Math.abs(mid(p.hi||p.mid)-p.x)*r<.91*p.size||review&&
+     Math.abs((mid(p.hi||p.mid)-p.x)-((mid(u.hi)-u.x)+(mid(v.hi)-v.x))/2)*r<.74*p.size))
    if(b.t-a.t<.135||b.t-a.t>.42||Math.abs((c.t-b.t)/(b.t-a.t)-1)>.38||
-     !narrow(a,b)||!narrow(b,c)||Math.abs(a.y-c.y)>.33*a.size||
+     !narrow(a,b,true)||!narrow(b,c,true)||Math.abs(a.y-c.y)>.33*a.size||
      Math.abs((mid(a.hi)-a.x)-(mid(c.hi)-c.x))*r>.65*a.size)continue
    const start=a.t,end=c.t,active=within(start-.05,end+.05)
    if(veto([...events,...out],start,end,['daAxis','daRoll','daHoop'])||
      frames.some(f=>active(f)&&f.anchor&&f.conf>.38)||
-     !apparatus?.some(p=>p.r&&p.count>=28&&p.t>=start-.39&&p.t<=start+.11&&Math.abs(p.x-a.x)*r<1.12*a.size)||
      !g.some(f=>f.t<start&&f.t>=start-.5&&f.wrist?.y<f.hips.y-.24*f.size)||
-     !frames.some(f=>grounded(f)&&f.t>end&&f.t<=end+.9&&f.wrist?.y<f.hips.y-.25*f.size))continue
+     !frames.some(f=>grounded(f)&&f.t>end&&f.t<=end+.9&&f.wrist?.y<f.hips.y-.25*f.size)||
+     g.some(f=>active(f)&&f.wrist?.y<f.hips.y-.22*f.size))continue
    const low=g.filter(f=>active(f)&&f.wrist?.visibility>=.3&&f.wrist.y>=f.hips.y+.06*f.size)
-   if(low.length<2||duration(low)<.075||g.some(f=>active(f)&&f.wrist?.y<f.hips.y-.22*f.size))continue
+   const before=apparatus?.some(p=>p.r&&p.count>=28&&p.t>=start-.39&&p.t<=start+.11&&Math.abs(p.x-a.x)*r<1.12*a.size)
+   if(!before||!narrow(a,b)||!narrow(b,c)||low.length<2||duration(low)<.075||[a,b,c].some(p=>p.hi.n<9)){
+    // A ring after the apparent rotation cannot prove release. Offer
+    // one zero-value review only, and discard it if a better view scores.
+    if(!review&&apparatus?.filter(p=>p.r&&p.count>=28&&p.t>end&&p.t<=end+.82&&
+       Math.abs(p.x-c.x)*r<1.5*c.size&&p.gap<.33).length>=2)
+     review={code:'hoopAxisReview',start,end,t:b.t,x:mid(b.hi),y:b.y-b.size,
+      metric:'후프 폭 2회 변화 / 손 분리 불확실',
+      why:'누운 자세에서 후프의 폭이 반복해 변했습니다. 손을 떼었는지 확인하기 어려워 점수에서 제외했습니다.'}
+    continue
+   }
+   scored=true
    out.push({code:'daAxis',start,end,t:b.t,x:mid(b.hi),y:b.y-b.size,radius:span(b.hi,r)/2,
     metric:'바닥 자세 / 손목 하강 / 후프 폭 2회 변화',
     why:'누운 자세에서 몸 위 후프가 넓은 면과 얇은 옆면을 두 차례 번갈아 보였습니다. 손목이 매트 쪽으로 내려가 손을 뗀 축 회전으로 추정했습니다. 반대 손의 접촉 여부를 확인하세요.'})
    break
   }
+  if(!scored&&review)out.push(review)
  }
  return out
 }

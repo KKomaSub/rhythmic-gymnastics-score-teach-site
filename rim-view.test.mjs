@@ -65,3 +65,38 @@ test('processing windows are bounded and a blank image provides no ring evidence
   assert.equal(!!validRimView({...r.view,lines},200,1920,1080),false)
  }
 })
+test('a later visible hoop with a missing release and wrist is a review only',()=>{
+ const d=floor()
+ for(const f of d.frames)if(f.t>=.3&&f.t<=.7)delete f.wrist
+ d.apparatus=[.8,.9].map(t=>({t,count:35,x:.51,gap:.2,r:.1}))
+ assert.deepEqual(matRotations(d,[]).map(e=>e.code),['hoopAxisReview'])
+ assert.deepEqual(matRotations(d,[{code:'support',t:.3}]),[])
+ d.rimView.arcs.splice(1,1)
+ assert.deepEqual(matRotations(d,[]),[])
+})
+test('a single clear thigh pair also needs repeated straight legs and all five rim matches',()=>{
+ const d=turn()
+ for(const p of d.frames)delete p.wide
+ Object.assign(d.frames[8],{wide:172,thighVisible:true})
+ for(const [i,l] of d.rimView.legs.entries()){
+  l.strength=22;l.free=13
+  if(i%8===1||i%8===7)l.top=Math.sign(l.top)*.22
+ }
+ assert.deepEqual(hoopTurns(d,[]).map(e=>e.rotations),[2])
+ const noRim=structuredClone(d)
+ noRim.rimView.lines=noRim.rimView.lines.filter(p=>Math.abs(p.t-.8)>.15)
+ assert.deepEqual(hoopTurns(noRim,[]),[])
+ const noCalf=structuredClone(d)
+ noCalf.rimView.legs.forEach(p=>p.free=9)
+ assert.deepEqual(hoopTurns(noCalf,[]),[])
+ d.frames[8].thighVisible=false
+ assert.deepEqual(hoopTurns(d,[]),[])
+})
+test('keep scanning a contiguous inverted pose when knee landmarks disappear',()=>{
+ const frames=sample(20,i=>({t:i/10,hips:{x:.45,y:.49},size:.12,ratio:1.78,conf:.6,
+    tilt:i<5?90:i<8?20:145}))
+ const extended=rimPlan(frames,270,2)
+ assert.ok(extended.legs.has(1.5))
+ for(const f of frames.slice(8))f.hips.x=.86
+ assert.ok(!rimPlan(frames,270,2).legs.has(1.5))
+})

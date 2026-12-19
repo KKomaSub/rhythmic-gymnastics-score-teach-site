@@ -9,6 +9,7 @@ export const confirmations={
  dropPath:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침']],
  dropLoose:[...recover,['dropEnd','종료 시 미회수'],['dropOut','장외 놓침'],['daFloorRoll','구르기 기준 2개 충족']],
  rhythmReview:[['rhythm','강세 불일치']],
+ hoopAxisReview:[['daAxis','손 분리와 축 회전 확인']],
  floorRollReview:[['daFloorRoll','기준 2개 충족']],
  dropReview:recover,
  inclineTurn:[['splitPivotHeld','스플릿 보조 1회전'],['splitPivotFree','스플릿 무보조 1회전']],
@@ -52,6 +53,7 @@ export function sceneLists(events,card,canReview){
 }
 const coaching={
  jumpReview:['골반과 다리','도약 후보','두 발이 바닥을 떠난 순간과 정점의 무릎, 다리 벌림을 확인하세요.'],
+ hoopAxisReview:['손과 후프','몸 위 후프 회전','손을 떼고 바닥 자세에서 몸 위 후프가 한 바퀴 이상 도는지 확인하세요.'],
  flightReview:['손목과 수구','던지기와 받기','손에서 놓은 순간부터 받기까지 높이, 이동 걸음과 두 가지 난도 기준을 확인하세요.'],
  backHeld:['몸통과 중심','백 스플릿 밸런스','다리를 뒤로 잡고 상체가 수평일 때 지지발을 고정하세요.'],
  backFree:['몸통과 중심','백 스플릿 밸런스','손으로 잡지 않고 뒷다리를 높인 동안 골반과 어깨를 안정시키세요.'],
