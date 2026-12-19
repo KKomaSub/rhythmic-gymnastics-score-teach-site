@@ -1,7 +1,6 @@
-import {confirmations} from './review.mjs?v=261219e'
-import {estimatePanel,trainingSummary} from './panel-model.mjs?v=261219e'
-import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261219e'
-import {losses,rotationRule,rules,observations,clock,reconcile} from './core.mjs?v=261219e'
+import {confirmations} from './review.mjs?v=261219f'
+import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261219f'
+import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261219f'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -42,7 +41,10 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  const seconds=timed?Math.round((to-from)*1000)/1000:null
  const timeCost=timed?Math.floor(Math.max(0,75-seconds,seconds-90))*50:0
  base.p=timeCost
- const {events:ordered,duplicates}=reconcile(events.filter(e=>e.t>=from&&e.t<=to))
+ const scoped=events.filter(e=>e.t>=from&&e.t<=to)
+ const unresolved=new Set(scoped.filter(needsEvidence))
+ for(const e of unresolved)skipped.set(e,'추가 영상 증거 필요')
+ const {events:ordered,duplicates}=reconcile(scoped.filter(e=>!unresolved.has(e)))
  for(const e of duplicates.keys())if(component(e,lookup(e)))skipped.set(e,'같은 장면 중복')
  const lost=ordered.filter(e=>losses.includes(e.code))
  // Only a confirmed retrieval interval is evidence of an interruption.
@@ -123,7 +125,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
- function trackedBase(e){return ['daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(e.code)}
+ function trackedBase(e){return ['daTwinSmall','daTwinThrow','daMill','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(e.code)}
  const used=new Set()
  for(const {e,val} of apparatus){
   // One DA per body difficulty, including when an independent pair of
@@ -146,7 +148,13 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  // We still retain the deduction base for the effect of each review decision.
  const result=panelTotal(has?base:{...base,a:0,e:0})
  const net=base.body+base.app+base.a+base.e-20000-base.p
- return {net,result,base,deductions,seconds,timeCost,entries,taken,skipped,from,to,has}
+ const detection={}
+ for(const k of ['body','app']){
+  const matches=e=>component(e,lookup(e))===k
+  detection[k]=entries[k].length?'counted':[...unresolved].some(matches)?'pending':
+    ordered.some(matches)?'rejected':'undetected'
+ }
+ return {net,result,base,deductions,seconds,timeCost,entries,taken,skipped,unresolved,detection,from,to,has}
 }
 // Evaluate alternatives separately. One review event may have mutually exclusive outcomes.
 export function reviewImpact(events,event,lookup,input,choices){
@@ -183,6 +191,10 @@ export function difficultyBreakdown(s){
  }
  for(const e of s.entries.app){da.count++;da.value+=s.taken.get(e)}
  return {db,risk,da}
+}
+function panelText(s,k){
+ const state=s.detection[k]
+ return state==='undetected'?'미검출':state==='pending'?'검토 중':fmt(s.result[k])
 }
 function evidence(s,lookup,go,dialog,pending,music,coverage,state){
  const v=s.result,details=q('scoreEvidence')
@@ -234,10 +246,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
   }
   if(e.code==='risk'&&e.extraTurn&&s.taken.has(e))
    text.append(build('small',e.catchTurn?'추가 회전 2회 추정 +0.200점':'추가 회전 1회 추정 +0.100점'))
-  if(e.code==='daCatch'&&e.airReview&&s.taken.has(e)){
-   const without=scorecard(state.events.filter(f=>f!==e),lookup,state.points).result
-   text.append(build('small',(state.apparatus==='후프'?'높이와 시야 밖 받기':'비행 중 회전')+' 확인 필요. 제외 시 수구 '+fmt(without.app)+'점, 총점 '+fmt(without.total)+'점'))
-  }
+  if(s.unresolved.has(e))text.append(build('small',e.why||'추가 영상 증거 필요'))
   const at=Math.round(e.t*10)
   b.append(build('time',clock(at/10)+'.'+at%10),text,build('b',label))
   b.onclick=()=>{dialog.close();go(e)}
@@ -246,15 +255,15 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
  for(const k of panelOrder){
   const rows=s.entries[k]||[]
   const count=rows.length
-  const hint=k==='d'?'Body '+fmt(v.body)+' + App '+fmt(v.app):
+  const hint=k==='d'?'Body '+panelText(s,'body')+' / App '+panelText(s,'app'):
    !s.has?'집계 내역 없음':
    k==='a'||k==='e'?count?'10.000 − '+fmt(s.deductions[k])+(s.deductions[k]>10000?' (최저 0점)':''):'감점 미검출, 시작점 적용':
    k==='p'?(count||s.timeCost?'벌점 합계':'벌점 미검출'):
-   !count?'인정 난도 미검출':k==='body'?'DB '+fmt(db.value)+' + R '+fmt(risk.value):'DA '+da.count+'건'
+   !count?(s.detection[k]==='rejected'?'인정된 난도 없음':s.detection[k]==='pending'?'검토 후 판정':'인정 난도 미검출'):k==='body'?'DB '+fmt(db.value)+' + R '+fmt(risk.value):'DA '+da.count+'건'
   const container=build(count?'details':'div','','scoreRows')
   container.dataset.panel=k
   const heading=build(count?'summary':'div','','scoreRowTitle')
-  heading.append(build('span',abbr[k]+'  '+(fields[k]||'난도')),build('small',hint),build('b',fmt(v[k])))
+  heading.append(build('span',abbr[k]+'  '+(fields[k]||'난도')),build('small',hint),build('b',panelText(s,k)))
   container.append(heading)
   if(k==='a'&&state.measurements&&!rows.some(e=>/^(character|face|body)/.test(e.code)))
    container.append(build('small','표정과 신체 표현, 동작의 개성은 별도 확인이 필요합니다.'))
@@ -280,6 +289,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
  }
  const queue={app:[],a:[],e:[],body:[],other:[]}
  for(const e of pending){
+  if(s.unresolved.has(e))continue
   const choices=(confirmations[e.code]||[]).map(([code])=>component({code},rules[code])).filter(Boolean)
   const key=['app','a','body','e'].find(k=>choices.includes(k))||'other'
   queue[key].push(e)
@@ -287,41 +297,12 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state){
  for(const [k,label] of Object.entries({app:'수구난도 검토',a:'예술 감점 검토',e:'실시 감점 검토',body:'신체난도 검토',other:'기타 검토'})){
   addExtras(label,queue[k].sort((a,b)=>a.t-b.t).map(e=>scene(e,'합계 제외')))
  }
- addExtras('제외된 판정',[...s.skipped].map(([e,why])=>scene(e,why)))
+ addExtras('추가 영상 증거 필요',[...s.unresolved].map(e=>scene(e,'합계 제외')))
+ addExtras('제외된 판정',[...s.skipped].filter(([e])=>!s.unresolved.has(e)).map(([e,why])=>scene(e,why)))
 }
 // Comparison values are never persisted, and never become scoring events.
 const references=new WeakMap()
-const panelsByState=new WeakMap()
-function competitionEstimate(state,s){
- if(!state.measurements||state.kind==='demo'||state.points?.cycle==='2022'||state.points?.timing||
-    state.edited||state.events.some(e=>e.manual)||s.from!==(state.autoRange?.from??0)||
-    s.to!==(state.autoRange?.to??Infinity))return
- const previous=panelsByState.get(state)
- if(previous?.measurements===state.measurements&&previous.events===state.events)return previous.value
- const value=estimatePanel(state.measurements,state.music,s)
- panelsByState.set(state,{measurements:state.measurements,events:state.events,value})
- return value
-}
-let lastEstimate
-function displayEstimate(state,s,open){
- const block=q('panelEstimate'),cells=q('estimateCells')
- const result=competitionEstimate(state,s)
- block.hidden=!result
- if(!result||lastEstimate!==state)block.open=false
- lastEstimate=state
- cells.replaceChildren()
- if(!result)return
- for(const [key,title] of [['body','신체 DB + R'],['app','수구 DA'],['d','난도 D'],['a','예술 A'],['e','실시 E'],['p','벌점 P'],['total','참고 총점']]){
-  const cell=build('div','','est-'+key)
-  cell.append(build('span',title),build('b',fmt(result[key])))
-  cells.append(cell)
- }
- const info=trainingSummary()
- q('estimateNote').textContent='선수 '+info.groups+'명, '+info.samples+'경기로 추정한 값입니다. 선수를 한 명씩 빼고 검증한 총점 평균 절대오차는 '+info.cv.total.toFixed(3)+'점입니다. 비슷한 수준의 점수에 몰릴 수 있습니다. 일반 대회와 연습 영상에는 적용하지 마세요.'
- q('estimateCompare').onclick=()=>{open();q('compare').open=true;q('pastePanel').focus()}
- return result
-}
-function compareImage(state,s,estimate){
+function compareImage(state,s){
  const block=q('compare'),pick=q('pickPanel'),file=q('panelFile'),view=q('comparison')
  block.hidden=state.kind==='demo'||!s.has
  block.open=references.has(state)
@@ -340,7 +321,8 @@ function compareImage(state,s,estimate){
   }
   const result=s.result
   const diff=k=>fmt(Math.abs(result[k]-other[k]))
-  const verified=split&&['body','app','d','a','e','p','total'].every(k=>result[k]===other[k])
+  const partial=!s.has||s.unresolved.size||['body','app'].some(k=>['pending','undetected'].includes(s.detection[k]))
+  const verified=!partial&&split&&['body','app','d','a','e','p','total'].every(k=>result[k]===other[k])
   const status=build('p',other.totalOnly?'총점 절대 오차 '+diff('total')+'점. 항목별 기준점수가 없어 개별 오차는 확인할 수 없습니다.':
    !split?'난도 절대 오차 '+diff('d')+'점 / 총점 '+diff('total')+'점. 신체와 수구의 개별 점수가 없습니다.':
    verified?'7개 항목의 점수가 모두 일치합니다. 동작별 판정은 별도 확인이 필요합니다.':
@@ -348,6 +330,7 @@ function compareImage(state,s,estimate){
   status.dataset.exact=verified?'yes':split?'no':'unknown'
   status.dataset.totalMatch=result.total===other.total?'yes':'no'
   view.append(status)
+  if(partial)view.append(build('p','미검출 또는 검토 중인 난도는 장면 합계에 포함하지 않았습니다. 차이는 현재 합산액 기준입니다.'))
   if(Number.isInteger(other.d)){
    const {db,risk,da}=difficultyBreakdown(s)
    view.append(build('p','신체 '+fmt(db.value)+' + 회전 던지기 '+fmt(risk.value)+' + 수구 '+fmt(da.value)+' = 난도 '+fmt(result.d)))
@@ -365,29 +348,13 @@ function compareImage(state,s,estimate){
   for(const [k,label] of [...(split?[['body','신체'],['app','수구']]:[]),['d','난도'],['a','예술'],['e','실시'],['p','벌점'],['total','합계']]){
    if(!Number.isInteger(other[k]))continue
    const row=body.insertRow(),delta=s.result[k]-other[k]
-   row.append(build('th',label),build('td',fmt(s.result[k])),build('td',fmt(other[k])),
+   row.append(build('th',label),build('td',panelText(s,k)),build('td',fmt(other[k])),
     build('td',(delta>0?'+':'')+fmt(delta),delta?'different':''))
   }
   const intro=view.querySelector('[data-exact]')
   if(intro)intro.after(table)
   else view.append(table)
-  if(estimate){
-   const detail=build('details','','estimateDiff')
-   detail.open=q('panelEstimate').open
-   detail.append(build('summary','국제대회 참고 추정과 비교'))
-   const otherTable=table.cloneNode(false)
-   const head=otherTable.createTHead().insertRow()
-   for(const label of ['항목','참고 추정','점수표','차이'])head.append(build('th',label))
-   const body=otherTable.createTBody()
-   for(const [k,title] of Object.entries({body:'신체',app:'수구',d:'난도',a:'예술',e:'실시',p:'벌점',total:'합계'})){
-    if(!Number.isInteger(other[k]))continue
-    const row=body.insertRow(),delta=estimate[k]-other[k]
-    row.append(build('th',title),build('td',fmt(estimate[k])),build('td',fmt(other[k])),
-     build('td',(delta>0?'+':'')+fmt(delta),delta?'different':''))
-   }
-   detail.append(otherTable,build('p','참고 추정은 별도 통계값입니다. 점수표를 바꿔도 두 분석 결과는 유지됩니다.'))
-   table.after(detail)
-  }
+
  }
  display()
  const picker=q('rankChoice')
@@ -509,11 +476,11 @@ export function showScore(state,lookup,save,go,render,s,pending){
   const cell=build('button','','component panel-'+k)
   cell.type='button'
   cell.setAttribute('aria-haspopup','dialog')
-  cell.setAttribute('aria-label',(fields[k]||'난도')+' '+fmt(s.result[k])+'점 내역')
+  cell.setAttribute('aria-label',(fields[k]||'난도')+' '+panelText(s,k)+' 내역')
   cell.onclick=()=>openPanel(k)
   const label=build('span',abbr[k])
   label.append(build('small',fields[k]||'난도'))
-  cell.append(label,build('b',fmt(s.result[k])))
+  cell.append(label,build('b',panelText(s,k)))
   band.append(cell)
  }
  const duration=Math.min(state.duration,s.to)-s.from
@@ -527,25 +494,25 @@ export function showScore(state,lookup,save,go,render,s,pending){
  const fewBody=!demo&&s.has&&duration>=45&&db.count<2
  const limited=['리본','후프','볼','곤봉'].includes(state.measurements?.type||state.apparatus)&&!demo&&s.has&&duration>=45&&
   (da.count<3||db.count<4)
- const airReview=s.entries.app.some(e=>e.airReview)
+ const airReview=s.unresolved.size>0
  const segment=!demo&&s.has&&duration>0&&duration<45
  const composition=!demo&&s.has&&duration>=45&&state.measurements&&
   (!state.music?.observed?.whole||!state.music.observed.contrasts)
  const partial=sparse||lowVisibility||incomplete||fewBody||limited||airReview||composition
- q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':segment?'구간 추정':partial?'부분 추정':'예상 점수'
+ q('totalTxt').textContent=demo?'예시':!s.has?'집계 없음':segment?'구간 추정':partial?'부분 합계':'장면 합계'
  q('totalVal').textContent=fmt(s.result.total)
  const notes=[]
  if(!s.has)notes.push('채점 가능한 장면 미검출')
  else if(!demo){
   if(segment)notes.push('선택 구간의 난도 '+fmt(s.result.d)+'점')
-  if(airReview)notes.push((state.apparatus==='후프'?'후프':'리본')+' 받기 확인 필요')
+  if(airReview)notes.push('난도 '+s.unresolved.size+'건 검토 중, 합계 제외')
   if(fewBody)notes.push('신체 DB '+db.count+'건 검출')
   if(s.entries.a.length)notes.push('예술 감점 '+s.entries.a.length+'건')
   if(composition)notes.push('예술 구성 일부 보류')
   if(sparse)notes.push('실시 감점 '+s.entries.e.length+'건 검출, 누락 가능')
   else if(s.entries.e.length)notes.push('실시 감점 '+s.entries.e.length+'건')
   if(lowVisibility&&!sparse)notes.push('다리 인식 제한')
-  if(incomplete)notes.push('수구난도 미검출')
+  if(incomplete)notes.push(s.detection.app==='rejected'?'수구난도 인정 없음':s.detection.app==='pending'?'수구난도 보류':'수구난도 미검출')
   else if(limited)notes.push(da.count<3?'수구난도 '+da.count+'건 검출, 누락 가능':'난도 일부만 인식')
   const start=['a','e'].filter(k=>!s.entries[k].length&&!(sparse&&k==='e')).map(k=>fields[k])
   if(start.length)notes.push(start.join(', ')+' 감점 미검출')
@@ -553,10 +520,9 @@ export function showScore(state,lookup,save,go,render,s,pending){
  if(s.from>0||s.to<Infinity)notes.push((state.autoRange?.broadcast&&!state.points?.timing?'중계 구간 추정  ':'')+clock(s.from)+' ~ '+clock(Math.min(state.duration,s.to)))
  q('boardHint').textContent=notes.join(' / ')
  q('boardHint').hidden=!notes.length
- const estimate=displayEstimate(state,s,openPanel)
  function openPanel(key){
   evidence(s,lookup,go,dialog,pending,state.music,coverage,state)
-  compareImage(state,s,estimate)
+  compareImage(state,s)
   rangeControls(state,lookup,save,render,dialog)
   const panels=key==='d'?['body','app']:[key]
   dialog.showModal();dialog.scrollTop=0

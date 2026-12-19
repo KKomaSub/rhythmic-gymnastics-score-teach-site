@@ -94,7 +94,8 @@ test('a prone catch excludes an R, a full mid-flight turn and a strand merely to
  const frames=[...air.map(f=>({...f,facing:1})),...prone]
  const data={w:1280,h:720,frames,flights,strands}
  const catches=validEvents(floorCatches(data,[]),5,true)
- assert.equal(scorecard(catches).result.app,300)
+ assert.equal(scorecard(catches).result.app,0)
+ assert.ok(scorecard(catches).unresolved.has(catches[0]))
  assert.ok(catches[0].airReview)
  assert.deepEqual(floorCatches(data,[{code:'risk',t:1.8}]),[])
  for(const change of [{cycle:'2022'},{frames:[...air,...prone]},{strands:strands.slice(0,4)},

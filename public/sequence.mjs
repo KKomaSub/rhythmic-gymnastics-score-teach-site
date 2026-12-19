@@ -384,3 +384,62 @@ export function kneeSequence(d,events){
  }
  return out
 }
+
+// An alternating ankle detection is not a revolution. On a distant view
+// show how many shoulder returns and leg openings we actually observed.
+// Only a full profile with foot and apparatus evidence is scorable.
+export function inspectTurns(frames,events){
+ for(const e of events){
+  if(e.code!=='fouetteSpin'||e.end-e.start<1.35)continue
+  const rows=frames.filter(windowed(e.start,e.end))
+  const returns=[],openings=[]
+  let base,back,last
+  for(const f of rows){
+   if(last&&(f.t-last.t>.21||Math.abs(f.size/last.size-1)>.4||
+      Math.hypot((f.hips.x-last.hips.x)*f.ratio,f.hips.y-last.hips.y)>f.size*.92)){
+    base=back=undefined
+   }
+   last=f
+   if(f.tilt>29||f.conf<.26||!Number.isFinite(f.facing))continue
+   const open=f.anchor&&f.stretched&&f.swing&&f.wide>=70&&f.wide<=110
+   if(open&&(!openings.length||f.t-openings.at(-1)>.32))openings.push(f.t)
+   if(Math.abs(f.facing)<.36)continue
+   if(!base){base=f;continue}
+   if(f.t-base.t>1.35){base=f;back=undefined;continue}
+   if(!back&&f.facing*base.facing<0&&f.t-base.t>=.12)back=f
+   if(back&&f.facing*base.facing>0&&f.t-back.t>=.12&&f.t-base.t>=.34){
+    const part=rows.filter(windowed(base.t,f.t))
+    if(part.filter(p=>p.anchor).length>=3)returns.push(f.t)
+    base=f;back=undefined
+   }
+  }
+  if(!returns.length||!openings.length)continue
+  e.metric='어깨 방향 복귀 '+returns.length+'회 / 수평 다리 열기 '+openings.length+'회'
+  e.why='어깨와 다리를 따로 추적했습니다. 지지발과 수구 조작을 한 회전 안에서 함께 확인하기 어려워 회전 점수는 보류했습니다.'
+ }
+}
+
+// A body accent may be visible even if neither wrist can be tracked.
+// Look for a simultaneous check in the torso and a clearly extended leg.
+// This is a time landmark only. The audio comparison decides the fault.
+export function splitAccents(frames,other=[]){
+ const peaks=[]
+ for(const [i,f] of frames.entries()){
+  if(!(f.wide>=132&&f.leg?.visibility>=.43&&f.tilt>=26&&f.conf>=.48&&f.size>.032)||
+    other.some(p=>Math.abs(p.t-f.t)<.34))continue
+  const q=frames.slice(Math.max(0,i-16),i+17).filter(windowed(f.t-.32,f.t+.32))
+  if(q.length<5||q[0].t>f.t-.175||q.at(-1).t<f.t+.175||q.some((p,j)=>
+    j&&p.t-q[j-1].t>.16||p.conf<.31||Math.abs(p.size/f.size-1)>.28||
+    Math.hypot((p.hips.x-f.hips.x)*f.ratio,p.hips.y-f.hips.y)>1.55*f.size||
+    p.wide>f.wide+5||p.tilt>f.tilt+6))continue
+  const flank=dir=>q.filter(p=>dir*(p.t-f.t)>.10&&Number.isFinite(p.wide)&&p.leg?.visibility>=.35)
+  const sides=[flank(-1),flank(1)]
+  if(sides.some(g=>!g.some(p=>p.wide<=f.wide-17&&p.tilt<=f.tilt-12)))continue
+  const strength=Math.min(...sides.map(g=>Math.max(...g.map(p=>
+   Math.min(2,(f.wide-p.wide)/34)+Math.min(2,(f.tilt-p.tilt)/28)))))
+  if(strength>=1.28)peaks.push({t:f.t,...f.leg,conf:f.conf,strength,label:'스플릿과 상체 정점'})
+ }
+ const out=[]
+ for(const p of peaks.sort((a,b)=>b.strength-a.strength))if(!out.some(a=>Math.abs(a.t-p.t)<.4))out.push(p)
+ return out.sort((a,b)=>a.t-b.t)
+}

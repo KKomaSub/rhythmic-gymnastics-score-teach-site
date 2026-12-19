@@ -310,7 +310,28 @@ function priority(e){
  const gravity=['sway','catch1','catchHelp','legLow','pivotSmall'].includes(decision(e))?Math.max(0,-points(e)):0
  return (e.manual?100:0)+(points(e)?10:0)+(e.code==='dropEnd'?6:0)+gravity*5+span+(e.metric?1:0)+(e.why?.length? .1:0)
 }
+export function needsEvidence(e){
+ return !e.manual&&(e.airReview===true||e.evidenceStatus==='unresolved')&&points(e)>0
+}
+const criteria=new Set(['outsideVisualField','withoutHands','rotation360','floorPosition','validDB','underLeg'])
+function observationProof(code,e){
+ if(!e||e.base!==code||e.baseVerified!==true||e.trajectoryVerified!==true||
+  !Number.isInteger(e.samples)||e.samples<2||e.samples>2400||!Array.isArray(e.criteria)||
+  e.criteria.length!==2||e.criteria[0]===e.criteria[1]||!e.criteria.every(v=>criteria.has(v)))return {}
+ return {evidence:{base:code,baseVerified:true,trajectoryVerified:true,samples:e.samples,criteria:[...e.criteria]}}
+}
 export function reconcile(list){
+ // A tentative reading must not suppress an observed action or group
+ // independent execution faults. Keep it available for replay.
+ if(list.some(needsEvidence)){
+  const pending=reconcileResolved(list.filter(needsEvidence))
+  const sure=reconcileResolved(list.filter(e=>!needsEvidence(e)))
+  return {events:[...sure.events,...pending.events].sort((a,b)=>a.t-b.t),
+   duplicates:new Map([...sure.duplicates,...pending.duplicates])}
+ }
+ return reconcileResolved(list)
+}
+function reconcileResolved(list){
  const byTime=(a,b)=>a.t-b.t
  const kept=[],duplicates=new Map()
  // Two separated observations of the same segment in a single long
@@ -365,9 +386,12 @@ export function sceneGroups(events){
 export function validEvents(list,length,local=false){
  if(!Array.isArray(list))return []
  const clean=list.filter(e=>e&&(Object.hasOwn(rules,e.code)||local&&Object.hasOwn(observations,e.code))&&typeof e.code==='string'&&Number.isFinite(e.t)&&e.t>=0&&e.t<=length&&[e.x,e.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))
- .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview,components,footRelease,legCatch,closeTurn,extraTurn,catchTurn,seated,seatedRelease,backbend})=>({code,t,x,y,
+ .map(({code,t,x,y,why,radius,action,side,metric,skill,start,end,flight,rotations,dbAt,edge,lineSubject,routineStart,routineEnd,flatFoot,afterMusic,linkedRoll,axisRelease,airReview,evidenceStatus,evidence,components,footRelease,legCatch,closeTurn,extraTurn,catchTurn,seated,seatedRelease,backbend})=>({code,t,x,y,
   ...(local&&code==='turningSplit'&&flight&&backbend===true?{backbend:true}:{}),
-  ...(local&&code==='daCatch'&&airReview===true?{airReview:true}:{}),
+  ...(airReview===true?{airReview:true}:{}),
+  ...(airReview===true||evidenceStatus==='unresolved'?{evidenceStatus:'unresolved'}:
+   local&&evidenceStatus==='confirmed'&&observationProof(code,evidence).evidence?
+    {evidenceStatus:'confirmed',...observationProof(code,evidence)}:{}),
   ...(local&&code==='risk'&&closeTurn===true&&legCatch===true&&axisRelease===true&&!seated&&!extraTurn?{closeTurn:true}:{}),
   ...(local&&code==='risk'&&legCatch===true?{legCatch:true}:{}),
   ...(local&&code==='risk'&&seated===true&&legCatch===true&&!axisRelease&&!linkedRoll&&!extraTurn?
@@ -382,7 +406,7 @@ export function validEvents(list,length,local=false){
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
-  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
+  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daMill','daTwinSmall','daTwinThrow','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
   ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&
     (rotations<=10||rotations<=20&&componentTurns(code,rotations,components))?{rotations,
      ...(componentTurns(code,rotations,components)?{components:components.slice()}:{} )}:{}),
@@ -390,7 +414,7 @@ export function validEvents(list,length,local=false){
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['support','handReview','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['support','handReview','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daClub','daMill','daTwinSmall','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events

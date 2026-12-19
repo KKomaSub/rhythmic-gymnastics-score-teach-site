@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219e'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219e'
-import {losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219e'
-import {local,gemini,revised,canvas,ready,seek,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219e'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219f'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219f'
+import {needsEvidence,losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219f'
+import {local,gemini,revised,canvas,ready,seek,seekSample,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219f'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,16 +75,64 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261219e',result:card.result,deductions:card.deductions,units:'0.001',
-  entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,value,manual:!!e.manual}))}
+ const summary={version:'261219f',result:card.result,deductions:card.deductions,units:'0.001',
+  detection:card.detection,unresolved:[...card.unresolved].map(({t,code,start,end})=>({t,code,start,end,evidenceStatus:'unresolved'})),
+  entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,start:e.start,end:e.end,value,manual:!!e.manual,
+   evidenceStatus:e.evidenceStatus,evidence:e.evidence}))}
  const data=JSON.stringify({...state.measurements,summary},(key,x)=>key==='head'?undefined:typeof x==='number'?Number(x.toFixed(6)):x)
  const url=URL.createObjectURL(new Blob([data],{type:'application/json'}))
  const a=make('a');a.href=url;a.download='releve-'+state.uid+'.json';a.click()
  setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
 $('#samples').ontoggle=()=>{if(current)showReadings(current)}
+// Frame inspection uses the attached local file. A denser set of seek
+// positions can show the same source frame twice. Never turn a crop count
+// into points, or erase the original candidate when a decode fails.
+let inspection
+function reviewFrames(e,box){
+ const start=make('button','','구간 정밀 검토')
+ const strip=make('div','detailStrip'),msg=make('span','')
+ box.append(start,msg,strip)
+ start.onclick=async()=>{
+  inspection?.abort()
+  const controller=inspection=new AbortController(),signal=controller.signal
+  start.disabled=true
+  strip.replaceChildren()
+  const v=make('video')
+  v.muted=true;v.playsInline=true
+  try{
+   const loaded=ready(v,'loadeddata',signal)
+   v.src=mediaUrl;await loaded
+   const lo=Math.max(0,e.t-1.1,Math.min(e.start??e.t,e.t-.45)-.1)
+   const hi=Math.min(v.duration-.002,e.t+.8,Math.max(e.end??e.t,e.t+.3)+.1)
+   const h=v.videoHeight,w=v.videoWidth
+   const span=Math.min(w,h,Math.max(.42*h,(e.radius||0)*h*4))
+   const x=Math.max(0,Math.min(w-span,e.x*w-span/2)),y=Math.max(0,Math.min(h-span,e.y*h-span/2))
+   let n=0
+   for(let k=Math.ceil(lo*30);k<=Math.floor(hi*30);k++){
+    const t=k/30
+    await seekSample(v,t,signal)
+    signal.throwIfAborted()
+    if(lastGuide!==e)return
+    const frame=canvas(184,184),btn=make('button','')
+    frame.getContext('2d').drawImage(v,x,y,span,span,0,0,184,184)
+    btn.append(frame,t.toFixed(3)+'초')
+    btn.onclick=()=>{pause();jump(t)}
+    strip.append(btn)
+    msg.textContent='원본 확인 중 '+(++n)
+   }
+   msg.textContent='1/30초 간격 / 같은 프레임이 반복될 수 있습니다. 판정 보류'
+  }catch{
+   if(!signal.aborted)msg.textContent='원본을 다시 연결해 주세요.'
+  }finally{
+   v.removeAttribute('src');v.load()
+   start.disabled=false
+  }
+ }
+}
 function guide(e){
  if(e===lastGuide)return
+ inspection?.abort()
  lastGuide=e
  $('#guide').hidden=!e
  if(!e)return
@@ -92,6 +140,7 @@ function guide(e){
  const meta=$('#coachMeta')
  meta.replaceChildren(make('strong','',clock(e.t)),make('b','',(e.side?e.side+' ':'')+f.part),make('span','',f.action))
  if(f.metric)meta.append(make('span','measure',f.metric))
+ if(e.evidence?.samples)meta.append(make('span','measure','궤적 관측 '+e.evidence.samples+'회'))
  $('#advice').textContent=f.tip
  const verify=$('#verify')
  verify.replaceChildren()
@@ -117,6 +166,14 @@ function guide(e){
   verify.append(ok)
  }
  if(verify.childElementCount)verify.prepend(make('span','','확인 후 기록'))
+ if(needsEvidence(e)){
+  if(state.kind==='file'&&mediaUrl){
+   reviewFrames(e,verify)
+   const confirm=make('button','','수동 판정 열기')
+   confirm.onclick=()=>manual(e,e.code)
+   verify.append(confirm)
+  }else verify.append(make('span','','판정 보류 / 원본을 연결하면 구간을 확대할 수 있습니다.'))
+ }
  showReadings(e)
 }
 function checks(e){
@@ -215,7 +272,7 @@ function paint(t){
  mark.style.left=x*100+'%';mark.style.top=y*100+'%'
  $('#mapLabel').textContent=name
  $('#focus').style.setProperty('--color',n<0?'#f52c52':n?'#008f77':'#477dea')
- tag.textContent=(e.skill&&n>0?e.skill:name)+(n?'  '+score(n):'')
+ tag.textContent=(e.skill&&n>0?e.skill:name)+(needsEvidence(e)?'  검토 중':n?'  '+score(n):'')
  tag.style.left=Math.min(81,Math.max(19,x*100+(x>.66?-16:16)))+'%'
  tag.style.top=Math.min(70,Math.max(10,y*100+(y>.34?-16:16)))+'%'
 }
@@ -298,7 +355,7 @@ function render(initial=false){
   const skill=skillOf(e)
   if(e===members[0])meta.append(tm,skill&&!name.includes(skill)?skill:group)
   else meta.append(group)
-  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',n?(included?score(n):'제외'):tab===3?'검토':'동작'),make('small','',e.why||why))
+  b.append(meta,make('b','',name),make('strong',pos?'plus':n?'minus':'neutral',needsEvidence(e)?'검토 중':n?(included?score(n):'제외'):tab===3?'검토':'동작'),make('small','',e.why||why))
   b.title=why;b.onclick=()=>select(e);b.event=e;box.append(b);sceneControls.push(b)
   if(e!==lead)continue
   const m=make('b',pos?'positive':n?'':'neutral');m.style.left=e.t/state.duration*100+'%';$('#marks').append(m)
@@ -581,7 +638,7 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if((!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.farRibbon||!measurements.coils||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||(!measurements.objectView||type==='곤봉'&&!measurements.objectView.rods)&&['볼','곤봉'].includes(type)&&measurements.cycle!=='2022'||!measurements.rimView?.rollEdges&&type==='후프'||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
+     if((!measurements.actionView?.length&&measurements.cycle!=='2022'&&['볼','곤봉','후프','리본'].includes(type)||!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.farRibbon||!measurements.coils||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||(!measurements.objectView||type==='곤봉'&&!measurements.objectView.rods)&&['볼','곤봉'].includes(type)&&measurements.cycle!=='2022'||!measurements.rimView?.rollEdges&&type==='후프'||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
       progress('수구와 경계선 분석 중')
       try{
@@ -618,7 +675,7 @@ $('#start').onsubmit=async event=>{
  if(online?!id:!file)return $('#error').textContent=online?'YouTube 주소를 확인하세요.':'파일을 선택하세요.'
  if(method==='data')return openMeasurements(file)
  if(method==='gem'&&!key)return $('#error').textContent='개인 Gemini API 키를 입력하세요.'
- const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-12-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
+ const s={apparatus,pipeline:method==='watch'?null:method==='pose'?'pose-13-'+$('#precision').value:method,kind:online?'yt':'file',title:apparatus==='자동'?(id?'YouTube 연기 분석':file.name.replace(/\.[^.]+$/,'')):apparatus+' 연기 분석',id,events:[],uid:Date.now(),duration:1,fileName:file?.name,size:file?.size,table:ruleSet,edition,source,mode:({gem:'Gemini 분석',pose:'기기 자세 분석',tab:'탭 자세 분석',watch:'직접 기록'})[method]}
  if(['pose','tab'].includes(method)&&$('#cycle').value==='2022'){
   s.cycle='2022';s.edition='FIG 2022–2024 난도';s.table=rules;s.source=pdf
  }

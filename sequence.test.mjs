@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {secondaryActions,contourSkills,kneeSequence,broadcastWindow,isolatedTiming,pairedAccents}from'./public/sequence.mjs'
 import {rules,validEvents}from'./public/core.mjs'
 import {scorecard}from'./public/score.mjs'
-import {describePanel,columns,inferPanel}from'./public/panel-model.mjs'
 const point={x:.45,y:.43}
 const db={...point,code:'sideHold',start:0,end:1.2,t:.6}
 const make=(n,fn)=>Array.from({length:n},(_,i)=>fn(i))
@@ -68,23 +67,4 @@ test('a silent passage, a bass onset, recovery or an existing fault must veto a 
  assert.equal(isolatedTiming(data)[0].code,'rhythm')
  for(const patch of [{beats:[...beats,{t:5,low:{strength:1,t:5}}]},{levels:Array(100).fill(-65)},
   {events:[{t:5,code:'drop1'}]},{claimed:[{t:5,code:'rhythm'}]}])assert.deepEqual(isolatedTiming({...data,...patch}),[])
-})
-test('insufficient motion, single still frame, early cycle and a short segment have no international estimate',()=>{
- const card=scorecard([db]),music={compared:52,aligned:30}
- const d={type:'볼',fps:10,duration:90,frames:make(900,f),levels:[1],onsets:[[1,1]],balls:make(900,f)}
- for(const q of [{},{cycle:'2022'},{duration:25},{precision:'fast'},{frames:[f(1)]},{onsets:[]}])assert.equal(describePanel({...d,...q},music,card),undefined)
-})
-test('experimental estimate cannot overwrite ledger, consumes a serious loss once and keeps penalties',()=>{
- const card=scorecard([db,{...point,code:'support',t:3},{...point,code:'lineOut',t:4}])
- const orig=structuredClone(card.result),v={},model={}
- for(const [k,names] of Object.entries(columns)){
-  for(const name of names)v[name]=0
-  model[k]={intercept:k==='app'?3.93:8.27,weight:names.map(()=>0),center:names.map(()=>0),scale:names.map(()=>1)}
- }
- const y=inferPanel({v,serious:.5},card,model)
- assert.deepEqual(card.result,orig)
- assert.equal(y.e,7750)
- assert.equal(y.p,orig.p)
- assert.equal(y.total,y.body+y.app+y.a+y.e-y.p)
- assert.equal(y.app,3900)
 })

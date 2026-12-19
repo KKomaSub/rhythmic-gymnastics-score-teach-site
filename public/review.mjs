@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219e'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261219f'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -42,6 +42,7 @@ export function sceneLists(events,card,canReview){
  for(const e of events){
   if(e.t<card.from||e.t>card.to)continue
   if(card.taken.has(e)){scored.push(e);continue}
+  if(card.unresolved?.has(e)){pending.push(e);continue}
   if(card.skipped.has(e)){observed.push(e);continue}
   if(e.manual){observed.push(e);continue}
   if(e.code==='hoopTrace'||e.code==='clubTrace')continue

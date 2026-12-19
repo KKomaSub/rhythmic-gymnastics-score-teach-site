@@ -12,7 +12,9 @@ const closeScale=(f,g)=>f.size/g.size>.64&&f.size/g.size<1.54&&
  Math.abs(f.hips.x-g.hips.x)*f.ratio<2.1*g.size&&Math.abs(f.hips.y-g.hips.y)<1.26*g.size
 
 function shortHold(d,db,part){
- const r=part.filter(p=>p.conf>=.3&&p.hips&&p.shoulders&&p.tilt>=54)
+ const upright=db.code==='uprightFree'
+ const r=part.filter(p=>p.conf>=.3&&p.hips&&p.shoulders&&
+  (upright?p.tilt<30&&p.wide>=145&&p.height>.3&&p.anchor:p.tilt>=54))
  if(r.length<3||span(r)<.18||span(r)>.94||!between(r,.325))return
  const mid=r.find(p=>p.size===median(r.map(f=>f.size)))
  const up=p=>p.wide>=149&&p.height>.16
@@ -21,7 +23,7 @@ function shortHold(d,db,part){
  // Only use a visible entrance AND a visible exit in the same shot.
  // A guessed start or end of a tracked difficulty is not a time bound.
  const out=p=>p.conf>=.25&&p.hips&&closeScale(p,mid)&&(
-  p.wide!=null&&p.wide<135&&(p.height<.18||p.tilt<55)||
+  p.wide!=null&&p.wide<135&&(p.height<.18||!upright&&p.tilt<55)||
   ['frontFree','sideHold','sideHelp'].includes(db.code)&&p.tilt<48)
  const start=d.frames.findLast(f=>f.t<r[0].t&&r[0].t-f.t<=.36&&out(f))
  const end=d.frames.find(f=>f.t>r.at(-1).t&&f.t-r.at(-1).t<=.36&&out(f))
