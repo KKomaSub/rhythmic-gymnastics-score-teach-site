@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261219g'
+import {features} from './core.mjs?v=261220a'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -15,7 +15,7 @@ async function blaze(){
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
 async function tensor(detail=true){
- const worker=new Worker('/inference.mjs?v=261219g')
+ const worker=new Worker('/inference.mjs?v=261220a')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -228,6 +228,12 @@ export async function tracker(w,h,precision){
        Math.hypot((f.hips.x-near.hips.x)*ratio,f.hips.y-near.hips.y)>size*(1.05+dt*5))continue
     return {f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.32?[v.p[i].x,v.p[i].y]:null)}
    }
+  },
+  async squareView(src,t){
+   if(!model)return
+   const v=await infer(src,full,t,0,true)
+   if(!v||v.f.conf<.31)return
+   return {f:v.f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.32?[v.p[i].x,v.p[i].y]:null)}
   },
   async rotated(src,t,seed){
    if(!model)return []

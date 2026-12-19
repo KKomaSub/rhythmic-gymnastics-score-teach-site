@@ -1,4 +1,4 @@
-import {highPaths} from './apparatus-view.mjs?v=261219g'
+import {highPaths} from './apparatus-view.mjs?v=261220a'
 // Measure a centred, 6-torso-wide crop. The two halves must be observed
 // independently. A vertical line alone is not a split or a revolution.
 const paths=[]
@@ -410,7 +410,17 @@ export function formErrors(d,events){
   const profile=core.filter(p=>Math.abs(p.shoulders.x-p.hips.x)*p.ratio>.85*p.size&&p.tilt>66&&p.tilt<115)
   if(['sideHold','sideHelp','frontHeld','frontFree','sideSplitTurn'].includes(db.code)&&
     !linked(['torsoSmall','torsoMedium','torsoLarge'])&&profile.length>=3){
-   const group=groups(profile,.16).sort((a,b)=>elapsed(b)-elapsed(a))[0]
+   // The entrance and exit are usually more inclined than the actual
+   // hold. Compare stable stretches and use the one NEAREST horizontal.
+   // An isolated peak or an occluded torso cannot create a penalty.
+   const stable=[]
+   for(const block of groups(profile,.16))for(let i=0;i+2<block.length;i++){
+    const part=block.slice(i).filter(f=>f.t<=block[i].t+.32)
+    if(part.length>=3&&elapsed(part)>=.16&&smooth(part)&&range(part.map(p=>p.tilt))<9&&
+     part.every(p=>side(p)===side(part[0])&&p.conf>=.32))stable.push(part)
+   }
+   const gap=g=>Math.abs(median(g.map(p=>p.tilt))-90)
+   const group=stable.sort((a,b)=>gap(a)-gap(b)||elapsed(b)-elapsed(a))[0]||profile
    const v=median(group.map(p=>p.tilt)),off=Math.round(Math.abs(v-90))
    if(elapsed(group)>=.16&&smooth(group)&&range(group.map(p=>p.tilt))<9&&off>=5&&off<=20&&
     group.every(p=>Math.abs(p.tilt-90)>3&&side(p)===side(group[0])&&p.conf>=.32)){

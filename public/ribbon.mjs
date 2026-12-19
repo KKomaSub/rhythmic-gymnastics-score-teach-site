@@ -1,4 +1,4 @@
-import {flightCamera} from "./flight.mjs?v=261219g"
+import {flightCamera} from "./flight.mjs?v=261220a"
 // Find thin chromatic strokes, in any hue. Compare the colour opponent
 // channels on both sides of a ridge to avoid counting shadow boundaries.
 const distance=(x,y)=>Math.hypot(x,y)

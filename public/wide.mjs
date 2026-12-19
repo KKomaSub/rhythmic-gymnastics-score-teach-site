@@ -1,7 +1,7 @@
 // Backup for a static wide camera. A high ribbon crossing alone never
 // earns points. Each accepted flight needs rotation evidence, a returning
 // strand and recovery. Use the scale of the person in this shot only.
-import {airWindows} from './flight.mjs?v=261219g'
+import {airWindows} from './flight.mjs?v=261220a'
 const elapsed=g=>g.length?g.at(-1).t-g[0].t:0
 const middle=a=>a.sort((x,y)=>x-y)[a.length>>1]
 const bodySize=g=>middle(g.map(p=>Math.max(p.b-p.a,2*Math.sqrt(p.n))))

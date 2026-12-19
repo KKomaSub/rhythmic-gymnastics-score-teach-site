@@ -25,7 +25,11 @@ function shortHold(d,db,part){
  const out=p=>p.conf>=.25&&p.hips&&closeScale(p,mid)&&(
   p.wide!=null&&p.wide<135&&(p.height<.18||!upright&&p.tilt<55)||
   ['frontFree','sideHold','sideHelp'].includes(db.code)&&p.tilt<48)
- const start=d.frames.findLast(f=>f.t<r[0].t&&r[0].t-f.t<=.36&&out(f))
+ // A deep front balance can lose the upper ankle while bending back.
+ // Require a visible upright approach and actual leg descent on exit.
+ const entering=p=>out(p)||db.code==='deepFront'&&p.conf>=.35&&p.anchor&&
+   p.hips&&closeScale(p,mid)&&p.tilt<=55&&p.wide>90&&p.wide<145
+ const start=d.frames.findLast(f=>f.t<r[0].t&&r[0].t-f.t<=.36&&entering(f))
  const end=d.frames.find(f=>f.t>r.at(-1).t&&f.t-r.at(-1).t<=.36&&out(f))
  if(!start||!end||end.t-start.t>=.99999)return
  const window=d.frames.filter(inside(start.t,end.t))
@@ -323,4 +327,49 @@ export function lightLevel(buf,w,h,q=.95){
  let left=n*q
  for(let i=0;i<256;i++)if((left-=bins[i])<=0)return i
  return 255
+}
+
+// A §8. A continuous exchange can put the extremum between two wrist
+// tracks. Only bridge different IDs if BOTH hands meet in the same
+// frame. A single fast wrist, disappearing limb or track swap is not
+// a reversal. Check both audio bands, tempo and the surrounding phrase.
+export function exchangeAccents({marks,beats,levels,frames,events=[],claimed=[],fps}){
+ if(!marks?.length||!beats?.length||!levels?.length||!frames?.length||!(fps>=8))return []
+ const raw=beats.flatMap(p=>[p,p.low]).filter(p=>p?.strength>.28&&Number.isFinite(p.t)).sort((a,b)=>a.t-b.t)
+ const out=[]
+ for(const h of marks){
+  if(!['팔 내리기','팔 올리기'].includes(h.label)||h.on||h.uncertain||!h.strong||!(h.conf>=.55)||
+     !(h.pulse?.cover>=.7&&h.pulse.beats>=5&&Math.abs(h.pulse.offset)>=.17)||
+     [...claimed,...out].some(x=>Math.abs(x.t-h.t)<1.2)||
+     events.some(e=>Math.abs(e.t-h.t)<1&&(critical(e)||['rhythm','endMusic','continuity'].includes(e.code))))continue
+  const neighbors=marks.filter(m=>m!==h&&Math.abs(m.t-h.t)<=Math.min(8,9*h.pulse.period))
+  const sync=neighbors.filter(m=>m.on&&!m.uncertain&&Math.abs(m.delta)<=.12&&m.conf>=.45)
+  if(!sync.some(m=>m.t<h.t)||!sync.some(m=>m.t>h.t)||neighbors.some(m=>!m.on&&
+    Math.abs(m.delta-h.delta)<.085&&(!m.pulse||Math.abs(m.pulse.period/h.pulse.period-1)<.15)))continue
+  const a=raw.findLast(m=>m.t<=h.t),b=raw.find(m=>m.t>=h.t)
+  if(!a||!b||Math.min(h.t-a.t,b.t-h.t)<.14+.5/fps||
+     Math.abs((b.t-a.t)/h.pulse.period-1)>.16||Math.abs(h.t-(a.t+b.t)/2)<.09)continue
+  const k=Math.round(h.t*10),l=levels.slice(k-3,k+4)
+  if(l.length!==7||Math.min(...l)<-44||median(l)<median(levels.slice(k-15,k+16))-7)continue
+  const g=frames.filter(inside(h.t-.31,h.t+.31)),mid=g.find(p=>Math.abs(p.t-h.t)<.026)
+  if(!mid||!mid.wrists?.length||!mid.hips||!between(g,.15)||
+    g.some(p=>!(p.conf>=.38)||!p.hips||!closeScale(p,mid)))continue
+  const sign=h.label==='팔 내리기'?1:-1
+  const track=(id,side)=>g.filter(p=>(p.t-mid.t)*side>=0).map(p=>p.wrists?.find(w=>w.id===id))
+  const distance=(a,b)=>Math.hypot(a.dx-b.dx,a.dy-b.dy)
+  const visible=q=>q.length>=3&&q.every((w,i)=>w&&Number.isFinite(w.dx+w.dy)&&
+    (!i||distance(w,q[i-1])<1.55))&&sign*(q[0].dy-q.at(-1).dy)>.54&&
+    q.slice(1).every((w,i)=>sign*(w.dy-q[i].dy)<.12)
+  let peak
+  for(const u of mid.wrists)for(const v of mid.wrists){
+   if(u.id===v.id||distance(u,v)>.65||Math.abs(u.dy-v.dy)>.25||
+      !(sign*u.dy>(sign>0?1:.5)&&sign*v.dy>(sign>0?1:.5)))continue
+   if(visible(track(u.id,-1).reverse())&&visible(track(v.id,1)))peak=v
+  }
+  if(!peak)continue
+  out.push({code:'rhythm',t:mid.t,x:peak.x,y:peak.y,action:'두 손 방향 전환',
+    metric:'두 손 교차 / 가까운 강세와 '+Math.min(h.t-a.t,b.t-h.t).toFixed(2)+'초 차이',
+    why:'두 손이 모인 뒤 반대 방향으로 움직이는 시점이 주변 동작과 달리 일정한 음악 강세 사이에 있습니다. 의도한 엇박자인지 확인하세요.'})
+ }
+ return out
 }

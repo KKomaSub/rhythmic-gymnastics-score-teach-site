@@ -1,6 +1,7 @@
-import {trappedBall} from './reception.mjs?v=261219g'
-import {crossSection,validCross} from './kinematics.mjs?v=261219g'
-import {highPaths} from './apparatus-view.mjs?v=261219g'
+import {contourProfile,validProfile,validAngles,supportedReturn,turnDuring,liftedPass} from './phases.mjs?v=261220a'
+import {trappedBall} from './reception.mjs?v=261220a'
+import {crossSection,validCross} from './kinematics.mjs?v=261220a'
+import {highPaths} from './apparatus-view.mjs?v=261220a'
 // Measure a square spanning six torso lengths, stabilised for zoom. Do not
 // infer contact from an interpolated hand or carry a track over a cut.
 const mid=list=>[...list].sort((a,b)=>a-b)[list.length>>1]
@@ -84,7 +85,7 @@ function disks(img){
  return out
 }
 export function measureCrop(img,p,type){
- const row={t:p.t,x:p.x,y:p.y,s:p.s,cross:crossSection(img)}
+ const row={t:p.t,x:p.x,y:p.y,s:p.s,cross:crossSection(img),profile:contourProfile(img,type)}
  if(type==='볼'){row.disks=disks(img);row.glints=glints(img)}
  else row.strips=strips(img,type)
  if(type==='곤봉'){row.tips=tips(img);row.spots=spots(img)}
@@ -341,7 +342,7 @@ function rollingBall(rows){
 export function actionEvents(d,events,rules){
  if(d.cycle==='2022'||!d.actionView?.length||!d.frames?.length)return []
  const rows=synchronise(d),out=[]
- const potential=d.type==='볼'?[...ballBalances(d,rows,events,rules),...rollingBall(rows)]:d.type==='후프'?rimRolls(rows,events,rules,d.apparatus||[]):d.type==='리본'&&d.ribbon?ribbons(d,rows,events,rules):d.type==='곤봉'?[...doubleClubs(d,rows,events,rules),...acrobaticClubs(d,rows,events),...splitCatches(d,rows,events,rules)]:[]
+ const potential=d.type==='볼'?[...ballBalances(d,rows,events,rules),...rollingBall(rows)]:d.type==='후프'?rimRolls(rows,events,rules,d.apparatus||[]):d.type==='리본'&&d.ribbon?ribbons(d,rows,events,rules):d.type==='곤봉'?[...doubleClubs(d,rows,events,rules),...acrobaticClubs(d,rows,events),...splitCatches(d,rows,events,rules),...underThigh(d,rows,events,rules),...floorClubs(rows)]:[]
  for(const e of potential){
   if([...events,...out].some(b=>(b.code==='risk'||step(b,rules)||['support','fall','handReview','catch2','catch3'].includes(b.code)||/^drop/.test(b.code))&&near(e,{start:b.start??b.t,end:b.end??b.t},.1)))continue
   if(!step(e,rules)){out.push(e);continue}
@@ -611,7 +612,8 @@ export function validActions(rows,type,duration){
   }))
  const fields=type==='곤봉'?['strips','tips','spots']:type==='볼'?['disks','glints']:['strips']
  return rows.every((p,i)=>{
-  if(!p||typeof p!=='object'||'cross' in p&&!validCross(p.cross)||Object.keys(p).some(k=>!['t','x','y','s','cross',...fields].includes(k))||
+  if(!p||typeof p!=='object'||'cross' in p&&!validCross(p.cross)||'profile' in p&&!validProfile(p.profile,type)||'views' in p&&!validAngles(p.views)||
+     'sweep' in p&&(!['후프','볼'].includes(type)||!validAngles(p.sweep)||p.sweep.length>1)||Object.keys(p).some(k=>!['t','x','y','s','cross','profile','views','sweep',...fields].includes(k))||
      ![p.t,p.x,p.y,p.s].every(Number.isFinite)||p.t<0||p.t>duration+.001||
      Math.abs(p.t*20-Math.round(p.t*20))>1e-6||i&&p.t-rows[i-1].t<.049||
      p.x<0||p.x>1||p.y<0||p.y>1||p.s<.026||p.s>.32)return false
@@ -991,10 +993,10 @@ export function linkedActions(d,events,rules){
  if(d.cycle==='2022'||!d.actionView?.length||!d.frames.length||!d.actionView.some(p=>p.cross))return []
  const rows=synchronise(d).filter(p=>p.cross)
  const dbs=events.filter(e=>body(e,rules)&&e.start<e.end)
- const list=d.type==='볼'?[...floorPass(rows),...turnRoll(d,rows,dbs),...balanceReturns(d,rows,dbs),
+ const list=d.type==='볼'?[...tuckedTransfer(d,rows),...floorPass(rows),...turnRoll(d,rows,dbs),...balanceReturns(d,rows,dbs),
    ...(d.objectView?.outlines?.length?trappedBall(d,highPaths(d.objectView.sky,d.w/d.h),principalColour(rows),coloured(rows),events):[])]:
   d.type==='곤봉'?rearClubs(d,rows,dbs):
-  d.type==='후프'?backRim(rows,dbs,d.apparatus||[]):d.type==='리본'&&d.ribbon?invertedPattern(d,rows,events):[]
+  d.type==='후프'?[...backRim(rows,dbs,d.apparatus||[]),...liftedPass(d)]:d.type==='리본'&&d.ribbon?invertedPattern(d,rows,events):[]
  const out=[]
  for(const candidate of list){
   const {criteria,samples,...e}=candidate
@@ -1033,7 +1035,7 @@ export function traverse(frames,includeIncomplete=false){
       Math.abs(p.size/g[i-1].size-1)>.58))||
     Math.max(entry.size/finish.size,finish.size/entry.size)>1.92
   if(incomplete&&!includeIncomplete)continue
-  result.push({start:entry.t,end:finish.t,t:pivot.t,entry,left,right,pivot,dir,g,floor,incomplete})
+  result.push({start:entry.t,end:finish.t,t:pivot.t,entry,finish,left,right,pivot,dir,g,floor,incomplete})
  }
  return result
 }
@@ -1056,10 +1058,12 @@ function invertedPattern(d,rows,events){
     range(path.map(p=>p.mean))<3||range(path.map(p=>p.extent))<7||
     !rear.some(p=>p.t>=path[0].t-.12&&p.t<=path.at(-1).t))continue
    const q=path.reduce((a,b)=>a.n>b.n?a:b)
+   const recovered=shape.incomplete&&supportedReturn(d,shape)
+   const pending=shape.incomplete&&!recovered
    out.push({...span(path),...pos(q,sign*36,q.mean),code:'daSnake',radius:q.s*.82,samples:path.length,
-    ...(shape.incomplete?{evidenceStatus:'unresolved'}:{}),
+    ...(pending?{evidenceStatus:'unresolved'}:{}),
     criteria:['outsideVisualField','rotation360'],metric:'회전 중 물결 / 시야 밖 / 윤곽 '+path.length+'장',
-    why:shape.incomplete?'물결 윤곽과 등 뒤의 손이 보이나 회전 후반의 자세가 끊겼습니다. 360° 완료를 확인할 수 없어 보류했습니다.':'어깨와 지지손이 거꾸로 선 자세를 거쳐 반대편으로 돌아왔습니다. 등 뒤 손에서 시작해 움직이는 물결을 두 방향의 윤곽과 리본 추적으로 대조했습니다. 네 물결의 높이와 손 위치를 확인하세요.'})
+    why:recovered?'등 뒤 손의 물결이 이어지고, 지지손 위로 두 다리가 넘어갔습니다. 회전 후반은 다른 방향에서 찾은 어깨와 손, 발로 확인했습니다. 물결 높이를 확인하세요.':pending?'물결 윤곽과 등 뒤의 손이 보이나 회전 후반의 자세가 끊겼습니다. 360° 완료를 확인할 수 없어 보류했습니다.':'어깨와 지지손이 거꾸로 선 자세를 거쳐 반대편으로 돌아왔습니다. 등 뒤 손에서 시작해 움직이는 물결을 두 방향의 윤곽과 리본 추적으로 대조했습니다. 네 물결의 높이와 손 위치를 확인하세요.'})
    break
   }
  }
@@ -1182,18 +1186,159 @@ function turnRoll(d,rows,dbs){
    const left=turn.find(q=>q.t<=centre.at(-1).t&&Math.abs(q.facing)>=.31)
    const other=left&&turn.filter(q=>q.t>left.t+.16&&q.t<=z.t+.025&&q.facing*left.facing<-.124)
    const returned=other?.length>=2&&turn.find(p=>p.t>=other.at(-1).t+.18&&p.facing*left.facing>.12)
-   const solid=returned&&turn.some(q=>q.t>=left.t&&q.t<other[0].t&&Math.abs(q.facing)<.22)&&
+   const extra=turnDuring(d.actionView,a.t,z.t)
+   const solid=extra||returned&&turn.some(q=>q.t>=left.t&&q.t<other[0].t&&Math.abs(q.facing)<.22)&&
     turn.some(q=>q.t>other.at(-1).t&&q.t<returned.t&&Math.abs(q.facing)<.24)&&
     !turn.some((p,k)=>k&&p.t-turn[k-1].t>.256)
-   if(!other?.length)continue
+   if(!other?.length&&!extra)continue
    const p=centre[centre.length>>1]
    result.push({...span(path),...pos(p,p.u,p.v),code:'daRoll',radius:p.s*.44,samples:path.length,
     criteria:['rotation360','outsideVisualField'],...(solid?{}:{evidenceStatus:'unresolved'}),
-    metric:'팔과 목 주변 구르기 / 공 궤적 '+path.length+'장',
+    metric:'팔과 목 주변 구르기 / 공 궤적 '+path.length+'장'+(extra?' / 어깨와 골반 복귀':''),
     why:solid?'몸이 도는 동안 볼이 한쪽 팔에서 목 뒤 높이를 거쳐 반대편 팔로 이동했습니다. 지지발과 양 어깨 방향의 복귀를 대조했습니다. 목 뒤 통과와 연속 접촉을 확인하세요.':
      '팔에서 목 주변을 지나 다시 바깥쪽으로 이어지는 볼을 관측했습니다. 회전 완료와 목 뒤 통과를 함께 확인할 수 없어 보류했습니다.'})
    break
   }
  }
  return result
+}
+
+// Link end caps in the athlete coordinate system. Keep the colour of the
+// first cap, so a sequence of colour changes cannot migrate to a jersey.
+// The two ends are not assumed to be a pair when they merge.
+function capPath(rows,k,tip,dir,accept,seconds){
+ const start=rows[k],tone=hue(tip),path=[{...start,u:tip[0],v:tip[1],q:tip[2]}]
+ for(let i=k+dir;rows[i];i+=dir){
+  const p=rows[i],z=path.at(-1),dt=Math.abs(p.t-z.t)
+  if(dt>.104||Math.abs(p.t-start.t)>seconds||Math.abs(p.s/z.s-1)>.38||
+    dist(z,p,p.ratio)>1.18*p.s)break
+  const list=p.spots.filter(v=>v[2]>=47&&similar(hue(v),tone)&&
+    Math.hypot(v[0]-z.u,v[1]-z.v)<8+dt*217&&accept(v,z))
+  if(!list.length)continue
+  const cost=a=>Math.hypot(a[0]-z.u,a[1]-z.v)-a[2]*.08
+  const [u,v,q]=list.sort((a,b)=>cost(a)-cost(b))[0]
+  path.push({...p,u,v,q})
+ }
+ return dir>0?path:path.reverse()
+}
+// A low, moving hand in a split is easily occluded. Match its shaft to
+// a descending cap and an independent above-thigh contour, then follow
+// that same end through the hand's return. Keep the other club separate.
+export function underThigh(d,rows,events,rules){
+ const out=[]
+ for(const h of d.apparatus||[]){
+  if(!(h.score>=275&&h.by>.45&&h.by<1.35&&Math.abs(h.bx)>1&&Math.abs(h.dx)>.53))continue
+  const k=rows.findIndex(p=>Math.abs(p.t-h.t)<.021&&p.profile&&p.f.tilt>24&&p.f.tilt<79&&!p.f.anchor)
+  if(k<0)continue
+  const p=rows[k],dir=Math.sign(h.bx),grip=(h.bx-.6*h.dx)*24*dir,y=(h.by-.6*h.dy)*24
+  if(h.dx*dir<0||grip<11||grip>34||y<4||p.shoulder.u*dir<10)continue
+  const v=p.spots.find(a=>a[2]>=58&&hue(a)!=null&&Math.hypot(a[0]-h.bx*24,a[1]-h.by*24)<6)
+  if(!v)continue
+  const arc=capPath(rows,k,v,-1,([u,y],z)=>u*dir>8&&y<z.v+4,.63)
+  const tail=capPath(rows,k,v,1,([u,y])=>u*dir>6&&y>4,.2)
+  if(arc.length<7||length(arc)<.32||tail.length<3||arc[0].v> -37||
+     Math.min(...arc.map(a=>a.v))< -63||arc.filter(q=>q.q>=74).length<4||
+     !arc.some(q=>q.v< -17&&q.v> -38)||!arc.some(q=>Math.abs(q.v)<12)||
+     !arc.some(q=>q.t<p.t-.17&&q.hands.some(w=>w.v>q.v+19)))continue
+  const both=[...arc.slice(-3),...tail.slice(1)].filter(q=>q.spots.some(a=>
+    similar(hue(a),hue(v))&&a[2]>58&&a[0]*dir< -7&&Math.abs(a[1])<19))
+  if(both.length<3||length(both)<.091)continue
+  const before=rows.slice(0,k).findLast(q=>q.t>=p.t-.43&&q.f.anchor&&q.f.tilt<37)
+  const after=rows.slice(k+1).find(q=>q.t<=p.t+.53&&q.f.anchor&&q.y>p.y+.19*p.s)
+  if(!before||!after||before.y-p.y<.18*p.s||after.t-before.t<.29||after.t-before.t>.79)continue
+  const window={start:before.t,end:after.t}
+  if(!eligible(window,events)||[...events,...out].some(e=>(body(e,rules)||step(e,rules))&&near(window,{start:e.start??e.t,end:e.end??e.t},.12)))continue
+  const group=rows.filter(within(before.t+.01,after.t-.01)).filter(q=>q.profile&&!q.f.anchor)
+  const split=group.filter(q=>q.profile[0]>140&&q.profile[3]>140&&Math.abs(q.profile[1]+q.profile[4])<=13)
+  const lead=dir>0?3:0
+  const leg=split.find(q=>Math.abs(q.t-h.t)<=.064&&q.profile[lead+2]+grip*q.profile[lead+1]/40<y-6)
+  if(!leg||split.length<2||!group.some(q=>q.f.wide>=153&&Math.abs(q.t-p.t)<.13)||
+    !group.some(q=>q.t<p.t&&q.profile[lead]>=145&&q.profile[lead+1]<-8))continue
+  const mark=split[0]
+  out.push({...window,code:'split',...pos(mark),flight:true,metric:'도약 / 양쪽 다리 윤곽 '+split.length+'장',
+   why:'지지발이 사라진 사이 양쪽 다리가 반대 방향으로 벌어지고 곤봉을 받았습니다. 착지와 무릎 펴짐을 확인하세요.'},
+   {code:'daSmall',dbAt:mark.t,...pos(p,dir*grip,y),start:Math.min(p.t,leg.t),end:Math.max(p.t,leg.t),
+    samples:arc.length+tail.length-1,criteria:['underLeg','validDB'],radius:p.s*.5,
+    metric:'곤봉 하강과 회수 '+(arc.length+tail.length-1)+'장 / 다리 아래 / 신체난도',
+    why:'손 위에서 내려온 곤봉 끝과 손잡이 방향을 대조했습니다. 앞다리 아래에서 잡은 곤봉과 반대편 곤봉을 따로 추적했습니다. 정확한 손 접촉 시점을 확인하세요.'})
+ }
+ return out
+}
+
+// From the floor, follow a compact pair from below the raised knees to
+// an unsupported arc and the receiving hands. A merged spot alone cannot
+// establish a two-club throw. Require two resolved ends before credit.
+export function floorClubs(rows){
+ const out=[]
+ for(const [k,p] of rows.entries()){
+  if(p.f.tilt<75||p.f.tilt>125||p.f.anchor||p.f.height<.4||Math.abs(p.shoulder.u)<15||
+     p.hands.length!==2||out.some(q=>Math.abs(q.t-p.t)<1.1))continue
+  const dir=Math.sign(p.shoulder.u)
+  if(!p.hands.every(w=>w.u*dir< -8&&w.v>0))continue
+  const tip=p.spots.find(v=>v[0]*dir< -24&&v[0]*dir> -48&&v[1]>=3&&v[1]<=16&&v[2]>97&&hue(v)!=null)
+  if(!tip)continue
+  const path=capPath(rows,k,tip,1,([u,v],z)=>u*dir>=z.u*dir-6&&v<=z.v+7,.92)
+  if(path.length<13||length(path)<.65||path.some(q=>q.f.tilt<70||q.f.tilt>130||q.shoulder.u*dir<13||q.f.anchor)||
+    path.filter(q=>q.f.height>.56&&q.f.wide<36).length<6)continue
+  const mid=path.findIndex(q=>q.v<=-20&&q.u*dir<=-12)
+  if(mid<3||!path.slice(0,mid).some(q=>q.v< -6&&q.v> -21))continue
+  const high=path.slice(mid).filter(q=>q.v<=-23)
+  const apex=high.find(q=>q.u*dir> -10&&q.u*dir<7&&q.q>=96)
+  const caught=high.filter(q=>q.u*dir>=8&&q.hands.some(w=>w.u*dir>7&&Math.hypot(w.u-q.u,w.v-q.v)<16))
+  if(!apex||caught.length<2||!caught.some(q=>q.hands.length===2)||caught[0].t-apex.t<.18)continue
+  const pairs=high.filter(q=>q.t>apex.t&&q.u*dir>=5&&q.spots.some(v=>v[2]>=50&&
+    similar(hue(tip),hue(v))&&v[0]*dir>0&&Math.hypot(v[0]-q.u,v[1]-q.v)>=5&&Math.hypot(v[0]-q.u,v[1]-q.v)<11))
+  if(pairs.length<2||length(pairs)<.045||!high.some(q=>q.t>apex.t&&q.u*dir>14&&
+     Math.abs(q.u-apex.u)>19))continue
+  out.push({...pos(p,tip[0],tip[1]),start:p.t,end:path[mid].t,code:'daTwinSmall',radius:p.s*.45,
+   criteria:['underLeg','floorPosition'],samples:path.length,
+   metric:'등 지지 / 다리 아래 / 곤봉 두 끝 '+pairs.length+'장',
+   why:'누운 자세에서 굽힌 두 무릎 아래의 손과 곤봉 끝을 추적했습니다. 위로 분리된 뒤 회수할 때 두 끝이 나뉘어 보였습니다. 두 곤봉의 결합 여부와 놓는 시점을 확인하세요.'})
+ }
+ return out
+}
+
+// A forward roll can transfer the ball from the back to the folded
+// leg. The colour crop can contain two disks (including clothing), so
+// corroborate EACH transmitted point with the full-frame ball tracker.
+// The base already requires no hands: only rotation + outside count.
+export function tuckedTransfer(d,rows){
+ const out=[]
+ if(d.type!=='볼'||!d.balls?.length||!rows.length)return out
+ const colour=principalColour(rows)
+ if(colour==null)return out
+ const points=[]
+ for(const p of rows){
+  if(p.f.tilt<48||p.f.conf<.2)continue
+  const q=p.disks.find(v=>v[3]>=62&&similar(hue(v),colour)&&v[1]<-2&&v[1]>=-33&&Math.abs(v[0])<24&&
+   p.hands.every(h=>Math.hypot(h.u-v[0],h.v-v[1])>=13))
+  if(!q)continue
+  const loc=pos(p,q[0],q[1])
+  const match=d.balls.find(b=>Math.abs(b.t-p.t)<.054&&b.quality>=21&&b.support>=3&&
+   !b.held&&!b.forearm&&b.gap>.52&&dist(loc,b,p.ratio)<.42*p.s)
+  if(match)points.push({...p,...loc,u:q[0],v:q[1],match})
+ }
+ for(const g of chunks(points,.164)){
+  if(g.length<7||length(g)<.38||length(g)>1.23||new Set(g.map(q=>q.match.t)).size<5)continue
+  const a=g[0],z=g.at(-1),s=mid(g.map(p=>p.s)),dir=Math.sign(a.shoulder.u)
+  const low=g.filter(p=>p.shoulder.u*dir>12&&p.f.tilt>=68&&p.f.tilt<=125&&
+   p.u*dir>=5&&p.u*dir<=20&&p.v<p.shoulder.v-6)
+  const up=g.filter(p=>p.f.tilt>=115&&p.v<=-16&&Math.abs(p.u)<=11)
+  if(!dir||low.length<3||up.length<2||length(low)<.13||length(up)<.08||
+     up.at(-1).t-low[0].t<.29||!up.some(q=>q.f.tilt>155&&q.f.height>.18)||
+     !low.some(q=>q.f.leg&&q.f.height>=.1)||g.some((p,i)=>i&&(dist(p,g[i-1],p.ratio)>.79*s||
+      Math.abs(p.s/g[i-1].s-1)>.39||p.t-g[i-1].t>.16)))continue
+  const start=d.frames.findLast(p=>p.t<a.t&&p.t>a.t-.58&&p.tilt<=38&&p.conf>.24)
+  const stop=d.frames.find(p=>p.t>z.t&&p.t<z.t+.52&&p.tilt<=40&&p.conf>.24)
+  if(!start||!stop||(stop.hips.x-start.hips.x)*dir*a.ratio<1.32*s||
+    (stop.shoulders.x-stop.hips.x)*dir>=0||stop.hips.y-start.hips.y<.24*s||
+    d.balls.some(q=>within(low[0].t,z.t)(q)&&(q.held||q.forearm))||
+    !d.balls.some(q=>within(stop.t,stop.t+.46)(q)&&q.held&&q.quality>=22))continue
+  const p=up[0]
+  out.push({t:p.t,x:p.x,y:p.y,start:low[0].t,end:z.t,code:'daTransfer',radius:p.s*.23,
+   criteria:['rotation360','outsideVisualField'],samples:g.length,
+   metric:'등에서 다리로 전달 / 앞구르기 / 볼 대조 '+g.length+'장',
+   why:'등 뒤의 볼이 골반을 거쳐 들어 올린 다리 쪽으로 옮겨 갔습니다. 몸이 뒤집혔다가 다시 일어나는 순서와 볼 위치를 두 추적으로 대조했습니다. 신체 접촉과 시야 밖 조건을 확인하세요.'})
+ }
+ return out
 }

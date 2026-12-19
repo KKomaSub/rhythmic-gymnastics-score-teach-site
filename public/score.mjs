@@ -1,6 +1,6 @@
-import {confirmations} from './review.mjs?v=261219g'
-import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261219g'
-import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261219g'
+import {confirmations} from './review.mjs?v=261220a'
+import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261220a'
+import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261220a'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -55,7 +55,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
  const halted=ordered.filter(e=>e.code==='support'||e.code==='fall'||/^catch[23]$/.test(e.code))
  const outside=events.filter(e=>e.code==='lineOut'&&e.lineSubject==='body'&&e.edge?.length===4&&
   Number.isFinite(e.start)&&e.start<=e.t&&e.end>=e.t)
- const body=[],risk=[],apparatus=[]
+ const body=[],risk=[],apparatus=[],repeated=[]
  let lastBody,daCount=0,rCount=0
  for(const e of ordered){
   const r=rotationRule(e,lookup(e),input?.cycle),key=component(e,r)
@@ -107,7 +107,7 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
   const box=({fouettePasse:'fouettePair',frontHeld:'frontFree',backHeld:'backFree',ringFree:'backFree',uprightFree:'balance',sideHelp:'sideHold',splitPivotHeld:'splitPivotFree'})[e.code]||e.code
   const prev=prior.get(box)
   if(key==='body'&&e.code!=='risk'&&prev&&(lastBody!==prev||!['점프','회전'].includes(r[0])||e.t-prev.t>2.5||box==='fouettePair'||['pencheTurn','raffaeli'].includes(e.code))){
-   skipped.set(e,'반복 난도');continue
+   repeated.push(e);skipped.set(e,'반복 난도');continue
   }
   prior.set(box,e)
   if(key==='body'){lastBody=e;(e.code==='risk'?risk:body).push({e,val});continue}
@@ -125,14 +125,21 @@ export function scorecard(events,lookup=e=>rules[e.code]||observations[e.code],i
    entries.body.push(e);base.body+=val;taken.set(e,val)
   }
  }
- function trackedBase(e){return ['daTwinSmall','daTwinThrow','daMill','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','daAxis','daHoop','daClub','daFloorRoll','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(e.code)}
+ function trackedBase(e){return /^da[A-Z]/.test(e.code)}
  const used=new Set()
  for(const {e,val} of apparatus){
   // One DA per body difficulty, including when an independent pair of
   // apparatus criteria made the DB criterion unnecessary.
   const required=Number.isFinite(e.dbAt)
-  const parent=entries.body.find(a=>a.code!=='risk'&&(!required||a.t===e.dbAt)&&
-    e.start>=a.start&&e.end<=a.end)
+  // FIG §§2.3.1, 5.4.3, 5.4.5. Selecting the eight highest
+  // values affects DB arithmetic only. A lower-ranked valid DB still
+  // qualifies as a criterion. A repeated or failed DB does not.
+  const within=a=>e.start>=a.start&&e.end<=a.end
+  const parent=(input?.cycle==='2022'?entries.body:body.map(item=>item.e)).find(a=>
+    a.code!=='risk'&&(!required||a.t===e.dbAt)&&within(a))
+  if(input?.cycle!=='2022'&&repeated.some(within)){
+   skipped.set(e,'반복 신체난도 중 수구난도');continue
+  }
   if(required&&!parent||parent&&used.has(parent)){
    skipped.set(e,'연결된 신체난도 미인정 또는 중복');continue
   }

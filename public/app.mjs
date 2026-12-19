@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261219g'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261219g'
-import {needsEvidence,losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261219g'
-import {local,gemini,revised,canvas,ready,seek,seekSample,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261219g'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261220a'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261220a'
+import {needsEvidence,losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261220a'
+import {local,gemini,revised,canvas,ready,seek,seekSample,replayMeasurements,supplement,openCycles,needsVertical} from './analyze.mjs?v=261220a'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261219g',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261220a',result:card.result,deductions:card.deductions,units:'0.001',
   detection:card.detection,unresolved:[...card.unresolved].map(({t,code,start,end})=>({t,code,start,end,evidenceStatus:'unresolved'})),
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,start:e.start,end:e.end,value,manual:!!e.manual,
    evidenceStatus:e.evidenceStatus,evidence:e.evidence}))}
@@ -638,7 +638,7 @@ async function openMeasurements(file){
      s.kind='file';s.fileName=original.name;s.size=original.size
      player.hidden=$('#movie').hidden=$('#sound').hidden=$('#add').hidden=false
      $('#badge').textContent='파일';status();render();select(target,false);save();thumbs(s)
-     if((!measurements.actionView?.some(p=>p.cross)&&measurements.cycle!=='2022'&&['볼','곤봉','후프','리본'].includes(type)||!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.farRibbon||!measurements.coils||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||(!measurements.objectView||type==='볼'&&!measurements.objectView.outlines||type==='곤봉'&&!measurements.objectView.rods)&&['볼','곤봉'].includes(type)&&measurements.cycle!=='2022'||!measurements.rimView?.rollEdges&&type==='후프'||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
+     if((!measurements.actionView?.some(p=>p.profile)&&measurements.cycle!=='2022'&&['볼','곤봉','후프','리본'].includes(type)||!measurements.floor||(!measurements.openings&&openCycles(measurements.frames).length)||!measurements.profiles||!measurements.stags||needsVertical(measurements)||!measurements.soles||type==='리본'&&(!measurements.ribbon||!measurements.pivots||!measurements.flights||!measurements.raised||!measurements.farRibbon||!measurements.coils||!measurements.ripples||!measurements.airLegs||!measurements.sweeps||!measurements.kicks||!measurements.slides||!measurements.legViews||!measurements.rotationPatterns||!measurements.supports||!measurements.bent||!measurements.strands||!measurements.overhead)||type==='볼'&&!measurements.balls||(!measurements.objectView||type==='볼'&&!measurements.objectView.outlines||type==='곤봉'&&!measurements.objectView.rods)&&['볼','곤봉'].includes(type)&&measurements.cycle!=='2022'||!measurements.rimView?.rollEdges&&type==='후프'||!measurements.axis&&['후프','자동'].includes(type))&&movie.videoWidth>=480){
       const control=job=new AbortController(),{signal}=control
       progress('수구와 경계선 분석 중')
       try{
