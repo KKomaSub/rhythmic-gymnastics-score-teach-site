@@ -1,22 +1,22 @@
-import {sweepLeaps,flightShapes,axisSequence,completeTurns,secondLook,alternateAngles,rimWindows,rollWindows as neckWindows,turnImage} from './phases.mjs?v=261220c'
-import {kineticEvents,formErrors} from './kinematics.mjs?v=261220c'
-import {actionWindows,actionCrop,measureCrop,validActions,actionEvents,linkedActions} from './actions.mjs?v=261220c'
-import {inspectTurns,splitAccents,kneeSequence,secondaryActions,broadcastWindow,contourSkills,pairedAccents,isolatedTiming} from './sequence.mjs?v=261220c'
-import {openAccents,repeatedOpenings,contourBounces,lateExecution,floorRolls,directionalAccents,exchangeAccents} from './performance.mjs?v=261220c'
-import {apparatusPlan,apparatusReader,validApparatusView,refineApparatus,highThrowIntervals} from './apparatus-view.mjs?v=261220c'
-import {cartwheelFlight,rollFlightsClose,rimReader,rimPlan,validRimView,hoopTurns,projectedSeries,matRotations,floorTraverse,splitHolds,deepReception,edgeFlights} from './rim-view.mjs?v=261220c'
-import {wideFlights,profileTurns,tuckedSpirals} from './wide.mjs?v=261220c'
-import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261220c'
-import {distantPlan,distantReader,validDistant,distantBoomerangs,coilWindows,coilReader,validCoils,balanceCoils,floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261220c'
-import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261220c'
-import {rules,validEvents,needsEvidence,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261220c'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261220c'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261220c'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261220c'
-import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,accentIsolation,musicWindow} from './judging.mjs?v=261220c'
-import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261220c'
-import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261220c'
-import {tracker} from './pose.mjs?v=261220c'
+import {sweepLeaps,flightShapes,axisSequence,completeTurns,secondLook,alternateAngles,rimWindows,rollWindows as neckWindows,turnImage} from './phases.mjs?v=261220d'
+import {distinguishPivots,openingLeaps,kineticEvents,formErrors} from './kinematics.mjs?v=261220d'
+import {synchronise,actionWindows,actionCrop,measureCrop,validActions,actionEvents,linkedActions} from './actions.mjs?v=261220d'
+import {inspectTurns,splitAccents,kneeSequence,secondaryActions,broadcastWindow,contourSkills,pairedAccents,isolatedTiming} from './sequence.mjs?v=261220d'
+import {sweepAccents,openAccents,repeatedOpenings,contourBounces,lateExecution,floorRolls,directionalAccents,exchangeAccents} from './performance.mjs?v=261220d'
+import {apparatusPlan,apparatusReader,validApparatusView,refineApparatus,highThrowIntervals} from './apparatus-view.mjs?v=261220d'
+import {cartwheelFlight,rollFlightsClose,rimReader,rimPlan,validRimView,hoopTurns,projectedSeries,matRotations,floorTraverse,splitHolds,deepReception,edgeFlights} from './rim-view.mjs?v=261220d'
+import {wideFlights,profileTurns,tuckedSpirals} from './wide.mjs?v=261220d'
+import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261220d'
+import {distantPlan,distantReader,validDistant,distantBoomerangs,coilWindows,coilReader,validCoils,balanceCoils,floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261220d'
+import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261220d'
+import {rules,validEvents,needsEvidence,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261220d'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261220d'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261220d'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261220d'
+import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,accentIsolation,musicWindow} from './judging.mjs?v=261220d'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261220d'
+import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261220d'
+import {tracker} from './pose.mjs?v=261220d'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -1774,12 +1774,14 @@ export function assessRecording(data){
   events.push(...flightShapes(obs,events,rules))
   events.push(...sweepLeaps(obs,events,rules))
   events.push(...axisSequence(obs,events,rules))
+  events.push(...openingLeaps(obs,synchronise(obs),events,rules))
  }
  events.push(...actionEvents({...data,type},events.filter(e=>!needsEvidence(e)),rules))
  events.push(...kineticEvents({...data,type},events.filter(e=>!needsEvidence(e)),rules))
  events.push(...linkedActions({...data,type},events.filter(e=>!needsEvidence(e)),rules))
  if(data.cycle!=='2022')inspectTurns(frames,events)
  completeTurns({...data,type},events)
+ distinguishPivots({...data,type},events)
  lateExecution({...data,type},events)
  events.push(...secondaryActions({...data,type},events,rules))
  events.push(...kneeSequence(data,events))
@@ -1867,6 +1869,7 @@ export function assessRecording(data){
   }
   if(data.cycle!=="2022")faults.push(...exchangeAccents({marks,beats,levels:data.levels,frames:clip,events:confirmed,claimed:[...faults,...rhythm],fps}))
   if(data.cycle!=="2022")faults.push(...openAccents({marks,beats,levels:data.levels,frames:clip,events:confirmed,claimed:[...faults,...rhythm],fps}))
+  if(data.cycle!=="2022")faults.push(...sweepAccents({marks,beats,levels:data.levels,frames:clip,balls,events:confirmed,claimed:faults,fps}))
   const compared=marks.length||pulse.compared,aligned=marks.length?marks.filter(m=>m.on).length:pulse.aligned
   music={beats:beats.length,hits:hits.length,compared,aligned,stop:beats.stop,dance,changes,observed:report.observed,
    ...(window.found?{from:window.from}:{}),to:window.to}
@@ -1908,6 +1911,7 @@ export function checkedScenes(rows,sound,finishAt){
   const {t,x,y,skill,rotations,start,end,side}=row
   let {code,why}=row
   if(!sound&&['rhythm','endMusic','connection','dynamicMissing','introLong','musicNorm','danceMissing','characterMost','characterSome','characterFew'].includes(code))continue
+  if(code==='daCatchPass')code='passReview'
   if(code.startsWith('da')&&rules[code][0]==='수구'){
    const unique=new Set(Array.isArray(row.criteria)?row.criteria.filter(s=>typeof s==='string'&&s.trim().length>1).map(s=>s.replace(/\s+/g,'').slice(0,18)):[])
    if(unique.size<2){
@@ -2013,7 +2017,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   const soles=measurements.soles??await scanSupport(v,frames,signal)
   const axis=measurements.axis??(['후프','자동'].includes(type)?
    await scanAxis(v,frames,measurements.apparatus,signal,progress):undefined)
-  if(!measurements.rimView?.rollEdges&&(type==='후프'||type==='자동'&&(measurements.apparatus||[]).filter(p=>p.r).length>=6))
+  if((!measurements.rimView?.rollEdges||!measurements.rimView?.rings)&&(type==='후프'||type==='자동'&&(measurements.apparatus||[]).filter(p=>p.r).length>=6))
    measurements={...measurements,rimView:await measureRim(file,v,frames,signal,progress)}
   if((!measurements.objectView||type==='볼'&&!measurements.objectView.outlines||type==='곤봉'&&!measurements.objectView.rods)&&measurements.cycle!=='2022'&&['볼','곤봉'].includes(type))
    measurements={...measurements,objectView:await measureApparatus(file,v,frames,type,signal,progress)}
@@ -2257,6 +2261,6 @@ export async function measureApparatus(file,v,frames,type,signal,progress=()=>{}
 // is attached, restore missing observations before scoring it again.
 export function needsActionUpdate(m,type){
  if(m.cycle==='2022'||!['볼','곤봉','후프','리본'].includes(type))return false
- return !m.actionView?.some(p=>p.profile&&p.column&&(type!=='후프'||p.rim)&&
+ return !m.actionView?.some(p=>p.profile&&p.column&&p.calf&&(type!=='후프'||p.rim)&&
    (!['볼','곤봉'].includes(type)||p.jersey)&&(type!=='볼'||p.reflect&&p.braced))
 }

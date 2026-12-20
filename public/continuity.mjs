@@ -189,3 +189,90 @@ export function groundedHoop(rows){
  }
  return out
 }
+
+// Associate descending ellipses with a particular leap. Require an
+// accelerating descent, narrow residuals in both axes, and a flight high
+// enough even if the top of the trajectory was above the frame. A static
+// advertisement cannot complete a track by being matched repeatedly.
+export function descendingHoop(images,db,w,h,s){
+ const points=images.filter(within(db.start-1.42,db.start+.06)).flatMap(p=>p.rings
+  .filter(q=>q[2]>=.52*s&&q[2]<=1.45*s&&q[4]>=14&&q[5]>370)
+  .map(([x,y,r])=>({x,y,r,t:p.t})))
+ const last=points.filter(p=>Math.abs(p.t-db.start)<.18&&Math.abs(p.x-db.x*w)<3.3*s&&
+  db.y*h-p.y>1.4*s&&db.y*h-p.y<5.2*s)
+ let best=[]
+ for(const z of last)for(const a of points){
+  const dt=z.t-a.t
+  if(dt<.56||dt>1.3||db.y*h-a.y<9.4*s||z.y-a.y<5.8*s||Math.abs(z.x-a.x)>7*s)continue
+  for(const b of points){
+   const r=(b.t-a.t)/dt
+   if(r<.34||r>.68||Math.abs(b.x-a.x-r*(z.x-a.x))>.6*s)continue
+   const curve=(a.y+r*(z.y-a.y)-b.y)/(r*(1-r))
+   if(curve<2*s||curve>1.43*(z.y-a.y))continue
+   const track=[]
+   for(const q of points){
+    if(q.t<a.t||q.t>z.t)continue
+    const u=(q.t-a.t)/dt
+    const x=a.x+u*(z.x-a.x),y=a.y+u*(z.y-a.y)-curve*u*(1-u)
+    const error=Math.hypot(q.x-x,q.y-y)
+    if(error>.53*s)continue
+    if(track.at(-1)?.t===q.t){
+     if(track.at(-1).error<=error)continue
+     track.pop()
+    }
+    track.push({...q,error})
+   }
+   if(track.length<9||track.length<=best.length||track.length<dt*11||
+     track.some((p,j)=>j&&(p.t-track[j-1].t>.176||p.y<track[j-1].y-.29*s))||
+     new Set(track.map(p=>Math.round(p.y/(.6*s)))).size<7)continue
+   const v=(z.y-a.y+curve)/dt
+   const t=z.t+(h*db.y-z.y-s)/v
+   if(t<db.start-.03||t>db.start+.28)continue
+   best=track
+  }
+ }
+ return best
+}
+export function leapThrough(d,rows,dbs,events){
+ if(d.type!=='후프'||d.cycle==='2022'||!d.rimView?.rings?.length)return []
+ const out=[],scale=Math.min(1,480/Math.max(d.w,d.h)),w=Math.round(d.w*scale),h=Math.round(d.h*scale)
+ for(const db of dbs.filter(q=>q.flight&&['turningSplit','split'].includes(q.code))){
+  const air=rows.filter(within(db.start,db.end)).filter(p=>p.rim&&p.strips)
+  if(air.length<8)continue
+  const s=med(air.map(p=>p.s))*h
+  if(s<5||s>25)continue
+  const path=descendingHoop(d.rimView.rings,db,w,h,s)
+  if(!path.length||events.some(p=>p.t>=path[0].t&&p.t<db.end+.24&&
+     /^(risk|daCatch|daHoop|drop|fall|support|handReview|catch)/.test(p.code)))continue
+  // Follow both sides of the rim above the leg. Then look for the
+  // continuous, oblique lower edge moving past the hips and the return
+  // of a near-vertical edge beside the upper body before landing.
+  const at=air.filter(p=>p.rim[0].length&&Math.abs(p.t-db.t)<=.22)
+  if(at.length<3||at.at(-1).t-at[0].t<.09||at.some((p,j)=>j&&p.t-at[j-1].t>.081))continue
+  const start=at[0],z=path.at(-1),side=Math.sign(z.x-start.x*w)
+  if(!side||start.rim[0][0]*side<7||start.t-z.t>.24||start.t<=z.t||
+    !at.some(p=>Math.abs(p.rim[0][0])<=6&&p.rim[0][5]>=6)||
+    !at.some(p=>p.profile?.[0]>=110&&p.profile[3]>=110))continue
+  const lower=air.find(p=>{
+   if(p.t<start.t+.065||p.t>start.t+.29)return false
+   const cuts=p.strips[side<0?0:2]
+   for(let j=0;j<=3;j++)for(const u of cuts[j]){
+    if(u<7||u>24)continue
+    for(const dx of [2,3,4])if([1,2,3,4].every(k=>cuts[j+k].some(x=>Math.abs(x-u-k*dx)<=2)))return true
+   }
+   return false
+  })
+  if(!lower)continue
+  const through=air.find(p=>p.t>=lower.t+.09&&p.t<=lower.t+.31&&
+    p.rim[1].length&&p.rim[1][3]>=10&&p.rim[1][0]*side>=3&&
+    Math.abs(p.rim[1][0])<=19&&Math.abs(p.rim[1][2])<=4)
+  if(!through)continue
+  const forms=d.frames.filter(within(path[0].t,start.t-.08)).filter(f=>Math.abs(f.facing)>.3)
+  if(forms.some(f=>f.tilt>65)||forms.filter((f,i)=>i&&f.facing*forms[i-1].facing<0).length>=2)continue
+  out.push({code:'daCatchPass',t:lower.t,start:start.t,end:through.t,x:lower.x,y:lower.y,
+    dbAt:db.t,samples:path.length+at.length+2,criteria:['validDB'],
+    metric:'후프 하강 '+path.length+'장 / 도약 중 받기와 통과',
+    why:'높이에서 내려온 후프 양쪽이 뻗은 다리와 겹친 뒤, 아래 테두리가 골반과 몸통 쪽으로 이어졌습니다. 도약에서 받기와 통과를 한 건으로 계산했습니다. 두 부위의 통과를 확인하세요.'})
+ }
+ return out
+}

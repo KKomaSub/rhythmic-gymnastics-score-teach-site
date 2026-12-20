@@ -1,6 +1,6 @@
-import {confirmations} from './review.mjs?v=261220c'
-import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261220c'
-import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261220c'
+import {confirmations} from './review.mjs?v=261220d'
+import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261220d'
+import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261220d'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}

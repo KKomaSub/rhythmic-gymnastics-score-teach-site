@@ -1,5 +1,5 @@
-import {recoveredCycles,runningConflict} from './air-turns.mjs?v=261220c'
-import {highPaths} from './apparatus-view.mjs?v=261220c'
+import {recoveredCycles,runningConflict} from './air-turns.mjs?v=261220d'
+import {highPaths} from './apparatus-view.mjs?v=261220d'
 // Measure a centred, 6-torso-wide crop. The two halves must be observed
 // independently. A vertical line alone is not a split or a revolution.
 const paths=[]
@@ -602,4 +602,190 @@ export function revolvingLeg(d,rows,events,table){
    why:'두 방향의 다리 윤곽과 지지발, 처음 두 회전의 수구 움직임이 함께 보입니다. 끊김 없이 출발 방향으로 돌아온 구간만 셌습니다. 발꿈치와 수평 자세를 확인하세요.'}]
  }
  return []
+}
+
+// A leap sometimes removes BOTH ankles from the pose track. Follow the
+// opening of each leg in the image, bounded by actual floor support. A
+// single high ray, the banner across the mat and a shot cut are not a leap.
+function movingClubs(d,g,span){
+ const objects=d.apparatus?.filter(inside(span.start-.13,span.end+.13)).filter(p=>
+   p.score>=270&&Math.hypot(p.bx,p.by)<2.9)||[]
+ if(new Set(objects.map(p=>p.hand)).size<2||objects.length<3||
+    !objects.some(inside(span.start,span.end))||!manipulations(d,{start:span.start-.13,end:span.end+.13}))return false
+ const pairs=g.map(p=>(p.tips||[]).filter(([u,v,q])=>Math.abs(u)<26&&v>=8&&v<=33&&q>=124))
+   .map(a=>a.find(p=>a.some(q=>Math.abs(p[0]-q[0])>=7&&Math.abs(p[1]-q[1])<=10))).filter(Boolean)
+ return pairs.length>=2&&Math.hypot(range(pairs.map(q=>q[0])),range(pairs.map(q=>q[1])))>=5
+}
+function movingStrand(d,opening,entry){
+ const g=d.ribbon?.filter(inside(entry-.26,opening.at(-1).t)).filter(p=>p.length>=1.7)||[]
+ if(g.length<3||!g.some(p=>p.gap<1.5)||g.at(-1).t<opening[0].t-.13||
+    range(g.map(p=>p.height))+range(g.map(p=>p.width))<.05)return false
+ // Track lines which cross several consecutive scan positions behind
+ // the extended leg. Exclude the straight carpet boundary.
+ const arcs=[]
+ for(const p of opening){
+  for(const side of p.strips||[]){
+   const a=side.map(col=>col.find(v=>v>=30))
+   for(let j=2;j<a.length;j++){
+    const q=a.slice(j-2,j+1)
+    if(q.every(Number.isFinite)&&range(q)>=6&&range(q)<24&&
+       (q[2]-q[1])*(q[1]-q[0])>=0)arcs.push(p.t)
+   }
+  }
+ }
+ return new Set(arcs).size>=2
+}
+export function openingLeaps(d,rows,events,rules){
+ if(d.cycle==='2022'||!d.frames?.length)return []
+ const out=[]
+ const clear=rows.filter(p=>p.profile&&p.cross&&p.cross[3]<98&&p.f.tilt<78&&p.f.conf>=.18)
+ const opened=clear.filter(p=>p.profile[0]>=116&&p.profile[3]>=116&&
+   Math.abs(p.profile[1]+p.profile[4])<=32)
+ for(const g of groups(opened,.071)){
+  if(g.length<3||elapsed(g)>.28)continue
+  const a=g[0],z=g.at(-1),s=median(g.map(q=>q.s))
+  const support=f=>f.anchor&&f.conf>=.25&&(f.anchor.y-f.hips.y)>1.25*s
+  const before=d.frames.findLast(f=>f.t<a.t&&a.t-f.t<=.31&&support(f))
+  const after=d.frames.find(f=>f.t>z.t&&f.t-z.t<=.36&&support(f))
+  if(!before||!after||after.t-before.t>.63||after.t-before.t<.275||
+    Math.abs(before.anchor.y-after.anchor.y)>.75*s)continue
+  const span={start:before.t,end:after.t}
+  if(events.concat(out).some(e=>intersects(e,span,.04)&&(hazardous(e)||
+     rules[e.code]?.[2]>0&&rules[e.code][0]!=='수구')))continue
+  const seq=rows.filter(inside(span.start,span.end))
+  const airborne=d.frames.filter(f=>f.t>before.t&&f.t<after.t&&!f.anchor)
+  if(airborne.length<2||!airborne.some(inside(a.t,z.t))||seq.length<6||
+    seq.some((p,j)=>Math.abs(p.s/s-1)>.38||j&&(p.t-seq[j-1].t>.11||
+       Math.abs(p.x-seq[j-1].x)*p.ratio>.9*s||Math.abs(p.y-seq[j-1].y)>.52*s)))continue
+  const peak=g.reduce((v,p)=>p.y<v.y?p:v)
+  const rise=Math.min(before.hips.y,after.hips.y)-peak.y
+  if(rise<.105*s||rise>1.3*s)continue
+  // Swing on one side before the split, opposite leg after it.
+  const swing=[0,3].some(j=>seq.some(p=>p.t<a.t&&p.profile?.[j]>=120&&p.profile[3-j]<75)&&
+    seq.some(p=>p.t>z.t&&p.profile?.[3-j]>=120&&p.profile[j]<75))
+  const straight=g.filter(p=>Math.abs(p.profile[1]+p.profile[4])<=12)
+  if(!swing||!straight.length)continue
+  const joint=airborne.some(f=>f.wide>=160)
+  if(!joint&&(straight.length<2||elapsed(g)<.14||before.wide<80||after.wide<80||
+      !airborne.some(f=>f.wide>=120)))continue
+  const axis=f=>Math.sign(f.facing)
+  const leave=d.frames.filter(inside(before.t-.15,before.t)).filter(f=>Math.abs(f.facing)>.32)
+  const land=d.frames.filter(inside(Math.max(z.t+.05,after.t-.125),after.t+.13)).filter(f=>Math.abs(f.facing)>.32)
+  const turn=leave.length>=2&&land.length>=2&&leave.every(f=>axis(f)===axis(before))&&
+    land.every(f=>axis(f)===-axis(before))&&airborne.some(f=>Math.abs(f.facing)<.23)
+  if(!turn&&airborne.some(f=>Math.abs(f.facing)>.38&&axis(f)===-axis(before))&&
+     Math.abs(before.facing)>.32)continue
+  if(d.type==='곤봉'?!movingClubs(d,seq,span):d.type==='리본'?!movingStrand(d,g,before.t):!manipulations(d,span))continue
+  out.push({...span,code:turn?'turningSplit':'split',t:peak.t,x:peak.x,y:peak.y,flight:true,
+   metric:'공중 벌림 '+g.length+'장 / 이륙부터 착지 '+(after.t-before.t).toFixed(2)+'초',
+   why:'먼저 올라간 다리와 뒤쪽 다리의 윤곽을 추적하고 지지발이 사라졌다 다시 닿는 구간과 '+d.type+' 움직임을 대조했습니다. '+
+    (turn?'도약 전후 어깨 방향이 바뀌었습니다. ':'')+'벌림 각도와 수구 조작을 확인하세요.'})
+ }
+ return out
+}
+
+// Look for an L-shaped limb above the hip in the stabilised crop.
+// The horizontal part has to terminate. A line spanning the background
+// and an uninterrupted straight leg both fail the corner test.
+export function calfProfile(img,row){
+ if(row&&(row.column[4]<40||row.cross[3]<108||Math.abs(row.cross[12]-row.cross[13])<30))return []
+ const diff=(i,j)=>Math.abs(img[i]-img[j])+Math.abs(img[i+1]-img[j+1])+Math.abs(img[i+2]-img[j+2])
+ const horizontal=new Uint8Array(144*56),vertical=new Uint8Array(144*72)
+ for(let y=9;y<72;y+=2){
+  for(let x=22;x<=122;x+=2){
+   const j=144*y+x,i=j*4
+   if(!img[i+3])continue
+   if(y<=55&&img[i-4605]&&img[i+4611]&&diff(i-576,i+576)<108){
+    const c=Math.min(diff(i,i-4608),diff(i,i+4608))
+    if(c>56)horizontal[j]=Math.min(130,c)
+   }
+   if(x>=44&&x<=100&&img[i-37]&&img[i+43]&&diff(i-4,i+4)<120){
+    const c=Math.min(diff(i,i-40),diff(i,i+40))
+    if(c>56)vertical[j]=Math.min(130,c)
+   }
+  }
+ }
+ let best=0,line=[]
+ for(let y=35;y<=49;y+=2)for(let x=60;x<=84;x+=2){
+  const k=144*y+x,i=k*4
+  let stem=0,above=0
+  for(let v=8;v<=20;v+=2){
+   const j=144*(y+v)+x-2*Math.round((x-72)*v/(2*(72-y)))
+   if(vertical[j]||vertical[j-2]||vertical[j+2])stem++
+   if(vertical[k-144*v])above++
+  }
+  if(stem<5||above>3)continue
+  for(const side of [-1,1])for(const rise of [-6,-3,0,3,6]){
+   let n=0,support=0,tail=0,distal=0
+   for(let u=4;u<=42;u+=2){
+    const j=k+u*side+288*Math.round(u*rise/48)
+    if(j>=horizontal.length)continue
+    if(!horizontal[j]||diff(i,j*4)>181)continue
+    if(u<=28){n++;support+=horizontal[j];if(u>=20)distal++}
+    if(u>=34)tail++
+   }
+   if(n<10||distal<2||tail>=4)continue
+   const score=10*n+stem*5+Math.round(support/25)-tail*9-6*above
+   if(score>=180&&score>best){best=score;line=[side,x-72,y-72,rise,n,stem,score]}
+  }
+ }
+ return line
+}
+export const validCalf=c=>Array.isArray(c)&&(!c.length||c.length===7&&c.every(Number.isInteger)&&
+ Math.abs(c[0])===1&&Math.abs(c[1])<=12&&c[1]%2===0&&c[2]>=-37&&c[2]<=-23&&c[2]%2!==0&&
+ Math.abs(c[3])<=6&&c[3]%3===0&&c[4]>=10&&c[4]<=13&&c[5]>=5&&c[5]<=7&&c[6]>=180&&c[6]<=233)
+
+// A straight and a bent free leg can give the same hip angle. Reclassify
+// one already accepted pivot only when repeated, opposing parts of the
+// calf are seen independently from the shoulders. Never add a second DB.
+export function foldedPivot(d,e){
+ if(e.code!=='pencheTurn'||d.cycle==='2022'||!d.actionView?.length||
+   e.manual||e.components||e.airReview||e.evidenceStatus==='unresolved'||!(e.end-e.start>1))return
+ const posts=d.frames.filter(inside(e.start,e.end))
+ if(posts.some(f=>f.floor&&f.conf>.46))return
+ const shapes=posts.filter(f=>f.anchor&&f.conf>.44&&Math.abs(f.tilt-90)<=20&&f.thighVisible&&
+   f.wide>=155&&f.height>.4&&f.hips&&f.shoulders&&Math.abs(f.shoulders.x-f.hips.x)*f.ratio>.68*f.size)
+ const rows=d.actionView.filter(inside(e.start,e.end))
+ const phases=[]
+ for(const p of rows){
+  if(!p.calf?.length||!p.cross||!p.column||p.column[4]<40||p.cross[3]<108)continue
+  const [sign]=p.calf
+  if(sign*flank(p)>-30)continue
+  const f=shapes.filter(a=>Math.abs(a.t-p.t)<=.081&&side(a)===-sign)
+   .sort((a,b)=>Math.abs(a.t-p.t)-Math.abs(b.t-p.t))[0]
+  if(!f||Math.abs(f.size/p.s-1)>.32)continue
+  const free=f.wrists?.length===2&&f.wrists.every(w=>(w.x-p.x)*sign*f.ratio<.12*p.s)
+  if(!phases.length||phases.at(-1).sign!==sign||p.t-phases.at(-1).end>.135)
+   phases.push({sign,start:p.t,points:[],free:false})
+  const q=phases.at(-1)
+  q.end=p.t;q.points.push({p,f});q.free||=free
+ }
+ if(phases.length<5||phases.length>11||phases.filter(q=>q.points.length<2).length>1||
+    ![1,-1].every(k=>phases.some(q=>q.sign===k&&q.free)))return
+ const start=phases[0].start,end=phases.at(-1).end
+ const seen=rows.filter(inside(start,end))
+ if(seen.length<14*(end-start)||seen.some((p,j)=>j&&(p.t-seen[j-1].t>.165||
+    Math.abs(p.x-seen[j-1].x)*shapes[0].ratio>1.35*p.s||Math.abs(p.y-seen[j-1].y)>1.15*p.s)))return
+ const centers=phases.map(q=>q.points[q.points.length>>1])
+ const s=median(centers.map(q=>q.p.s))
+ for(let j=1;j<centers.length;j++){
+  const {f,p}=centers[j],prev=centers[j-1]
+  if(phases[j].sign===phases[j-1].sign||p.t-prev.p.t<.145||p.t-prev.p.t>.55||
+    Math.abs(p.s/s-1)>.3||Math.abs(p.y-prev.p.y)>.55*s||
+    Math.abs(f.anchor.x-prev.f.anchor.x)*f.ratio>.9*s||Math.abs(f.anchor.y-prev.f.anchor.y)>.62*s||
+    j>=2&&(p.t-centers[j-2].p.t<.395||p.t-centers[j-2].p.t>1.01))return
+ }
+ if(!manipulations(d,{start,end})||!centers.every(({f})=>f.wide>=160||f.line?.tip))return
+ const rotations=phases.length-1,mid=centers[centers.length>>1].p
+ return {code:'raffaeli',t:mid.t,start,end,x:mid.x,y:mid.y,rotations,
+   metric:'굽힌 종아리와 상체 '+phases.length+'방향 / '+rotations*180+'°',
+   why:'수평으로 기운 몸통 반대편에서 굽힌 종아리를 확인했습니다. 지지발과 수구 이동이 이어진 구간에서 양쪽 자세가 바뀔 때마다 180°를 셌습니다. 발꿈치와 손의 보조를 확인하세요.'}
+}
+export function distinguishPivots(d,events){
+ for(const e of events){
+  if(e.code!=='pencheTurn'||events.some(q=>q!==e&&intersects(e,q,.02)&&
+   (hazardous(q)||q.code==='raffaeli'||q.dbAt===e.t)))continue
+  const pivot=foldedPivot(d,e)
+  if(pivot)Object.assign(e,pivot)
+ }
 }

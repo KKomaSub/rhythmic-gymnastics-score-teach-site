@@ -1,5 +1,5 @@
-import {gapAccents} from './performance.mjs?v=261220c'
-import {floorCoverage} from './floor.mjs?v=261220c'
+import {gapAccents} from './performance.mjs?v=261220d'
+import {floorCoverage} from './floor.mjs?v=261220d'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.

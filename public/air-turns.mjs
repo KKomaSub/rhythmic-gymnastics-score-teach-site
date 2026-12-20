@@ -105,12 +105,60 @@ export function recoveredCycles(d,paths,events,rules){
   const broad=body.filter(p=>Math.abs(p.facing)>.37)
   if(narrow.length<2||broad.length<2||broad.at(-1).t-broad[0].t<.47*c.step*.05)continue
   const contact=d.type==='볼'&&ballControl(d,a,z,s,r,rows.concat(d.actionView.filter(q=>q.t>z.t&&q.t<=z.t+.7)))
+  const inverted=!contact&&invertedReception(d,g,rows.concat(d.actionView.filter(p=>p.t>z.t&&p.t<=z.t+1).map(p=>attachHands(p,d))),s)
   const metric='높은 궤적 '+g.length+'장 / 상체 방향 두 주기 '+(c.end-c.start).toFixed(2)+'초'
   const event={start:a.t,t:top.t,x:top.x,y:top.y,end:contact||z.t,metric}
   const prior=[...events,...out].filter(e=>e.code==='risk'&&!e.seated&&!e.linkedRoll&&!e.axisRelease)
-  if(contact&&!prior.length){
+  if(inverted&&!prior.some(e=>e.metric?.includes('옆돌기 지지'))){
+   out.push({...event,end:inverted.end,code:'risk',metric:metric+' / 옆돌기 지지 '+inverted.samples+'장',
+    why:'볼이 높이 올라간 동안 상체 방향이 두 번 돌아왔습니다. 내려오는 볼의 위치부터 거꾸로 선 자세에서 손으로 볼을 고정하고 다시 들어 올리기까지 확인했습니다. 받는 순간과 옆돌기의 연결을 확인하세요.'})
+  }else if(contact&&!prior.length){
    out.push({...event,code:'risk',why:'높은 볼의 상승과 하강 사이에서 상체 앞뒤의 색 변화가 두 번 반복됐습니다. 어깨 폭과 지지발, 감속한 볼과 손목의 위치를 대조했습니다. 회전 완성과 손 접촉 시점을 확인하세요.'})
   }else out.push({...event,code:'flightReview',why:contact?'앞선 회전과 기술이 다른지 확인하세요.':'공중에서 두 회전의 단서가 있습니다. 수구가 손에 돌아오는 구간이 불분명해 점수를 보류했습니다.'})
  }
  return out
+}
+
+// When a catch goes straight into a cartwheel, the receiver's hand
+// carries the ball all the way down to the mat. A new camera angle can
+// hide the elbow. Confirm control with the disk at the end of the arc,
+// the hand resting on the ball during inversion and the subsequent lift.
+// A ball that simply stops near the floor or bounces there is insufficient.
+export function invertedReception(d,g,rows,s){
+ if(d.type!=='볼'||!d.balls?.length||!d.objectView?.disks?.length||g.length<23)return
+ const a=g[0],z=g.at(-1),r=d.w/d.h
+ const high=d.balls.filter(within(a.t-.13,a.t+.55)).filter(q=>q.quality>=22)
+ const fall=d.balls.filter(within(z.t-.41,z.t+.12)).filter(q=>q.quality>=22)
+ if(high.length<4||fall.length<4||high[0].y-high.at(-1).y<3*s||
+    fall.at(-1).y-fall[0].y<3*s)return
+ for(const [path,dir] of [[high,-1],[fall,1]]){
+  if(path.some((q,j)=>j&&(q.t-path[j-1].t>.16||dir*(q.y-path[j-1].y)<-.15*s||
+    Math.abs(q.x-path[j-1].x)*r>1.1*s)))return
+ }
+ const arrival=fall.at(-1)
+ if(gap(z,arrival,r)>1.5*s||arrival.by< -2.4||arrival.by>-.45||arrival.t<z.t-.04)return
+ const image=(p,u,v)=>({x:p.x+u*p.s/24/r,y:p.y+v*p.s/24})
+ const incoming=rows.find(p=>Math.abs(p.t-arrival.t)<.03&&p.disks?.some(([u,v,,w])=>
+    w>=50&&gap(image(p,u,v),arrival,r)<.32*s))
+ if(!incoming)return
+ const down=d.balls.filter(within(arrival.t+.09,arrival.t+.72)).filter(q=>q.quality>=23&&q.by>1)
+ if(down.length<4||down.at(-1).t-down[0].t<.27||down[0].t-arrival.t>.35||
+    down.some((q,j)=>gap(q,down[0],r)>.26*s||j&&q.t-down[j-1].t>.14))return
+ const rest=down[0]
+ const hand=rows.filter(within(rest.t-.09,rest.t+.31)).filter(p=>p.f?.tilt>=129&&
+   p.hands.some(h=>gap(image(p,h.u,h.v),rest,r)<.45*s)&&
+   p.disks.some(([u,v,,w])=>w>=53&&Math.hypot(u,v)>30&&gap(image(p,u,v),rest,r)<.35*s))
+ if(hand.length<2||!d.objectView.disks.some(p=>p.t>arrival.t&&p.t<rest.t&&p.q>=19&&
+     p.y>arrival.y&&p.y<rest.y&&gap(p,rest,r)<1.3*s))return
+ const out=d.balls.filter(within(down.at(-1).t+.04,rest.t+1.17)).filter(q=>q.quality>=22)
+ if(out.length<3||out[0].t-down.at(-1).t>.34||gap(out[0],rest,r)>1.4*s||
+    rest.y-out[2].y<1.25*s||out.slice(1,3).some((q,j)=>q.y>=out[j].y||gap(q,out[j],r)>s)||
+    !d.frames.some(p=>within(rest.t+.22,rest.t+.98)(p)&&p.tilt<36&&gap(p.hips,rest,r)<2.3*s))return
+ return {end:hand.at(-1).t,samples:hand.length+down.length}
+}
+
+function attachHands(p,d){
+ const f=d.frames.reduce((a,b)=>Math.abs(a.t-p.t)<Math.abs(b.t-p.t)?a:b)
+ const hands=Math.abs(f.t-p.t)>.11?[]:(f.wrists||[]).map(h=>({u:24*(h.x-p.x)*f.ratio/p.s,v:24*(h.y-p.y)/p.s}))
+ return {...p,f,hands}
 }

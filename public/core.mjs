@@ -14,6 +14,7 @@ export const rules={
  fouettePair:['회전','포에테 피벗 2회',3,'앞이나 옆으로 다리를 수평으로 뻗은 같은 자세에서 발꿈치를 딛고 연결한 360° 회전 2회입니다. 첫 두 회전 안에 수구 기술을 확인하세요.',101],
  daAxis:['수구','몸 위 후프 축 회전 난도',3,'바닥 자세를 유지하면서 손에서 놓은 후프가 몸 위에서 자체 축을 중심으로 회전합니다.',65],
  daThrow:['수구','높은 던지기 난도',2,'수구를 서 있는 키의 두 배보다 높게 던지고 해당 수구의 기준 두 가지를 충족합니다.',65],
+ daCatchPass:['수구','높은 던지기 후 후프 받기와 통과',4,'높은 던지기 받기와 두 신체 부위 이상의 후프 통과에 하나의 신체난도 기준을 공통으로 적용합니다.',61],
  daCatchRebound:['수구','높은 던지기 후 몸통 반동',4,'높은 던지기 받기와 신체 반동을 끊김 없이 연결하고 두 동작에 같은 기준을 적용합니다.',66],
  daCatch:['수구','높은 던지기 후 받기 난도',3,'높게 던진 수구를 받는 동안 유효한 기준 두 가지를 확인하세요.',65],
  daSmall:['수구','작은 던지기와 받기 난도',2,'작은 던지기와 받기에 적용되는 기준 두 가지를 확인하세요.',65],
@@ -260,7 +261,7 @@ export const observations={
 // Codes in the same row describe alternatives for one decision, not cumulative points.
 const alternatives=[
  ['characterMost','characterSome','characterFew'],['bodySome','bodyFew'],
- ['split','turningSplit','stag','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound','daCatchRebound'],['daAirBoomerang','daFloorBoomerang'],
+ ['split','turningSplit','stag','jumpReview'],['daThrow','daSpinThrow','daTwinThrow','flightReview'],['daSmall','daTwinSmall'],['daCatch','daBall','daBallRebound','daCatchRebound','daCatchPass'],['daAirBoomerang','daFloorBoomerang'],
  ['daBounce','bounceReview'],['rhythm','rhythmReview'],['daFloorRoll','floorRollReview'],['legLow','legLower','legLarge'],['pivotSmall','pivotMedium'],['splitSmall','splitMedium','splitLarge','splitReview'],
  ['torsoSmall','torsoMedium','torsoLarge'],
  ['balanceSmall','balanceMedium'],
@@ -318,7 +319,8 @@ const criteria=new Set(['outsideVisualField','withoutHands','rotation360','floor
 function observationProof(code,e){
  if(!e||e.base!==code||e.baseVerified!==true||e.trajectoryVerified!==true||
   !Number.isInteger(e.samples)||e.samples<2||e.samples>2400||!Array.isArray(e.criteria)||
-  (e.criteria.length!==2&&!(code==='daCatchRebound'&&e.criteria.length===1&&e.criteria[0]==='withoutHands'))||e.criteria[0]===e.criteria[1]||!e.criteria.every(v=>criteria.has(v)))return {}
+  (e.criteria.length!==2&&!(e.criteria.length===1&&(code==='daCatchRebound'&&e.criteria[0]==='withoutHands'||
+   code==='daCatchPass'&&e.criteria[0]==='validDB')))||e.criteria[0]===e.criteria[1]||!e.criteria.every(v=>criteria.has(v)))return {}
  return {evidence:{base:code,baseVerified:true,trajectoryVerified:true,samples:e.samples,criteria:[...e.criteria]}}
 }
 export function reconcile(list){
@@ -407,7 +409,7 @@ export function validEvents(list,length,local=false){
      routineStart>=0&&routineStart<=t&&routineEnd>=t&&routineEnd<=length?{routineStart,routineEnd}:{}),
   ...(local&&code==='lineOut'&&['body','gear'].includes(lineSubject)&&Array.isArray(edge)&&edge.length===4&&
     edge.every(v=>Number.isFinite(v)&&v>=0&&v<=1)?{lineSubject,edge}:{}),
-  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daMill','daTwinSmall','daTwinThrow','daSmall','daBounce','daCatch','daCatchRebound','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
+  ...(local&&['daAirBoomerang','daSpiral','daSnake','daRibbon','daHoop','daFloorRoll','daClub','daMill','daTwinSmall','daTwinThrow','daSmall','daBounce','daCatch','daCatchRebound','daCatchPass','daThrow','daRoll'].includes(code)&&Number.isFinite(dbAt)&&dbAt>=0&&dbAt<=length?{dbAt}:{}),
   ...(local&&Object.hasOwn(rotationBase,code)&&Number.isInteger(rotations)&&rotations>=rotationBase[code]&&
     (rotations<=10||rotations<=20&&componentTurns(code,rotations,components))?{rotations,
      ...(componentTurns(code,rotations,components)?{components:components.slice()}:{} )}:{}),
@@ -415,7 +417,7 @@ export function validEvents(list,length,local=false){
   ...(skillNames.includes(skill)?{skill}:{}),
   ...(local&&typeof action==='string'&&action.length<=24?{action}:{}),
   ...(local&&['왼쪽','오른쪽'].includes(side)?{side}:{}),
-  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['support','handReview','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daClub','daMill','daTwinSmall','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
+  ...(local&&typeof metric==='string'&&metric.length<=58?{metric}:{}),...(local&&['support','handReview','daAirBoomerang','daFloorBoomerang','daSpiral','daSnake','daRibbon','ribbonPattern','ribbon','tail','drag','hoopTrace','passReview','daHoop','daAxis','daClub','daMill','daTwinSmall','daSmall','daBounce','daRoll','daCatch','daThrow','daCatchRebound','daCatchPass','ballLift','ballHands','ballGrip','ballRoll','daFloorRoll','floorRollReview','dropLoose',...losses,'catch1','catch2','catch3','catchHelp','catchBody','dropFinalReview'].includes(code)&&radius>0&&radius<.5?{radius}:{}),why:typeof why==='string'?why.replace(/[·•]/g,' ').slice(0,92):''})).sort((a,b)=>a.t-b.t)
  const {events}=reconcile(clean)
  // Retain late scoring decisions even if many earlier poses were only observations.
  if(events.length<=240)return events

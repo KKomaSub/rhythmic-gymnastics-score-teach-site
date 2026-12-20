@@ -75,7 +75,7 @@ export function lateExecution(d,events){
  for(const db of events.filter(e=>fixed.includes(e.code)&&e.end>e.start)){
   if(events.some(q=>critical(q)&&near(q,db)))continue
   const part=d.frames.filter(inside(db.start,db.end))
-  for(const [test,avoid] of [[shortHold,["brief"]],[splitDuration,["brief"]],[supportLeg,['knee','supportKnee']]]){
+  for(const [test,avoid] of [[heldSlope,["torsoSmall","torsoMedium","torsoLarge"]],[shortHold,["brief"]],[splitDuration,["brief"]],[supportLeg,['knee','supportKnee']]]){
    if(section(events,db,avoid))continue
    const decision=test(d,db,part)
    if(decision)events.push(decision)
@@ -467,4 +467,79 @@ export function splitDuration(d,db){
  return {code:'brief',t:centre.t,...centre.hips,start:enter.t,end:exit.t,
   metric:'고정 가능 시간 '+(exit.t-enter.t).toFixed(2)+'초 미만 / '+Math.round(enter.wide)+'° → '+Math.round(exit.wide)+'°',
   why:'다리를 충분히 벌리기 전과 다시 내린 뒤의 관절과 윤곽을 대조했습니다. 그 사이 전체가 1초보다 짧습니다.'}
+}
+
+// Complement the 20 Hz contours with the original high-rate poses. A
+// re-sampled frame cannot supply an extra vote. Horizontal trunk only,
+// never a free back balance where below-horizontal is also legal.
+export function heldSlope(d,db,part){
+ if(!['sideHold','sideHelp','frontHeld','frontFree'].includes(db.code))return
+ const g=part.filter(f=>f.anchor&&f.hips&&f.shoulders&&f.conf>=.4&&f.wide>=155&&f.height>.27&&
+   f.tilt>61&&f.tilt<119&&Math.abs(f.shoulders.x-f.hips.x)*f.ratio>=.79*f.size&&
+   f.anchor.y-f.hips.y>1.18*f.size)
+ if(g.length<5||span(g)<.19||!between(g,.145))return
+ const p=g[g.length>>1],tilt=median(g.map(q=>q.tilt)),off=Math.abs(tilt-90)
+ if(off<5||off>20||g.some(f=>!closeScale(f,p)||Math.abs(f.tilt-tilt)>8||
+    (f.tilt-90)*(tilt-90)<=0||Math.abs(f.tilt-90)<4||
+    Math.sign(f.shoulders.x-f.hips.x)!==Math.sign(p.shoulders.x-p.hips.x)||
+    Math.abs(f.anchor.x-p.anchor.x)*p.ratio>.195*p.size))return
+ const vertical=d.actionView?.filter(inside(g[0].t,g.at(-1).t)).filter(q=>q.cross?.[0]>105&&
+   (q.cross[3]>95||q.profile?.[0]>108))||[]
+ if(vertical.length<3||span(vertical)<.12)return
+ const delta=Math.round(off)
+ return {code:delta>10?'torsoMedium':'torsoSmall',t:p.t,...p.shoulders,start:db.start,end:db.end,
+    metric:'수평에서 '+delta+'° / 고정 자세 '+g.length+'장',
+    why:'다리를 올리고 지지발을 고정한 채 어깨와 골반을 잇는 선이 수평에서 같은 쪽으로 기울었습니다. 촬영 각도를 확인하세요.'}
+}
+
+// Check a lateral sweep of the same wrist or a ball changing direction
+// against a local beat supported by other physical accents on both sides.
+// No penalty for a consistent off-beat motif, a missing beat track, or
+// an audible subdivision inside the pose sampling error.
+export function sweepAccents({marks,beats,levels,frames,balls,events=[],claimed=[],fps}){
+ if(!(fps>=8&&marks?.length>=5&&levels?.length&&beats?.length&&frames?.length))return []
+ const out=[]
+ const raw=beats.flatMap(b=>[b,b.low]).filter(q=>q?.strength>.28&&Number.isFinite(q.t))
+ for(const h of marks){
+  const {t,pulse}=h,k=Math.round(t*10)
+  if(h.on||h.uncertain||!h.strong||!Number.isFinite(h.x+h.y+h.conf)||h.conf<.6||
+    !pulse||!(pulse.cover>=.6&&pulse.beats>=5&&Math.abs(pulse.offset)>=.36*pulse.period)||
+    k<28||k+28>=levels.length||Math.min(...levels.slice(k-2,k+3))< -39||
+    median(levels.slice(k-2,k+3))<median(levels.slice(k-19,k+20))-6||
+    events.some(e=>(critical(e)||/^drop|^endMusic/.test(e.code))&&Math.abs(t-e.t)<1.1)||
+    [...out,...claimed].some(q=>Math.abs(q.t-t)<1.25))continue
+  const notes=raw.filter(p=>Math.abs(p.t-t)<2.8)
+  const gap=Math.min(...notes.map(q=>Math.abs(q.t-t)))
+  if(notes.length<6||gap<.18+.5/fps||!notes.some(q=>q.t<t&&q.t>t-1.1)||
+     !notes.some(q=>q.t>t&&q.t<t+1.1))continue
+  const context=marks.filter(p=>p!==h&&Math.abs(p.t-t)<5)
+  const aligned=context.filter(p=>p.on&&Math.abs(p.delta)<.135)
+  if(aligned.length<3||!aligned.some(p=>p.t<t)||!aligned.some(p=>p.t>t)||
+    context.some(p=>!p.on&&p.label===h.label&&Math.abs(p.delta-h.delta)<.135))continue
+  const band=frames.filter(inside(t-.25,t+.25))
+  if(band.length<5||!between(band,.155)||!band.every(f=>closeScale(f,band[0])&&f.tilt<36))continue
+  let metric
+  if(['팔 내리기','팔 올리기','팔 뻗기'].includes(h.label)){
+   for(const side of [15,16]){
+    const path=band.map(f=>({t:f.t,q:f.wrists?.find(p=>p.id===side)})).filter(p=>p.q)
+    if(path.length<4||!between(path,.155)||path[0].t>=t-.06||path.at(-1).t<=t+.06)continue
+    const u=path.map(p=>p.q.dx)
+    if(u.some(x=>!Number.isFinite(x))||Math.min(...u)>-.37||Math.max(...u)<.37||
+      u.some((x,i)=>i&&(Math.abs(x-u[i-1])>1.1||(x-u[i-1])*(u.at(-1)-u[0])<0))||
+      !path.some(p=>Math.abs(p.t-t)<.06&&Math.abs(p.q.dx)<.36))continue
+    metric='손목 좌우 이동 '+path.length+'장'
+   }
+  }else if(h.label==='볼 방향 전환'&&balls?.length){
+   const b=balls.filter(inside(t-.32,t+.32)).filter(p=>p.quality>=19&&Number.isFinite(p.bx+p.by))
+   const at=b.find(q=>Math.abs(q.t-t)<.055)
+   if(!at?.held||b.length<5||!between(b,.215)||b.some(p=>Math.abs(p.size/at.size-1)>.32)||
+      !b.some(q=>q.t<t-.12&&q.by<at.by-.73&&Math.abs(q.bx-at.bx)>1)||
+      !b.some(q=>q.t>t+.12&&q.by<at.by-.73))continue
+   metric='볼 진행 방향 전환 '+b.length+'장'
+  }
+  if(metric)out.push({code:'rhythm',t,x:h.x,y:h.y,action:h.label,
+   metric:metric+' / 가장 가까운 강세와 '+gap.toFixed(2)+'초 차이',
+   why:'앞뒤 동작이 박에 맞는 구간에서 움직임의 중심이 박 사이에 놓였습니다. 저음과 전체 음역의 강세를 함께 비교했습니다. 의도한 엇박인지 확인하세요.'})
+ }
+ return out
 }

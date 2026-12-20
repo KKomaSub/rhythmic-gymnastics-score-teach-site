@@ -1,9 +1,9 @@
-import {studio,periodRun,validFlights} from './flight.mjs?v=261220c'
+import {studio,periodRun,validFlights} from './flight.mjs?v=261220d'
 // At a low camera angle a horizontal hoop projects to two short, almost
 // parallel arcs. Record the thin contrasting rim independently of the
 // circle detector. A line on its own is never a difficulty.
-import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261220c'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261220c'
+import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261220d'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261220d'
 const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
 const duration=g=>g.length?g.at(-1).t-g[0].t:0
 const within=(a,b)=>p=>p.t>=a&&p.t<=b
@@ -100,7 +100,7 @@ function rimLine(px,w,h,t,cx,cy,s){
 }
 export function rimReader(frames,w,h,plan){
  const legs=[],lines=[],sweeps=[],jump=splitReader(w,h,sweeps)
- const arcs=[],distant=[],sky=[],reader=studio(w,h),view={legs,lines,sweeps,arcs,distant,sky,rollEdges:[]}
+ const arcs=[],distant=[],sky=[],reader=studio(w,h),view={legs,lines,sweeps,arcs,distant,sky,rollEdges:[],rings:[]}
  return {view,read(px,t){
   if(plan.rolls?.has(t)){
    const edge=rollEdge(px,w,h,t,plan.rolls.get(t))
@@ -112,6 +112,8 @@ export function rimReader(frames,w,h,plan){
    const body=reader.read(px,t)
    if(body&&body.sky<=5&&body.dx<=.22*h)distant.push(body)
    if(f){
+    const rings=distantRings(px,w,h,f)
+    if(rings.length)view.rings.push({t,rings})
     const edge=brightLine(px,w,h,t,f)
     if(edge&&edge.score>=26)sky.push({t,...edge})
    }
@@ -145,7 +147,7 @@ export function validRimView(d,seconds,width,height){
  const pos=v=>Number.isFinite(v)&&v>=0&&v<=1
  const band=b=>b==null||Number.isInteger(b.n)&&b.n>=3&&b.n<=480*480&&pos(b.l)&&pos(b.r)&&b.r>=b.l&&
   pos(b.top)&&pos(b.bottom)&&b.bottom>=b.top
- return !!d&&validRollEdges(d.rollEdges,seconds)&&validFlights(d.distant,seconds,width,height)&&Array.isArray(d.sky)&&d.sky.length<=420&&
+ return !!d&&validRings(d.rings,seconds)&&validRollEdges(d.rollEdges,seconds)&&validFlights(d.distant,seconds,width,height)&&Array.isArray(d.sky)&&d.sky.length<=420&&
   d.sky.every((p,i)=>p&&Number.isFinite(p.t)&&p.t>=0&&p.t<=seconds&&(!i||p.t-d.sky[i-1].t>.048)&&
   [p.x,p.y,p.n,p.count,p.score].every(n=>Number.isInteger(n)&&n>=0&&n<=480)&&p.n>=5&&p.count<=p.n&&p.score<=70&&
   Number.isFinite(p.dx)&&Math.abs(p.dx)<=.35)&&Array.isArray(d.arcs)&&d.arcs.length<=1420&&d.arcs.every((p,i)=>p&&Number.isFinite(p.t)&&p.t>=0&&p.t<=seconds&&
@@ -744,4 +746,73 @@ export function cartwheelFlight(d,events){
     why:'양손을 짚은 채 다리 쪽에서 후프가 올라갔습니다. 원경에서 상승과 하강 사이 몸통 너비와 면적의 변화, 어깨 방향과 받기를 확인했습니다. 카메라 전환 전후의 연결을 확인하세요.'})
  }
  return out
+}
+
+// At long range the bright near-horizontal rim is often only one pixel
+// thick. Find pairs of opposing vertical gradients, then test the two
+// sides against an ellipse. Neither a single segment of a sign nor an
+// ellipse at a fixed screen coordinate is a flight.
+export function distantRings(px,w,h,f){
+ const u=f.size*h,cx=f.hips.x*w
+ if(u<5||u>26)return []
+ const dx=Math.ceil(u*6.5),top=Math.floor(f.hips.y*h-u*1.6)
+ const left=Math.max(3,Math.floor(cx-dx)),right=Math.min(w-3,Math.ceil(cx+dx))
+ const luma=(x,y)=>{
+  const k=4*(y*w+x)
+  return (px[k]+2*px[k+1]+px[k+2])>>2
+ }
+ const hits=new Uint8Array(w*h),seeds=[]
+ const lower=Math.max(7,Math.floor(u*.98)),upper=Math.min(40,Math.ceil(u*2.42))
+ for(let y=3;y<top+u&&y<h-3;y++){
+  const strips=[]
+  for(let x=left;x<right;x++){
+   const a=luma(x,y)
+   if(a<42)continue
+   const v=Math.max(Math.min(a-luma(x,y-2),a-luma(x,y+2)),
+     Math.min(a-luma(x-2,y),a-luma(x+2,y)))
+   if(v<16)continue
+   hits[y*w+x]=Math.min(80,v)
+   if(y>top||Math.min(a-luma(x,y-2),a-luma(x,y+2))<18||
+      a<luma(x,y-1)||a<=luma(x,y+1))continue
+   strips.push(x)
+  }
+  if(strips.length>24)continue
+  for(let i=0;i<strips.length;i++)for(let j=i+1;j<strips.length;j++){
+   const a=strips[i],b=strips[j],diam=b-a
+   if(diam<lower||diam>upper)continue
+   seeds.push({x:Math.round((a+b)/2),y,r:Math.round(diam/2),q:Math.min(hits[w*y+a],hits[w*y+b])})
+  }
+ }
+ const best=[],tried=new Set()
+ for(const p of seeds.sort((a,b)=>b.q-a.q).slice(0,240)){
+  for(const k of [.58,.8,1])for(const shift of [-1,0,1]){
+   const {x,r}=p,y=p.y+shift,b=Math.round(r*k)
+   const id=((w*y+x)*32+r)*32+b
+   if(x<=r+2||x>=w-r-2||y<=b+2||y>=h-b-2||tried.has(id))continue
+   tried.add(id)
+   let n=0,power=0,quadrants=0,inside=0
+   for(let j=0;j<24;j++){
+    const [c,s]=rimAngles[j],i=w*(y+Math.round(s*b))+x+Math.round(c*r)
+    const v=Math.max(hits[i],hits[i+1],hits[i-1],hits[i+w],hits[i-w])
+    if(v){power+=v;n++;quadrants|=1<<(j>>2)}
+    if(hits[w*(y+Math.round(s*b*.56))+x+Math.round(c*r*.56)])inside++
+   }
+   if(n>=14&&inside<=6&&(quadrants&9)===9&&(quadrants&6)&&(quadrants&48))best.push([x,y,r,b,n,power-45*inside])
+  }
+ }
+ const out=[]
+ for(const q of best.sort((a,b)=>b[4]+b[5]/100-a[4]-a[5]/100)){
+  if(out.every(p=>Math.hypot(q[0]-p[0],q[1]-p[1])>.7*q[2]))out.push(q)
+  if(out.length===9)break
+ }
+ return out
+}
+const rimAngles=Array.from({length:24},(_,i)=>[Math.cos(i*Math.PI/12),Math.sin(i*Math.PI/12)])
+// A low contrast rim can have negative power (14 × 16 minus 6 × 45).
+// Preserve that measurement on reload. Flight tests require power > 370.
+function validRings(a,seconds){
+ return a==null||Array.isArray(a)&&a.length<=420&&a.every((p,i)=>p&&Number.isFinite(p.t)&&
+  p.t>=0&&p.t<=seconds&&(!i||p.t-a[i-1].t>.048)&&Array.isArray(p.rings)&&p.rings.length<=9&&
+  p.rings.every(r=>Array.isArray(r)&&r.length===6&&r.every((v,j)=>Number.isInteger(v)&&
+   v>=[0,0,4,2,14,-46][j]&&v<=[480,480,20,20,24,1920][j])&&r[3]<=r[2]))
 }
