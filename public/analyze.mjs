@@ -1,22 +1,22 @@
-import {sweepLeaps,flightShapes,axisSequence,completeTurns,secondLook,alternateAngles,rimWindows,rollWindows as neckWindows,turnImage} from './phases.mjs?v=261220b'
-import {kineticEvents,formErrors} from './kinematics.mjs?v=261220b'
-import {actionWindows,actionCrop,measureCrop,validActions,actionEvents,linkedActions} from './actions.mjs?v=261220b'
-import {inspectTurns,splitAccents,kneeSequence,secondaryActions,broadcastWindow,contourSkills,pairedAccents,isolatedTiming} from './sequence.mjs?v=261220b'
-import {openAccents,repeatedOpenings,contourBounces,lateExecution,floorRolls,directionalAccents,exchangeAccents} from './performance.mjs?v=261220b'
-import {apparatusPlan,apparatusReader,validApparatusView,refineApparatus,highThrowIntervals} from './apparatus-view.mjs?v=261220b'
-import {rollFlightsClose,rimReader,rimPlan,validRimView,hoopTurns,projectedSeries,matRotations,floorTraverse,splitHolds,deepReception,edgeFlights} from './rim-view.mjs?v=261220b'
-import {wideFlights,profileTurns,tuckedSpirals} from './wide.mjs?v=261220b'
-import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261220b'
-import {distantPlan,distantReader,validDistant,distantBoomerangs,coilWindows,coilReader,validCoils,balanceCoils,floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261220b'
-import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261220b'
-import {rules,validEvents,needsEvidence,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261220b'
-import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261220b'
-import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261220b'
-import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261220b'
-import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,accentIsolation,musicWindow} from './judging.mjs?v=261220b'
-import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261220b'
-import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261220b'
-import {tracker} from './pose.mjs?v=261220b'
+import {sweepLeaps,flightShapes,axisSequence,completeTurns,secondLook,alternateAngles,rimWindows,rollWindows as neckWindows,turnImage} from './phases.mjs?v=261220c'
+import {kineticEvents,formErrors} from './kinematics.mjs?v=261220c'
+import {actionWindows,actionCrop,measureCrop,validActions,actionEvents,linkedActions} from './actions.mjs?v=261220c'
+import {inspectTurns,splitAccents,kneeSequence,secondaryActions,broadcastWindow,contourSkills,pairedAccents,isolatedTiming} from './sequence.mjs?v=261220c'
+import {openAccents,repeatedOpenings,contourBounces,lateExecution,floorRolls,directionalAccents,exchangeAccents} from './performance.mjs?v=261220c'
+import {apparatusPlan,apparatusReader,validApparatusView,refineApparatus,highThrowIntervals} from './apparatus-view.mjs?v=261220c'
+import {cartwheelFlight,rollFlightsClose,rimReader,rimPlan,validRimView,hoopTurns,projectedSeries,matRotations,floorTraverse,splitHolds,deepReception,edgeFlights} from './rim-view.mjs?v=261220c'
+import {wideFlights,profileTurns,tuckedSpirals} from './wide.mjs?v=261220c'
+import {splitWindows,splitReader,validAirLegs,ribbonLeaps,validSweeps,turningSeries} from './leap.mjs?v=261220c'
+import {distantPlan,distantReader,validDistant,distantBoomerangs,coilWindows,coilReader,validCoils,balanceCoils,floorReader,rollWindows,validRipples,rollSpirals} from './coils.mjs?v=261220c'
+import {legView,validLegViews,closeTurns,refineFourth,kickProjections,refineFloor,ribbonAccents,refineBody,kickBoomerangs,balanceBoomerangs,kickWindows,kickReader,validKicks,refineRisks,studio,airWindows,ribbonFlights,validFlights,overheadWindows,overheadStroke,validOverhead,rollFlights,strandWindows,validStrands,readStrand,legBoomerangs,floorCatches} from './flight.mjs?v=261220c'
+import {rules,validEvents,needsEvidence,detect,skillNames,rotationSequences,standingBalance,inclinedReturn} from './core.mjs?v=261220c'
+import {audioTrack,motionBeats,rhythmAnalysis,endTiming} from './music.mjs?v=261220c'
+import {equipment,endingCue,hoopDifficulty,hoopAdjustments,carpetLoss,carpetSample,resolveLoss,terminalCatch,replacementAfterLoss,equipmentEvents,autoEquipmentEvents} from './apparatus.mjs?v=261220c'
+import {floorCamera,boundaryEvents,validFloor} from './floor.mjs?v=261220c'
+import {rotationSupports,axisWindows,axisProfile,axisDifficulty,clubBases,hoopBases,smallHoopThrows,ballBounce,gestures,artistry,accentIsolation,musicWindow} from './judging.mjs?v=261220c'
+import {discs,controlledElsewhere,airborneAt,ballActions,ballCamera,validBalls} from './ball.mjs?v=261220c'
+import {refineHorizontal,backTurns,supineSpirals,slideReader,validSlides,refineExecution,refineOpening,rotationPattern,validRotationPatterns,refineDA,refineFouettes,supportWindows,supportProjection,validSupports,ribbonPasses,bentWindows,bentContour,bentTurns,validBent,ribbonCamera,ribbonActions,validRibbon,isRibbon,retryViews,recoverView,pivotWindow,validPivots,legWindows,raisedLeg as legContour,validLegs,raisedBands,tracker as stripeTracker} from './ribbon.mjs?v=261220c'
+import {tracker} from './pose.mjs?v=261220c'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export function ready(v,event,signal){
  return new Promise((resolve,reject)=>{
@@ -1701,6 +1701,7 @@ export function assessRecording(data){
    events.push(...splitHolds(data,events))
    events.push(...deepReception(data,events))
    events.push(...edgeFlights(data,events))
+   events.push(...cartwheelFlight(data,events))
    events.push(...rollFlightsClose(data,events))
    events.push(...matRotations(data,[...events,...axis]))
    events.push(...floorTraverse(data,events))
@@ -2257,5 +2258,5 @@ export async function measureApparatus(file,v,frames,type,signal,progress=()=>{}
 export function needsActionUpdate(m,type){
  if(m.cycle==='2022'||!['볼','곤봉','후프','리본'].includes(type))return false
  return !m.actionView?.some(p=>p.profile&&p.column&&(type!=='후프'||p.rim)&&
-   (!['볼','곤봉'].includes(type)||p.jersey))
+   (!['볼','곤봉'].includes(type)||p.jersey)&&(type!=='볼'||p.reflect&&p.braced))
 }

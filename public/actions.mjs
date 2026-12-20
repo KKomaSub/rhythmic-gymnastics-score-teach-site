@@ -1,11 +1,11 @@
-import {jersey,validJersey} from './air-turns.mjs?v=261220b'
-import {armRays,reboundArcs,flightBalance,dorsalRebounds} from './return-arc.mjs?v=261220b'
-import {columnProfile,validColumn,columnTurns} from './columns.mjs?v=261220b'
-import {rimGeometry,validRimGeometry,groundedHoop} from './continuity.mjs?v=261220b'
-import {contourProfile,validProfile,validAngles,supportedReturn,turnDuring,liftedPass} from './phases.mjs?v=261220b'
-import {trappedBall} from './reception.mjs?v=261220b'
-import {crossSection,validCross} from './kinematics.mjs?v=261220b'
-import {highPaths} from './apparatus-view.mjs?v=261220b'
+import {jersey,validJersey} from './air-turns.mjs?v=261220c'
+import {armRays,reboundArcs,flightBalance,dorsalRebounds} from './return-arc.mjs?v=261220c'
+import {columnProfile,validColumn,columnTurns} from './columns.mjs?v=261220c'
+import {rimGeometry,validRimGeometry,groundedHoop} from './continuity.mjs?v=261220c'
+import {contourProfile,validProfile,validAngles,supportedReturn,turnDuring,liftedPass} from './phases.mjs?v=261220c'
+import {trappedBall} from './reception.mjs?v=261220c'
+import {crossSection,validCross} from './kinematics.mjs?v=261220c'
+import {highPaths} from './apparatus-view.mjs?v=261220c'
 // Measure a square spanning six torso lengths, stabilised for zoom. Do not
 // infer contact from an interpolated hand or carry a track over a cut.
 const mid=list=>[...list].sort((a,b)=>a-b)[list.length>>1]
@@ -92,7 +92,16 @@ export function measureCrop(img,p,type){
  const row={t:p.t,x:p.x,y:p.y,s:p.s,cross:crossSection(img),profile:contourProfile(img,type),column:columnProfile(img)}
  if(type==='후프')row.rim=rimGeometry(img)
  if(type==='곤봉'||type==='볼'){const v=jersey(img);if(v)row.jersey=v}
- if(type==='볼'){row.disks=disks(img);row.glints=glints(img);const rays=armRays(img,row.disks);if(rays.length)row.arms=rays}
+ if(type==='볼'){
+  row.reflect=reflections(img)
+  row.braced=bracedArms(img)
+  const mat=matArms(img)
+  if(mat[0]||mat[3])row.mat=mat
+  row.disks=disks(img)
+  row.glints=glints(img)
+  const rays=armRays(img,row.disks)
+  if(rays.length)row.arms=rays
+ }
  else row.strips=strips(img,type)
  if(type==='곤봉'){row.tips=tips(img);row.spots=spots(img)}
  return row
@@ -349,7 +358,7 @@ export function actionEvents(d,events,rules){
  if(d.cycle==='2022'||!d.actionView?.length||!d.frames?.length)return []
  const rows=synchronise(d),out=[]
  const balance=d.type==="볼"&&d.objectView?.sky?.length?flightBalance(d,rows,highPaths(d.objectView.sky,d.w/d.h),events,rules):[]
- const potential=d.type==='볼'?[...balance,...ballBalances(d,rows,[...events,...balance],rules),...rollingBall(rows),...columnTurns(rows,coloured(rows),events,rules)]:d.type==='후프'?[...rimRolls(rows,events,rules,d.apparatus||[]),...groundedHoop(rows)]:d.type==='리본'&&d.ribbon?ribbons(d,rows,events,rules):d.type==='곤봉'?[...doubleClubs(d,rows,events,rules),...acrobaticClubs(d,rows,events),...splitCatches(d,rows,events,rules),...underThigh(d,rows,events,rules),...floorClubs(rows)]:[]
+ const potential=d.type==='볼'?[...balance,...ballBalances(d,rows,[...events,...balance],rules),...rollingBall(rows),...recliningRolls(rows),...dorsalRolls(rows),...columnTurns(rows,coloured(rows),events,rules)]:d.type==='후프'?[...rimRolls(rows,events,rules,d.apparatus||[]),...groundedHoop(rows)]:d.type==='리본'&&d.ribbon?ribbons(d,rows,events,rules):d.type==='곤봉'?[...doubleClubs(d,rows,events,rules),...acrobaticClubs(d,rows,events),...splitCatches(d,rows,events,rules),...underThigh(d,rows,events,rules),...floorClubs(rows)]:[]
  for(const e of potential){
   if([...events,...out].some(b=>(b.code==='risk'||step(b,rules)||['support','fall','handReview','catch2','catch3'].includes(b.code)||/^drop/.test(b.code))&&near(e,{start:b.start??b.t,end:b.end??b.t},.1)))continue
   if(!step(e,rules)){out.push(e);continue}
@@ -617,14 +626,17 @@ export function validActions(rows,type,duration){
    const lim=limits[i]
    return Number.isInteger(v)&&(Array.isArray(lim)?v>=lim[0]&&v<=lim[1]:v>=0&&v<=lim)
   }))
- const fields=type==='곤봉'?['strips','tips','spots']:type==='볼'?['disks','glints','arms']:['strips']
+ const fields=type==='곤봉'?['strips','tips','spots']:type==='볼'?['disks','glints','arms','reflect','mat','braced']:['strips']
  return rows.every((p,i)=>{
   if(!p||typeof p!=='object'||'jersey' in p&&(!['곤봉','볼'].includes(type)||!validJersey(p.jersey))||'column' in p&&!validColumn(p.column)||'rim' in p&&(type!=='후프'||!validRimGeometry(p.rim))||'cross' in p&&!validCross(p.cross)||'profile' in p&&!validProfile(p.profile,type)||'views' in p&&!validAngles(p.views)||
      'sweep' in p&&(!['후프','볼'].includes(type)||!validAngles(p.sweep)||p.sweep.length>1)||Object.keys(p).some(k=>!['t','x','y','s','cross','profile','views','sweep','column','rim','jersey',...fields].includes(k))||
      ![p.t,p.x,p.y,p.s].every(Number.isFinite)||p.t<0||p.t>duration+.001||
      Math.abs(p.t*20-Math.round(p.t*20))>1e-6||i&&p.t-rows[i-1].t<.049||
      p.x<0||p.x>1||p.y<0||p.y>1||p.s<.026||p.s>.32)return false
-  if(type==='볼')return tuples(p.disks,7,[[-62,62],[-62,62],[4,6],125,...rgb])&&
+  if(type==='볼')return (p.reflect===undefined||tuples(p.reflect,12,[[-58,58],[-58,58],[5,15],[67,160],...rgb]))&&
+    (p.braced===undefined||tuples([p.braced],1,[10,10]))&&
+    (p.mat===undefined||tuples([p.mat],1,[10,[-17,42],[-4,4],10,[-17,42],[-4,4]]))&&
+    tuples(p.disks,7,[[-62,62],[-62,62],[4,6],125,...rgb])&&
     (p.arms===undefined||tuples(p.arms,7,[6,[-64,64],[-65,0],26,[-64,64],[-65,0],26])&&p.arms.every((a,k)=>a[0]<p.disks.length&&(!k||p.arms[k-1][0]<a[0])))&&
     tuples(p.glints,12,[[-61,61],[-61,61],400])
   if(type==='곤봉')return tuples(p.strips,14,[[-56,56],[-56,56],17,209,...rgb])&&
@@ -1113,7 +1125,7 @@ function balanceReturns(d,rows,dbs){
    const certain=!conflict&&Math.hypot(p.u-p.shoulder.u,p.v-p.shoulder.v)<10&&
     Math.abs(p.f.tilt-90)<21&&clear.length===contact.length&&new Set(clear.map(q=>q.f.t)).size>=2
    out.push({...pos(p,p.u,p.v),start:p.t,end:rise.at(-1).t,code:'daCatchRebound',dbAt:db.t,
-    ...(certain?{}:{evidenceStatus:'unresolved'}),criteria:['withoutHands','validDB'],samples:path.length,
+    ...(certain?{}:{evidenceStatus:'unresolved'}),criteria:['withoutHands'],samples:path.length,
     metric:'높은 던지기 '+g.length+'장 / 반동 후보 '+path.length+'장',
     why:certain?'높은 던지기에서 하강한 볼이 고정 자세의 어깨 부근에서 반동했습니다. 두 손이 볼과 떨어진 구간에서만 반영했습니다.':
      '볼이 내려와 어깨 근처에서 위로 방향을 바꿨습니다. 손이나 팔에 먼저 닿았는지 확인이 필요해 제외했습니다.'})
@@ -1406,6 +1418,233 @@ export function waistSpirals(d,rows,events){
   out.push({...pos(b,b.w.u,b.w.v),code:'daSpiral',start,end,criteria:['rotation360','outsideVisualField'],
    samples:part.length,metric:'허리 뒤 나선 / 손목 좌우 복귀 / 윤곽 '+wide.length+'장',
    why:'낮은 손목이 등 뒤를 지나 원래 쪽으로 돌아왔습니다. 지지발과 어깨, 허리 아래 나선의 이동을 대조했습니다. 손 위치와 나선 4개의 모양은 영상에서 확인하세요.'})
+ }
+ return out
+}
+// A glossy ball may have a white crown and a dark lower hemisphere.
+// Test the rim at several diameters, independently of the colour at
+// the centre. Avoid voting for a corner, an arm or a mat boundary.
+const sectors=Array.from({length:16},(_,j)=>[Math.cos(Math.PI*j/8),Math.sin(Math.PI*j/8)])
+const probes=[5,6,7,8,9,10,11,12,13,14,15].map(r=>sectors.map(([x,y])=>[r-2,r+2,r+4,r/2].map(k=>4*(Math.round(k*x)+144*Math.round(k*y)))))
+const delta=(a,i,j)=>Math.abs(a[i]-a[j])+Math.abs(a[i+1]-a[j+1])+Math.abs(a[i+2]-a[j+2])
+export function reflections(a){
+ const found=[]
+ for(let y=14;y<130;y+=2)for(let x=14;x<130;x+=2){
+  const j=(y*144+x)*4
+  if(!a[j+3])continue
+  // Specular reflection above the centre and a darker patch below it.
+  let light=0,dark=765
+  for(let dy=-9;dy<=-1;dy++)for(let dx=-5;dx<=5;dx+=2){
+   const i=j+576*dy+dx*4
+   const lum=a[i]+a[i+1]+a[i+2]
+   if(lum>light)light=lum
+  }
+  if(light<465)continue
+  for(let dy=1;dy<=5;dy+=2)for(let dx=-3;dx<=3;dx+=2){
+   const i=j+576*dy+dx*4,lum=a[i]+a[i+1]+a[i+2]
+   if(lum<dark)dark=lum
+  }
+  if(light-dark<260||dark>374)continue
+  let best=0,row
+  for(let k=0;k<probes.length;k++){
+   if(k>=6&&(x<19||x>124||y<19||y>124))continue
+   const ring=probes[k]
+   let weight=0,hits=0,missing=0,quadrants=0,r=0,g=0,b=0
+   for(let m=0;m<16;m++){
+    const offsets=ring[m],u=j+offsets[0],v=j+offsets[1],w=j+offsets[2],z=j+offsets[3]
+    const contrast=delta(a,u,v),drift=delta(a,v,w)
+    if(a[w+3]&&contrast>=92&&contrast>.63*drift+41&&delta(a,u,w)>=66){
+     hits++;weight+=Math.min(350,contrast)-Math.min(100,drift)*.4;quadrants|=1<<(m>>2)
+    }else if(++missing>=8)break
+    r+=a[z];g+=a[z+1];b+=a[z+2]
+   }
+   if(hits<9||quadrants!==15)continue
+   const quality=Math.round(weight/50+hits*3)
+   if(quality>best){best=quality;row=[x-72,y-72,k+5,best,Math.round(r/16),Math.round(g/16),Math.round(b/16)]}
+  }
+  if(best>=67)found.push(row)
+ }
+ const out=[]
+ for(const p of found.sort((a,b)=>b[3]-a[3])){
+  if(out.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<(q[2]+p[2])*.5+1))continue
+  out.push(p)
+  if(out.length>=12)break
+ }
+ return out
+}
+// Track a limb lying almost parallel to the mat. Sample the far end
+// separately so a bright ball resting on the shoulder is not an arm.
+function matLine(a,dir){
+ const lines=[]
+ for(let i=0;i<10;i++){
+  const x=72+(20+5*i)*dir,band=[]
+  let start=0
+  for(let y=55;y<=115;y++){
+   const k=(y*144+x)*4
+   if(a[k+3]&&a[k]+a[k+1]+a[k+2]<486&&y<115){start||=y;continue}
+   if(start&&y-start>=3&&y-start<=15&&a[k-576*(y-start+2)]+a[k-576*(y-start+2)+1]+a[k-576*(y-start+2)+2]>=512&&a[k+576]+a[k+577]+a[k+578]>=510)band.push(Math.round((start+y-1)/2)-72)
+   start=0
+  }
+  lines.push(band)
+ }
+ let best=0,origin=0,slope=0
+ for(const h of lines.slice(4).flat()){
+  for(let rise=-4;rise<=4;rise++){
+   const cover=lines.map((g,i)=>g.some(y=>Math.abs(y-h-(i-6)*rise/2)<=3))
+   const n=cover.filter(Boolean).length
+   if(n>best&&cover.slice(7).some(Boolean)&&cover.slice(0,4).some(Boolean)){best=n;origin=h;slope=rise}
+  }
+ }
+ return [best,origin,slope]
+}
+export function matArms(img){return [...matLine(img,-1),...matLine(img,1)]}
+
+// A supine gymnast can point towards the camera. In this view the
+// shoulders lie below the pelvis in the image, as in a handstand.
+// Look for a stationary trunk and a long mat-level arm under the moving
+// ball. An uninterrupted flight, a reflection and a head cannot replace it.
+export function recliningRolls(rows){
+ const out=[]
+ const norm=(a,b)=>Math.hypot(a[4]-b[4],a[5]-b[5],a[6]-b[6])
+ for(const [j,p] of rows.entries()){
+  if(!p.reflect||p.f.anchor||p.f.tilt<145||p.shoulder.v<12||out.some(e=>e.end>p.t-.35))continue
+  for(const a of p.reflect){
+   if(Math.abs(a[0])>8||a[1]>-10||a[1]<-29||a[3]<110||a[2]<6)continue
+   const path=[{p,b:a}]
+   for(let k=j+1;k<rows.length;k++){
+    const q=rows[k],last=path.at(-1),dt=q.t-last.p.t
+    if(dt>.205||q.t-p.t>1.32||q.f.anchor||q.f.tilt<104||q.f.conf<.23||
+       Math.abs(q.s/p.s-1)>.25||Math.abs(q.y-p.y)>p.s||Math.abs(q.y-rows[k-1].y)>.4*p.s||Math.abs(q.x-p.x)*q.ratio>.8*p.s)break
+    const b=q.reflect?.filter(b=>b[3]>=78&&norm(a,b)<35&&Math.abs(b[2]-a[2])<=2&&
+      b[1]>=last.b[1]-5&&Math.abs(b[0])>=Math.abs(last.b[0])-5&&
+      Math.hypot(b[0]-last.b[0],b[1]-last.b[1])<=5+104*dt)
+     .sort((x,y)=>norm(x,a)-norm(y,a))[0]
+    if(!b)continue
+    if(dt>.106){
+     // At contact with the leotard part of the contour can disappear.
+     // Require a glint on every intervening frame, with no skipped crops.
+     const gap=rows.slice(j,k).filter(r=>r.t>last.p.t)
+     if(gap.length<Math.round(dt*20)-1||gap.some(r=>{
+      const f=(r.t-last.p.t)/dt,u=last.b[0]+f*(b[0]-last.b[0]),v=last.b[1]+f*(b[1]-last.b[1])
+      return !r.glints?.some(([x,y,w])=>w>=230&&Math.abs(x-u)<a[2]+1&&y<v&&y>v-a[2]*1.65)
+     }))break
+    }
+    path.push({p:q,b})
+    if(Math.abs(b[0])>=38&&b[1]>1)break
+   }
+   if(path.length<10||path.at(-1).p.t-p.t<.59||path.filter(q=>q.b[3]>=98).length<7)continue
+   const last=path.at(-1).b,dir=Math.sign(last[0]),i=dir>0?3:0
+   if(Math.abs(last[0])<36||last[1]-a[1]<17||path.some(q=>q.b[0]*dir< -6)||
+     !path.some(q=>Math.abs(q.b[0])<=12&&Math.abs(q.b[1])<=6)||
+     path.filter(q=>q.p.f.tilt>=145&&q.p.shoulder.v>=14).length<5)continue
+   const exit=path.filter(q=>q.b[0]*dir>=16)
+   const onArm=exit.filter(({p,b})=>{
+    if(!(p.mat?.[i]>=5))return false
+    const axis=p.mat[i+1]+(Math.abs(b[0])-50)*p.mat[i+2]/10
+    return axis-b[1]>=b[2]*.62&&axis-b[1]<=b[2]*2.3
+   })
+   if(onArm.length<4||exit.length!==onArm.length||onArm.at(-1).p.t-onArm[0].p.t<.18||
+     range(onArm.map(q=>q.b[0]))<14||range(onArm.map(q=>q.b[1]))>7||
+     path.some(({p,b})=>p.hands.some(h=>Math.hypot(b[0]-h.u,b[1]-h.v)<b[2]+3)))continue
+   const {p:at,b}=onArm[0]
+   out.push({start:p.t,end:path.at(-1).p.t,...pos(at,b[0],b[1]),radius:at.s*b[2]/24,
+    code:'daRoll',samples:path.length,criteria:['floorPosition','withoutHands'],
+    metric:'등 지지 / 몸통에서 팔로 / 볼 '+path.length+'장 / 팔 접촉 '+onArm.length+'장',
+    why:'누운 자세에서 볼이 몸통을 지나 바닥에 편 팔을 따라 굴렀습니다. 원형 테두리와 반사광, 팔 높이를 대조했습니다. 손이 중간에 개입했는지 확인하세요.'})
+   break
+  }
+ }
+ return out
+}
+
+// The projected torso shortens in a head-on view. In this pose the
+// ball can be wider than the largest disk accepted by the side view.
+// Measure paired forearm contours separately from pose wrist labels.
+export function bracedArms(img){
+ const score=dir=>{
+  const levels=[]
+  for(let h=12;h<=66;h+=6){
+   const row=[],y=72+h
+   let start=0
+   for(let w=6;w<=70;w++){
+    const j=(y*144+72+dir*w)*4
+    if(img[j+3]&&img[j]+img[j+1]+img[j+2]<511&&w<70){start||=w;continue}
+    if(start>=11&&w-start>=4&&w-start<=19&&w<70){
+     const a=j-4*dir*(w-start+2),b=j+4*dir
+     if(img[a]+img[a+1]+img[a+2]>=535&&img[b]+img[b+1]+img[b+2]>=535)row.push((start+w-1)/2)
+    }
+    start=0
+   }
+   levels.push(row)
+  }
+  let best=0
+  for(let i=0;i<6;i++)for(const x of levels[i])for(let slope=-1;slope<=8;slope++){
+   const hits=levels.map((r,j)=>r.some(v=>Math.abs(x+(j-i)*slope-v)<=4))
+   if(hits.slice(0,6).some(Boolean)&&hits.slice(-3).some(Boolean))best=Math.max(best,hits.filter(Boolean).length)
+  }
+  return best
+ }
+ return [score(-1),score(1)]
+}
+
+// From a bent leg, along the posterior trunk and onto the shoulder.
+// Foreshortening reverses the direction of motion in the image as the
+// shoulders rise. Compare the path to the hip and shoulder coordinates,
+// rather than requiring the ball to fall monotonically down the screen.
+export function dorsalRolls(rows){
+ const out=[]
+ const braced=p=>p.braced?.every(n=>n>=4)&&p.braced.length===2
+ const distance=(a,b)=>Math.hypot(a[4]-b[4],a[5]-b[5],a[6]-b[6])
+ const point=(p,b)=>({...pos(p,b[0],b[1]),radius:p.s*b[2]/24,p,b})
+ for(const [j,p] of rows.entries()){
+  if(!braced(p)||p.f.tilt<135||p.shoulder.v<13||!p.reflect||out.some(e=>e.end>=p.t-.3))continue
+  for(const seed of p.reflect){
+   if(seed[2]<7||seed[3]<90||Math.abs(seed[0])>12||seed[1]>-1.65*seed[2]||seed[1]<-39)continue
+   const origin=point(p,seed),path=[origin],r=origin.radius
+   for(let k=j+1;k<rows.length&&rows[k].t-p.t<=1.14;k++){
+    const q=rows[k],prev=path.at(-1),dt=q.t-prev.t
+    if(dt>.155||q.t-rows[k-1].t>.066||q.f.conf<.24||Math.abs(q.s/p.s-1)>.54||
+       dist(q,p,p.ratio)>r*3.5||dist(q,rows[k-1],p.ratio)>r*1.5)break
+    const matches=(q.reflect||[]).filter(b=>b[2]>=7&&b[3]>=73&&distance(b,seed)<32)
+     .map(b=>point(q,b)).filter(a=>Math.abs(a.radius/r-1)<.48&&
+       dist(a,prev,p.ratio)<r*(.46+dt*10)&&a.b[1]<=5)
+    const cost=a=>distance(a.b,seed)+dist(a,prev,p.ratio)*11/r
+    const a=matches.sort((a,b)=>cost(a)-cost(b))[0]
+    if(!a)continue
+    if(dt>.11){
+     const bridge=rows.slice(k-2,k).some(s=>s.glints?.some(([x,y,v])=>{
+      const f=(s.t-prev.t)/dt
+      const centre={x:prev.x+f*(a.x-prev.x),y:prev.y+f*(a.y-prev.y)}
+      return v>=220&&dist(pos(s,x,y),centre,p.ratio)<r*1.5
+     }))
+     if(!bridge)break
+    }
+    path.push(a)
+    if(q.f.tilt<35&&q.hands.length===2)break
+   }
+   if(path.length<11||length(path)<.57||path.filter(v=>v.b[3]>=95).length<3||
+     path.some(a=>a.p.hands.some(h=>Math.hypot(h.u-a.b[0],h.v-a.b[1])<a.b[2]+2)))continue
+   const supported=path.filter(a=>braced(a.p)&&a.p.f.tilt>100)
+   const knee=supported.filter(({p,b})=>p.shoulder.v>14&&b[1]< -1.6*b[2])
+   const back=supported.filter(({p,b})=>b[1]>=-1.33*b[2]&&Math.abs(b[0])<b[2]*2&&
+     p.shoulder.v>b[1]+b[2]&&Math.abs(p.shoulder.u-b[0])<b[2]*1.4)
+   const shoulder=path.filter(({p,b})=>p.f.tilt<66&&p.shoulder.v< -8&&b[1]< -24&&
+     Math.hypot(b[0]-p.shoulder.u,b[1]-p.shoulder.v)<2.8*b[2])
+   if(knee.length<3||length(knee)<.13||back.length<2||length(back)<.08||shoulder.length<3||
+      knee.at(-1).t>=back[0].t||back.at(-1).t>=shoulder[0].t||supported.length<7||
+      !knee.some(a=>a.p.f.leg?.y<a.p.y-1.2*a.p.s)||
+      !shoulder.some(a=>a.p.hands.length===2&&a.p.f.tilt<35)||
+      ![-1,1].some(dir=>shoulder.every(a=>(a.b[0]-a.p.shoulder.u)*dir>.34*a.b[2]))||
+      Math.max(...back.map(a=>a.y))-Math.min(...knee.map(a=>a.y))<1.25*r||
+      Math.max(...back.map(a=>a.y))-Math.min(...shoulder.map(a=>a.y))<1.5*r||
+      Math.abs(shoulder.at(-1).x-origin.x)*p.ratio<r*1.55)continue
+   const at=back.at(-1)
+   out.push({...span(path),t:at.t,x:at.x,y:at.y,radius:at.radius,code:'daRoll',samples:path.length,
+    criteria:['outsideVisualField','withoutHands'],
+    metric:'다리 뒤에서 등과 어깨로 / 볼 '+path.length+'장 / 양팔 지지 '+supported.length+'장',
+    why:'다리 뒤에서 등과 어깨 쪽으로 이동한 볼의 크기와 색을 대조했습니다. 양팔로 지지하다가 몸을 일으킬 때 손과 볼이 떨어져 있습니다. 무릎을 짚은 자세는 바닥 자세 조건으로 세지 않았습니다.'})
+   break
+  }
  }
  return out
 }

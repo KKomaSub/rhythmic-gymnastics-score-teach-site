@@ -1,5 +1,5 @@
-import {recoveredCycles,runningConflict} from './air-turns.mjs?v=261220b'
-import {highPaths} from './apparatus-view.mjs?v=261220b'
+import {recoveredCycles,runningConflict} from './air-turns.mjs?v=261220c'
+import {highPaths} from './apparatus-view.mjs?v=261220c'
 // Measure a centred, 6-torso-wide crop. The two halves must be observed
 // independently. A vertical line alone is not a split or a revolution.
 const paths=[]
@@ -188,6 +188,7 @@ export function kineticEvents(d,events,table){
  out.push(...backLine(d,rows,[...events,...out],table))
  if(d.type==='볼'&&d.balls?.length)out.push(...controlledLift(d,rows,[...events,...out],table))
  turningSequence(d,rows,[...events,...out],table)
+ out.push(...revolvingLeg(d,rows,[...events,...out],table))
  if(d.objectView?.sky?.length){
   const arcs=highPaths(d.objectView.sky,d.w/d.h)
   out.push(...airborneCycles(d,[...events,...out],table,arcs))
@@ -534,4 +535,71 @@ function controlledLift(d,rows,events,table){
    why:'한쪽 다리를 뒤로 올린 채 앞으로 숙이고 바닥 부근의 볼을 들어 올렸습니다. 볼이 손과 함께 움직이는 동안 세로 윤곽과 지지발을 대조했습니다. 볼에 체중을 실었는지 확인하세요.'})
  }
  return out
+}
+
+// Frontal occlusion can hide a knee when the extended leg points towards
+// the camera. Count complete returns of the *observed* leg line only.
+// A second mask and the support leg must corroborate each side view.
+function sideViews(rows){
+ const runs=[]
+ for(const p of rows){
+  if(!p.profile||p.cross[3]<135||Math.abs(p.cross[4])>12)continue
+  const dir=p.cross[6]>p.cross[9]?-1:1,k=dir<0?6:9,j=k-6
+  if(p.cross[k]<150||p.cross[15-k]>85)continue
+  let g=runs.at(-1)
+  if(!g||p.t-g.end>.115||g.dir!==dir){
+   g={dir,start:p.t,end:p.t,views:[],hits:[]}
+   runs.push(g)
+  }
+  g.end=p.t;g.views.push(p)
+  const angle=p.profile[j+1]+p.profile[j+2],line=p.cross[k+1]+p.cross[k+2]
+  if(p.profile[j]>=120&&p.profile[3-j]<85&&Math.abs(angle-line)<=9&&Math.abs(angle)<=24)g.hits.push(p)
+ }
+ return runs.filter(g=>g.views.length>=2&&g.hits.length).map(g=>({...g,t:(g.start+g.end)/2}))
+}
+// Alternating traces on *both* sides, corroborated by the full-frame
+// ribbon tracker. A static floor logo cannot satisfy the alternation.
+function travellingSilk(d,rows,span){
+ const seen=d.ribbon?.filter(inside(span.start-.05,span.end+.05)).filter(p=>p.length>=1&&p.gap<=1.5)||[]
+ if(seen.length<2||elapsed(seen)<.23||range(seen.map(p=>p.x))<.01)return false
+ let dir=0,changes=0,last=-1
+ for(const p of rows.filter(inside(span.start,span.end))){
+  const scores=[1,3].map(k=>p.strips?.[k]?.filter(a=>a.length>1&&range(a)>7).length||0)
+  if(Math.max(...scores)<4||Math.abs(scores[0]-scores[1])<3)continue
+  const sign=Math.sign(scores[1]-scores[0])
+  if(sign!==dir&&p.t-last>.13){if(dir)changes++;dir=sign;last=p.t}
+ }
+ return changes>=2
+}
+export function revolvingLeg(d,rows,events,table){
+ if(d.cycle==='2022'||!d.frames?.length||events.some(e=>['fouettePair','fouettePasse'].includes(e.code)))return []
+ const views=sideViews(rows)
+ for(let j=0;j+4<views.length;j++){
+  const g=[views[j]]
+  for(const q of views.slice(j+1,j+21)){
+   const dt=q.t-g.at(-1).t
+   if(q.dir===g.at(-1).dir||dt<.14||dt>.43)break
+   if(g.length>=3&&Math.abs(q.t-g.at(-2).t-(g[2].t-g[0].t))>.16)break
+   g.push(q)
+  }
+  if(g.length<5)continue
+  if(!(g.length%2))g.pop()
+  const {start}=g[0],{end}=g.at(-1),span={start,end}
+  if(events.some(e=>(hazardous(e)||table[e.code]?.[2]>0&&table[e.code][0]!=='수구')&&intersects(e,span,.12)))continue
+  const poses=d.frames.filter(inside(start,end))
+  const s=median(poses.map(f=>f.size)),track=rows.filter(inside(start,end))
+  if(poses.length<9||elapsed(poses)<end-start-.12||poses.some((f,k)=>!f.anchor||f.tilt>39||f.conf<.24||
+     k&&f.t-poses[k-1].t>.16)||range(poses.map(f=>f.anchor.x*f.ratio))>.91*s||
+     range(poses.map(f=>f.anchor.y))>.7*s||range(poses.map(f=>f.facing))<.67||
+     track.some((p,k)=>k&&(p.t-track[k-1].t>.11||Math.abs(p.s/track[k-1].s-1)>.4)))continue
+  const matches=g.map(v=>poses.find(f=>Math.abs(f.t-v.t)<.12&&f.swing===v.dir&&f.wide>=60&&f.wide<=116))
+  if(matches.filter(Boolean).length<Math.ceil(g.length*.7)||matches.filter(f=>f?.stretched).length<3||
+    ![-1,1].every(k=>matches.some(f=>f?.swing===k&&f.plant?.angle>=158)))continue
+  const first={start,end:g[4].end}
+  if(!(d.type==='리본'?travellingSilk(d,track,first):manipulations(d,first)))continue
+  const rotations=(g.length-1)/2,mark=matches.find(f=>f?.stretched)
+  return [{...geo(mark),...span,code:'fouettePair',rotations,metric:'다리 양방향 '+g.length+'구간 / 완전 복귀 '+rotations+'회',
+   why:'두 방향의 다리 윤곽과 지지발, 처음 두 회전의 수구 움직임이 함께 보입니다. 끊김 없이 출발 방향으로 돌아온 구간만 셌습니다. 발꿈치와 수평 자세를 확인하세요.'}]
+ }
+ return []
 }

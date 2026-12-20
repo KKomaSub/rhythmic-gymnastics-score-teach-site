@@ -1,9 +1,9 @@
-import {studio,periodRun,validFlights} from './flight.mjs?v=261220b'
+import {studio,periodRun,validFlights} from './flight.mjs?v=261220c'
 // At a low camera angle a horizontal hoop projects to two short, almost
 // parallel arcs. Record the thin contrasting rim independently of the
 // circle detector. A line on its own is never a difficulty.
-import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261220b'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261220b'
+import {legWindows,raisedLeg,validLegs} from './ribbon.mjs?v=261220c'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261220c'
 const median=a=>a.sort((x,y)=>x-y)[a.length>>1]
 const duration=g=>g.length?g.at(-1).t-g[0].t:0
 const within=(a,b)=>p=>p.t>=a&&p.t<=b
@@ -652,6 +652,96 @@ export function rollFlightsClose({frames,rimView,apparatus,cycle},events){
     ...(complete.length>=3?{extraTurn:true}:{}),
     metric:'연속 구르기 '+Math.min(3,complete.length)+'회 / 비행 '+(down.t-up.t).toFixed(2)+'초 이상',
     why:'후프 테두리가 화면 위로 올라갔다가 내려오고 손이 받는 위치에 도달했습니다. 상체가 다시 선 구르기만 셌습니다. 화면 밖 높이와 받기를 확인하세요.'})
+ }
+ return out
+}
+
+// A tracked hoop can change from a full ellipse in the close shot to
+// a narrow bright edge in the wide shot. Never compare pixel heights
+// across a cut. The wide shot must independently show an ascent, apex,
+// descent and two rotations *before* the catch.
+export function projectedTurns(g,frames,W){
+ if(g.length<17||duration(g)<.67)return
+ const scale=median(g.map(p=>p.b-p.a))
+ const peaks=[]
+ for(let j=2;j<g.length-2;j++){
+  const p=g[j],value=q=>q.width+2*q.mass/scale
+  if(value(p)<value(g[j-1])||value(p)<=value(g[j+1]))continue
+  const lows=[g.slice(j-3<0?0:j-3,j),g.slice(j+1,j+4)].map(side=>side.reduce((a,b)=>value(a)<value(b)?a:b))
+  if(lows.some(q=>p.width-q.width<.103*scale||p.mass<q.mass*1.09))continue
+  peaks.push(p)
+ }
+ for(let j=0;j+4<peaks.length;j++){
+  const run=peaks.slice(j,j+5),start=run[0].t,end=run[4].t
+  const dt=run.slice(1).map((p,k)=>p.t-run[k].t)
+  if(dt.some(v=>v<.135||v>.32)||Math.max(...dt)-Math.min(...dt)>.106)continue
+  const rows=g.filter(within(start,end))
+  if(rows.some((q,k)=>q.b-q.a<.76*scale||q.b-q.a>1.26*scale||
+     k&&(q.t-rows[k-1].t>.077||Math.abs(q.x-rows[k-1].x)>.28*scale)))continue
+  const pose=frames.filter(within(start-.07,end+.07))
+  if(pose.length<7||duration(pose)<.66||pose.some((f,k)=>!f.anchor||f.tilt>28||
+    k&&f.t-pose[k-1].t>.16||!rows.some(p=>Math.abs(f.t-p.t)<.077&&Math.abs(p.x-f.hips.x*W)<.43*scale)))continue
+  // Each pair of broad silhouettes must be separated by a narrow one.
+  // Also require independent reversals of the shoulder orientation.
+  const facing=pose.filter(f=>f.conf>.37&&Math.abs(f.facing)>.36)
+  const changes=facing.filter((p,k)=>k&&p.facing*facing[k-1].facing<0)
+  if(changes.length<3||duration(changes)<.34||!dt.every((_,k)=>rows.some(p=>p.t>run[k].t&&p.t<run[k+1].t&&
+      p.width<=Math.min(run[k].width,run[k+1].width)-.1*scale&&p.mass<Math.min(run[k].mass,run[k+1].mass)*.91)))continue
+  return {start,end,peak:run[2],scale}
+ }
+}
+function crossingFlight(d,at,H,W){
+ const {frames,rimView:{sky,distant},apparatus}=d
+ for(const track of chunks(distant.filter(within(at+.15,at+3.2)),.11)){
+  if(track.length<25)continue
+  const turns=projectedTurns(track,frames,W)
+  if(!turns||turns.start-at>1.45)continue
+  const {start,end,scale}=turns
+  const path=sky.filter(p=>p.t>=at+.12&&p.t<=at+3.15&&p.score>=35&&p.count>=p.n*.68&&
+    p.n>=scale*.24&&p.n<=scale*.72&&track.some(a=>Math.abs(p.t-a.t)<.09&&Math.abs(p.x-a.x)<.94*scale))
+  // Discard a fixed bright sign near the top edge. A proposed apex
+  // needs two-sided support and a physical approach and departure.
+  for(const top of path.filter(p=>p.t>=start&&p.t<=end)){
+   const near=path.filter(p=>Math.abs(p.t-top.t)<=1.18&&p.y>=top.y-3&&
+    Math.abs(p.x-top.x)<=scale*(.58+Math.abs(p.t-top.t)))
+   const rise=near.filter(p=>p.t<top.t),fall=near.filter(p=>p.t>top.t)
+   if(rise.length<9||fall.length<9||rise[0].t>start-.1||fall.at(-1).t<end+.16||
+      top.t-rise[0].t<.48||fall.at(-1).t-top.t<.48||rise[0].y-top.y<1.6*scale||
+      fall.at(-1).y-top.y<1.6*scale||top.y+top.n>median(track.map(p=>p.a))-2.2*scale||
+      near.some((p,k)=>k&&(p.t-near[k-1].t>.164||Math.abs(p.x-near[k-1].x)>.5*scale||
+       (p.y-near[k-1].y)*(p.t<=top.t?1:-1)>scale*.16)))continue
+   const last=fall.at(-1)
+   const up=frames.filter(f=>f.t>=last.t-.13&&f.t<=last.t+.29&&f.conf>.32&&f.wrist?.y<f.shoulders.y-.7*f.size&&
+      Math.abs(f.wrist.x*W-last.x)<.78*scale&&f.wrist.y*H>last.y)
+   if(up.length<3||duration(up)<.15)continue
+   const caught=apparatus.filter(p=>p.t>=up[0].t&&p.t<=last.t+1.02&&p.r>0&&p.count>=26&&p.hands>=1&&p.gap<.26)
+   if(!caught.some((p,k)=>k&&p.t-caught[k-1].t<=.15&&Math.abs(p.r/caught[k-1].r-1)<.37))continue
+   return {turns,high:near.length,receive:caught[0].t}
+  }
+ }
+}
+export function cartwheelFlight(d,events){
+ if(d.cycle==='2022'||d.type!=='후프'||!d.rimView?.sky?.length||!d.rimView.distant?.length||
+   !d.actionView?.length||!d.apparatus?.length)return []
+ const {frames,actionView,apparatus,w,h}=d,zoom=Math.min(1,480/Math.max(w,h)),H=Math.round(h*zoom),W=Math.round(w*zoom)
+ const out=[]
+ for(const ring of apparatus){
+  if(!ring.r||ring.hands!==0||ring.count<26||ring.by<.25||ring.by>1.55||Math.abs(ring.bx)>1.55)continue
+  const t=ring.t,g=frames.filter(within(t-.27,t+.36))
+  const inverted=g.filter(f=>f.tilt>=150&&f.conf>.32&&f.wrist?.y>f.hips.y+1.32*f.size)
+  const support=inverted.filter(f=>f.wrists?.length===2&&f.wrists.every(w=>w.y>f.hips.y+1.21*f.size))
+  if(inverted.length<4||support.length<2||!inverted.some(f=>f.wide>=148&&f.leg?.y<f.hips.y-.32*f.size)||
+    !frames.some(f=>f.t>=t-1&&f.t<t-.26&&f.anchor&&f.tilt<28)||
+    !frames.some(f=>f.t>=t+.3&&f.t<=t+.85&&f.anchor&&f.tilt<25))continue
+  const rim=actionView.find(p=>p.t>t&&p.t<=t+.26&&p.rim?.[0]?.length&&p.rim[0][1]<-28&&
+    p.rim[0][3]+p.rim[0][4]>=15&&Math.abs(p.rim[0][0])<=p.rim[0][2]+10&&p.y+p.rim[0][1]*p.s/24<ring.y-ring.r*1.5)
+  if(!rim||veto([...events,...out],t-.4,t+1.8,['daCatch','daThrow']))continue
+  const pass=crossingFlight(d,rim.t,H,W)
+  if(!pass||veto([...events,...out],t,pass.receive,['daCatch','daThrow']))continue
+  const {turns:{peak},high,receive}=pass
+  out.push({code:'risk',start:inverted[0].t,end:receive,t:peak.t,x:peak.x/W,y:(peak.a+peak.b)/2/H,
+    axisRelease:true,footRelease:true,metric:'옆돌기 발 던지기 / 비행 '+high+'장 / 두 바퀴 / 후프 회수',
+    why:'양손을 짚은 채 다리 쪽에서 후프가 올라갔습니다. 원경에서 상승과 하강 사이 몸통 너비와 면적의 변화, 어깨 방향과 받기를 확인했습니다. 카메라 전환 전후의 연결을 확인하세요.'})
  }
  return out
 }

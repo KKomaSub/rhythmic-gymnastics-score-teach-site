@@ -1,7 +1,7 @@
-import {showScore,scorecard,visibleLegs} from './score.mjs?v=261220b'
-import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261220b'
-import {needsEvidence,losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261220b'
-import {local,gemini,revised,canvas,ready,seek,seekSample,replayMeasurements,supplement,openCycles,needsVertical,needsActionUpdate} from './analyze.mjs?v=261220b'
+import {showScore,scorecard,visibleLegs} from './score.mjs?v=261220c'
+import {feedback,openReview,confirmations,normalizeName,sceneLists} from './review.mjs?v=261220c'
+import {needsEvidence,losses,rotationBase,rotationRule,skillNames,observations,rules,score,clock,pdf,youtube,validEvents,reconcile,sceneGroups} from './core.mjs?v=261220c'
+import {local,gemini,revised,canvas,ready,seek,seekSample,replayMeasurements,supplement,openCycles,needsVertical,needsActionUpdate} from './analyze.mjs?v=261220c'
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
 const make=(tag,cls='',label='')=>{let e=document.createElement(tag);e.className=cls;e.textContent=label;return e}
 const paths={
@@ -75,7 +75,7 @@ $('#samples').querySelector('summary').insertAdjacentHTML('afterend','<button ty
 $('#saveData').onclick=()=>{
  if(!state.measurements)return
  const card=scorecard(state.events,rule,state.points)
- const summary={version:'261220b',result:card.result,deductions:card.deductions,units:'0.001',
+ const summary={version:'261220c',result:card.result,deductions:card.deductions,units:'0.001',
   detection:card.detection,unresolved:[...card.unresolved].map(({t,code,start,end})=>({t,code,start,end,evidenceStatus:'unresolved'})),
   entries:[...card.taken].map(([e,value])=>({t:e.t,code:e.code,start:e.start,end:e.end,value,manual:!!e.manual,
    evidenceStatus:e.evidenceStatus,evidence:e.evidence}))}

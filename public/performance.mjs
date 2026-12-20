@@ -75,7 +75,7 @@ export function lateExecution(d,events){
  for(const db of events.filter(e=>fixed.includes(e.code)&&e.end>e.start)){
   if(events.some(q=>critical(q)&&near(q,db)))continue
   const part=d.frames.filter(inside(db.start,db.end))
-  for(const [test,avoid] of [[shortHold,['brief']],[supportLeg,['knee','supportKnee']]]){
+  for(const [test,avoid] of [[shortHold,["brief"]],[splitDuration,["brief"]],[supportLeg,['knee','supportKnee']]]){
    if(section(events,db,avoid))continue
    const decision=test(d,db,part)
    if(decision)events.push(decision)
@@ -442,4 +442,29 @@ export function repeatedOpenings(d,events){
   }
  }
  return out
+}
+
+// Bound a fixed split balance by two *visible* sub-split positions.
+// The lifted ankle can stay above hip height after fixation has already
+// ended. The guessed DB endpoints and the edge of a clip are not bounds.
+export function splitDuration(d,db){
+ if(!['sideHold','sideHelp','frontFree','frontHeld','backFree','backHeld','deepFront'].includes(db.code)||
+    !(db.end>db.start)||d.cycle==='2022'||!d.actionView?.length)return
+ const g=d.frames.filter(inside(db.start-.42,db.end+.42))
+ const fixed=g.filter(f=>f.t>=db.start&&f.t<=db.end&&f.wide>=150&&f.height>.45&&f.tilt>=53&&f.conf>=.4)
+ if(fixed.length<4||span(fixed)<.24||span(fixed)>=.9)return
+ const first=fixed[0],last=fixed.at(-1)
+ const margin=f=>f.conf>=.4&&f.leg?.visibility>=.37&&f.wide>=60&&f.wide<=132&&f.tilt>=28
+ const enter=g.findLast(f=>f.t<first.t&&first.t-f.t<=.28&&margin(f)&&f.height<=first.height-.24)
+ const exit=g.find(f=>f.t>last.t&&f.t-last.t<=.28&&margin(f)&&f.height<=last.height-.24)
+ if(!enter||!exit||exit.t-enter.t>=1-1e-6)return
+ const region=g.filter(inside(enter.t,exit.t)),centre=fixed[fixed.length>>1]
+ const axis=d.actionView.filter(inside(enter.t,exit.t))
+ if(!between(region,.155)||!between(axis,.11)||span(axis)<exit.t-enter.t-.11||
+    region.some(f=>!closeScale(f,centre)||Math.abs(f.hips.y-centre.hips.y)>.46*centre.size)||
+    region.filter(q=>q.anchor&&q.plant?.angle>=160).length<3||
+    axis.filter(p=>p.cross?.[0]>=155).length<4||axis.filter(p=>p.cross?.[3]>=145).length<4)return
+ return {code:'brief',t:centre.t,...centre.hips,start:enter.t,end:exit.t,
+  metric:'고정 가능 시간 '+(exit.t-enter.t).toFixed(2)+'초 미만 / '+Math.round(enter.wide)+'° → '+Math.round(exit.wide)+'°',
+  why:'다리를 충분히 벌리기 전과 다시 내린 뒤의 관절과 윤곽을 대조했습니다. 그 사이 전체가 1초보다 짧습니다.'}
 }

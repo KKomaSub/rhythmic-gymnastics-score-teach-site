@@ -1,5 +1,5 @@
-import {gapAccents} from './performance.mjs?v=261220b'
-import {floorCoverage} from './floor.mjs?v=261220b'
+import {gapAccents} from './performance.mjs?v=261220c'
+import {floorCoverage} from './floor.mjs?v=261220c'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -607,7 +607,7 @@ export function heldFloorFinish(data,ending){
 }
 function completeView(frames,notes,marks,window,ending,data){
  const seconds=window.to-window.from
- if(!ending||ending.weight<2.3&&!heldFloorFinish(data,ending)||seconds<74||seconds>96||notes.length<seconds*1.15||marks.length<24||
+ if((!ending||ending.weight<2.3&&!heldFloorFinish(data,ending))&&!floorClosure(frames,window,data)||seconds<74||seconds>96||notes.length<seconds*1.15||marks.length<24||
     frames.length<seconds*4||!window.found&&window.from===0&&frames[0].t>1.2)return false
  const bins=new Set(frames.filter(f=>f.conf>=.35).map(f=>Math.floor((f.t-window.from)*2)))
  return bins.size>=seconds*1.68&&span(notes)>seconds*.91&&
@@ -993,4 +993,41 @@ export function accentIsolation({marks,beats,levels,frames,claimed=[],events=[],
    why:h.label+' 동작이 앞뒤 '+related.length+'개 동작과 달리 저음과 전체 음역의 강세 사이에 있습니다. 반복되는 엇박과 촬영 전환을 검사했습니다. 음악에 맞춘 표현인지 확인하세요.'})
  }
  return out
+}
+// If the clip ends before the usual post-performance pause, require
+// independently observed motion into the final floor pose, a held body
+// line AND immobilisation of the apparatus. This only gates assessment
+// of the composition. It never sets the stop time or a timing penalty.
+export function floorClosure(frames,window,data){
+ if(data.cycle==='2022'||!window.found||data.type!=='곤봉'||!frames?.length||
+    !(data.duration-window.to>=0&&data.duration-window.to<=.16&&window.to-window.from>=75&&window.to-window.from<96)||
+    frames[0].t-window.from>.28||window.to-frames.at(-1).t>.15||
+    data.breaks?.some(t=>t>=window.to-2.3))return false
+ const pose=frames.filter(f=>f.t>=window.to-1.25)
+ if(pose.length<10||span(pose)<1)return false
+ const centre=pose[pose.length>>1]
+ if(!pose.every((f,i)=>f.hips&&f.conf>=.34&&!f.anchor&&f.size>.064&&Math.abs(f.tilt-90)<13&&
+    (!i||f.t-pose[i-1].t<.155)&&dist(f.hips,centre.hips,centre)<.27&&Math.abs(f.size/centre.size-1)<.32))return false
+ // The detector's left/right hand labels can swap during the transition
+ // to the mat. Match the two club ends by colour and separation instead.
+ const views=(data.actionView||[]).filter(p=>p.t>pose[0].t-1.25&&p.t<=window.to)
+ const pair=(p,ref,far)=>{
+  const seen=p.tips?.filter(([u,v,q,,r,g,b])=>q>=152&&v< -13&&Math.max(r,g,b)-Math.min(r,g,b)>50&&
+    Math.hypot((r-g)-(ref[4]-ref[5]),(b-g)-(ref[6]-ref[5]))<72)
+  return seen?.some(u=>seen.some(v=>u!==v&&(far?u[1]< -39&&Math.abs(u[1]-v[1])>=21&&
+    Math.abs(u[0]-v[0])<=22:Math.hypot(u[0]-v[0],u[1]-v[1])<16)))
+ }
+ const ends=views.filter(p=>p.t>=pose[0].t)
+ const ref=ends.flatMap(p=>p.tips||[]).find(([u,v,q,,r,g,b])=>q>=180&&v< -36&&Math.max(r,g,b)-Math.min(r,g,b)>75)
+ if(!ref)return false
+ const before=views.filter(p=>p.t<pose[0].t&&pair(p,ref,false)),held=ends.filter(p=>pair(p,ref,true))
+ if(before.length<2||span(before)<.085||held.length<9||span(held)<.58||window.to-held.at(-1).t>.22)return false
+ const gear=(data.apparatus||[]).filter(p=>p.score>=300&&Number.isFinite(p.bx+p.by)&&p.t<=window.to)
+ for(const hand of [4,5]){
+  const g=gear.filter(p=>p.hand===hand&&p.t>=pose[0].t&&p.by<-.7)
+  if(g.length<9||span(g)<.95||window.to-g.at(-1).t>.16)continue
+  const mid=g[g.length>>1]
+  if(g.every((p,j)=>(!j||p.t-g[j-1].t<=.21)&&Math.hypot(p.bx-mid.bx,p.by-mid.by)<=.56))return true
+ }
+ return false
 }
