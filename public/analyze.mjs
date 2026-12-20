@@ -1969,10 +1969,11 @@ export async function revised(key,signal){
 
 // Attach the original to an older measurement file without rerunning the
 // pose model. Recover only pixels the export could not represent.
-export async function measureActions(file,v,frames,type,signal,progress=()=>{},precision='auto',trace=[]){
+export async function measureActions(file,v,frames,type,signal,progress=()=>{},precision='auto',trace=[],previous){
  const h=Math.min(540,Math.round(v.videoHeight*Math.min(1,960/v.videoWidth))),w=Math.round(h*v.videoWidth/v.videoHeight)
- const plan=actionWindows(frames,type,v.duration),rows=[]
- if(!plan.length)return rows
+ const all=actionWindows(frames,type,v.duration)
+ const {plan,kept}=actionRepairPlan(all,previous,type),rows=[]
+ if(!plan.length)return kept
  const crop=actionCrop(),again=secondLook(frames,v.duration),jobs=[]
  const turns=type==='후프'?rimWindows(trace):type==='볼'?neckWindows(trace):new Set()
  progress('수구와 손의 궤적 재분석 중',.989)
@@ -1998,7 +1999,8 @@ export async function measureActions(file,v,frames,type,signal,progress=()=>{},p
    if(++done%5===0)progress('가려진 관절 재확인 '+done+' / '+jobs.length,.99+.005*done/jobs.length)
   }
  }
- return rows
+ if(rows.length!==plan.length)throw Error('수구 관측이 끝까지 이어지지 않았습니다.')
+ return kept.length?kept.concat(rows).sort((a,b)=>a.t-b.t):rows
 }
 export async function supplement(file,url,measurements,signal,progress=()=>{}){
  const v=document.createElement('video')
@@ -2022,7 +2024,7 @@ export async function supplement(file,url,measurements,signal,progress=()=>{}){
   if((!measurements.objectView||type==='볼'&&!measurements.objectView.outlines||type==='곤봉'&&!measurements.objectView.rods)&&measurements.cycle!=='2022'&&['볼','곤봉'].includes(type))
    measurements={...measurements,objectView:await measureApparatus(file,v,frames,type,signal,progress)}
   if(needsActionUpdate(measurements,type))
-   measurements={...measurements,actionView:await measureActions(file,v,frames,type,signal,progress,measurements.precision,type==='볼'?measurements.balls:measurements.apparatus)}
+   measurements={...measurements,actionView:await measureActions(file,v,frames,type,signal,progress,measurements.precision,type==='볼'?measurements.balls:measurements.apparatus,measurements.actionView)}
   const audio=!measurements.levels&&await audioTrack(file,duration,signal)
   const sound={levels:audio?.levels??measurements.levels,breaks:audio?.breaks??measurements.breaks,
    stop:audio?.stop??measurements.stop,onsets:measurements.onsets?.length?measurements.onsets:
@@ -2261,6 +2263,23 @@ export async function measureApparatus(file,v,frames,type,signal,progress=()=>{}
 // is attached, restore missing observations before scoring it again.
 export function needsActionUpdate(m,type){
  if(m.cycle==='2022'||!['볼','곤봉','후프','리본'].includes(type))return false
- return !m.actionView?.some(p=>p.profile&&p.column&&p.calf&&(type!=='후프'||p.rim)&&
-   (!['볼','곤봉'].includes(type)||p.jersey)&&(type!=='볼'||p.reflect&&p.braced))
+ if(!m.actionView?.length||!m.actionView.every(p=>currentCrop(p,type))||!hasJersey(m.actionView,type))return true
+ if(!m.frames?.length||!Number.isFinite(m.duration))return false
+ const all=actionWindows(m.frames,type,m.duration)
+ return !!all.length&&actionRepairPlan(all,m.actionView,type).plan.length>0
+}
+// Some frames legitimately have no jersey contrast. Empty arrays are
+// valid measurements. Missing fields or timestamps require original pixels.
+const currentCrop=(p,type)=>p.profile&&p.column&&p.calf&&(type!=='후프'||p.rim)&&
+ (type!=='볼'||p.reflect&&p.braced)
+const hasJersey=(views,type)=>!['볼','곤봉'].includes(type)||views.some(p=>p.jersey)
+export function actionRepairPlan(all,views,type){
+ if(!views?.length||!hasJersey(views,type))return {plan:all,kept:[]}
+ const byTime=new Map(views.map(p=>[p.t,p])),plan=[],kept=[]
+ for(const p of all){
+  const a=byTime.get(p.t)
+  if(a&&currentCrop(a,type)&&a.x===p.x&&a.y===p.y&&a.s===p.s)kept.push(a)
+  else plan.push(p)
+ }
+ return {plan,kept}
 }
