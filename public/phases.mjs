@@ -452,3 +452,44 @@ export function completeTurns(d,events){
   e.why='세로로 뻗은 두 다리의 윤곽과 다른 각도에서 찾은 어깨를 대조했습니다. 상체가 반대편을 거쳐 처음 방향으로 돌아온 횟수만 셌습니다. 지지발과 모양 유지를 확인하세요.'
  }
 }
+
+// A camera at the side of the floor may lose both ankles during a
+// turning leap. Require a moving, two-sided hoop, not one broad edge.
+// Leg A rises, both legs extend along one axis, then leg B rises as
+// the athlete turns. Require distinct support before and after flight.
+export function sweepLeaps(d,events,table){
+ if(d.type!=='후프'||d.cycle==='2022'||!d.actionView?.length||!d.frames?.length)return []
+ const result=[]
+ for(const p of d.actionView){
+  const v=p.profile
+  if(!(v?.[0]>=148&&v[3]>=148&&Math.abs(v[1]+v[4])<=12&&Math.abs(v[1]-v[4])>=28))continue
+  const g=d.actionView.filter(around(p.t-.25,p.t+.23)).filter(q=>q.profile&&q.rim)
+  if(g.length<8||g.some((q,j)=>Math.abs(q.s/p.s-1)>.31||j&&q.t-g[j-1].t>.11))continue
+  const k=v[1]<v[4]?0:3,h=3-k
+  const up=g.filter(q=>q.t<=p.t&&q.profile[k]>=135)
+  const back=g.filter(q=>q.t>=p.t&&q.profile[h]>=135)
+  if(up.length<4||back.length<3||duration(up)<.14||duration(back)<.094||
+    up[0].profile[k+1]-v[k+1]<26||v[h+1]-back.at(-1).profile[h+1]<12||
+    [up,back].some((a,j)=>a.some((q,i)=>i&&q.profile[(j?h:k)+1]>a[i-1].profile[(j?h:k)+1]+4)))continue
+  const rim=g.filter(q=>q.rim[0]?.[5]>=3&&q.rim[0][2]>=15&&q.rim[0][2]<=33)
+  if(rim.length<3||duration(rim)<.095||!rim.some(q=>q.t>=p.t&&q.rim[0][5]>=6)||
+    !rim.some(q=>q.t<=p.t+.01)||spread(rim.map(q=>q.rim[0][0]))<10||
+    rim.some((q,j)=>j&&(q.t-rim[j-1].t>.112||Math.abs(q.rim[0][0]-rim[j-1].rim[0][0])>17)))continue
+  const frames=d.frames.filter(around(p.t-.4,p.t+.69))
+  const steady=frames.filter(f=>f.conf>=.38&&f.tilt<40&&f.anchor&&f.anchor.y-f.hips.y>1.2*p.s&&Math.abs(f.size/p.s-1)<.46)
+  const take=steady.filter(f=>f.t<p.t&&p.t-f.t<=.32&&Math.abs(f.facing)>.28)
+  const a=take.at(-1),b=steady.find(f=>f.t>p.t+.2)
+  if(take.length<3||!b||p.t-a.t>.16||b.t-a.t>.69||b.t-a.t<.29||
+    Math.abs(b.hips.x-a.hips.x)*a.ratio>3.2*p.s||Math.abs(a.anchor.y-b.anchor.y)>.73*p.s||
+    !take.every(f=>Math.sign(f.facing)===Math.sign(a.facing))||b.facing*a.facing>-.09)continue
+  const air=frames.filter(around(a.t+.001,b.t-.001))
+  if(air.length<2||!air.some(f=>Math.abs(f.facing)<.22)||air.some(f=>f.anchor&&f.conf>=.38||f.tilt>90)||
+    !air.some(f=>f.hips.y<Math.min(a.hips.y,b.hips.y)-.19*p.s)||
+    !take.some(f=>f.hips.y>p.y+.26*p.s))continue
+  if([...events,...result].some(e=>contact(e,a.t-.06,b.t+.06)&&(body(e,table)||unsafe(e)||e.code==='risk')))continue
+  result.push({code:'turningSplit',flight:true,t:p.t,x:p.x,y:p.y,start:a.t,end:b.t,
+   metric:'다리 교차 '+(up.length+back.length-1)+'장 / 후프 양쪽 테두리 '+rim.length+'장',
+   why:'지지발이 떠 있는 동안 두 다리가 반대 방향으로 펴지고 후프가 움직였습니다. 착지 전후 어깨 방향이 바뀌었습니다. 등 젖히기나 후프 통과는 추가하지 않았습니다.'})
+ }
+ return result
+}

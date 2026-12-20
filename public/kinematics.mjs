@@ -1,4 +1,5 @@
-import {highPaths} from './apparatus-view.mjs?v=261220a'
+import {recoveredCycles,runningConflict} from './air-turns.mjs?v=261220b'
+import {highPaths} from './apparatus-view.mjs?v=261220b'
 // Measure a centred, 6-torso-wide crop. The two halves must be observed
 // independently. A vertical line alone is not a split or a revolution.
 const paths=[]
@@ -187,7 +188,11 @@ export function kineticEvents(d,events,table){
  out.push(...backLine(d,rows,[...events,...out],table))
  if(d.type==='볼'&&d.balls?.length)out.push(...controlledLift(d,rows,[...events,...out],table))
  turningSequence(d,rows,[...events,...out],table)
- if(d.objectView?.sky?.length)out.push(...airborneCycles(d,[...events,...out],table,highPaths(d.objectView.sky,d.w/d.h)))
+ if(d.objectView?.sky?.length){
+  const arcs=highPaths(d.objectView.sky,d.w/d.h)
+  out.push(...airborneCycles(d,[...events,...out],table,arcs))
+  out.push(...recoveredCycles(d,arcs,[...events,...out],table))
+ }
  return out
 }
 
@@ -297,6 +302,11 @@ function airborneCycles(d,events,table,paths){
   if(!high(before)&&!gear(before)||!high(after)&&!gear(after))continue
   const detail=turns.length>=3&&elapsed(turns)>=.84
   const mark=turns[1].mid
+  if(runningConflict(part,d.actionView.filter(inside(a.t,z.t)))){
+   out.push({...geo(mark),...span,code:'flightReview',metric:'높은 궤적 '+g.length+'장 / 앞뒤 전환 불확실',
+    why:'팔을 든 채 무릎을 번갈아 올리는 구간입니다. 어깨의 좌우 표시는 바뀌지만 상체가 두 바퀴 돌아온 단서가 부족해 회전 점수를 보류했습니다.'})
+   continue
+  }
   out.push({...geo(mark),...span,code:'risk',...(detail?{extraTurn:true}:{}),
    metric:'높은 궤적 '+g.length+'장 / 비행 중 '+(detail?3:2)+'회전',
    why:'포물선 상승과 하강, 던지기와 받기 위치, 지지발과 어깨의 앞뒤 전환을 대조했습니다. 같은 비행은 수구난도로 다시 더하지 않습니다. 최종 손 접촉을 확인하세요.'})

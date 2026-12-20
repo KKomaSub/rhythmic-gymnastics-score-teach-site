@@ -922,7 +922,15 @@ export function ribbonAccents(data,events,hits){
 // Raw head coordinates stay local and are never needed on JSON replay.
 export function kickProjections(kicks,frames){
  if(!kicks?.length)return kicks
- return kicks.map(p=>{
+ // Two overlapping scans may describe the same decoded frame. Keep one
+ // complete observation. Never synthesize a second time or combine bands.
+ const at=new Map()
+ const support=q=>q.bands.reduce((total,b)=>total+b.n,0)
+ for(const p of kicks){
+  const prior=at.get(p.t)
+  if(!prior||support(p)>support(prior)||support(p)===support(prior)&&p.tip>prior.tip)at.set(p.t,p)
+ }
+ return [...at.values()].map(p=>{
   const f=frames.find(q=>Math.abs(p.at-q.t)<.001)
   if(!f?.head||!(f.head.visibility>=.35)||f.tilt<143)return p
   const {head}=f,dx=(head.x-f.shoulders.x)*f.ratio,dy=head.y-f.shoulders.y

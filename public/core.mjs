@@ -318,7 +318,7 @@ const criteria=new Set(['outsideVisualField','withoutHands','rotation360','floor
 function observationProof(code,e){
  if(!e||e.base!==code||e.baseVerified!==true||e.trajectoryVerified!==true||
   !Number.isInteger(e.samples)||e.samples<2||e.samples>2400||!Array.isArray(e.criteria)||
-  e.criteria.length!==2||e.criteria[0]===e.criteria[1]||!e.criteria.every(v=>criteria.has(v)))return {}
+  (e.criteria.length!==2&&!(code==='daCatchRebound'&&e.criteria.length===1&&e.criteria[0]==='withoutHands'))||e.criteria[0]===e.criteria[1]||!e.criteria.every(v=>criteria.has(v)))return {}
  return {evidence:{base:code,baseVerified:true,trajectoryVerified:true,samples:e.samples,criteria:[...e.criteria]}}
 }
 export function reconcile(list){

@@ -373,3 +373,73 @@ export function exchangeAccents({marks,beats,levels,frames,events=[],claimed=[],
  }
  return out
 }
+
+// A long gap between attacks need not have a stable tempo. Test only
+// a clearly extended leg accent, with motion both into and out of it.
+// Silence, a cut or an audible subdivision makes this inconclusive.
+export function openAccents({marks,beats,levels,frames,events=[],claimed=[],fps}){
+ const out=[]
+ if(!(fps>=8&&marks?.length>=5&&levels?.length&&beats?.length&&frames?.length))return out
+ const raw=beats.flatMap(b=>[b,b.low]).filter(b=>b?.strength>.28&&Number.isFinite(b.t)).sort((a,b)=>a.t-b.t)
+ for(const h of marks){
+  if(h.on||h.uncertain||h.label!=='다리 벌리기'||h.conf<.68||!(h.strong||h.strength>=2.3)||
+    !Number.isFinite(h.x+h.y+h.conf)||!(h.gap>=.7&&h.gap<=1.8)||Math.abs(h.delta)<.32||
+    [...out,...claimed].some(e=>Math.abs(e.t-h.t)<1.2)||
+    events.some(e=>Math.abs(e.t-h.t)<1&&(critical(e)||/^drop|^rhythm|^endMusic/.test(e.code))))continue
+  const k=Math.round(h.t*10),clip=levels.slice(k-3,k+4)
+  if(k<21||k+21>=levels.length||Math.min(...clip)<-44||median(clip)<median(levels.slice(k-17,k+18))-7)continue
+  const local=raw.filter(p=>Math.abs(p.t-h.t)<3.2)
+  if(local.length<7||local.some(p=>Math.abs(p.t-h.t)<.28+.5/fps))continue
+  const a=local.findLast(p=>p.t<h.t),b=local.find(p=>p.t>h.t)
+  if(!a||!b||b.t-a.t>1.75||Math.min(a.strength,b.strength)<.47*median(local.map(p=>p.strength)))continue
+  const context=marks.filter(p=>p!==h&&Math.abs(p.t-h.t)<4.2)
+  if(context.filter(p=>p.on&&Math.abs(p.delta)<.131).length<2||
+   context.some(p=>!p.on&&p.label===h.label&&Math.abs(p.delta-h.delta)<.13))continue
+  const g=frames.filter(inside(h.t-.31,h.t+.31))
+  const p=g.find(q=>Math.abs(q.t-h.t)<.03&&q.wide>=70&&q.conf>=.55)
+  if(!p||g.length<6||!between(g,.155)||!g.every(q=>closeScale(q,p))||
+    !g.some(q=>q.t<h.t-.12&&q.wide<=p.wide-30)||!g.some(q=>q.t>h.t+.12&&q.wide<=p.wide-30)||
+    g.filter(q=>q.wide>=p.wide-28&&q.conf>=.38&&Math.abs(q.t-h.t)<.16).length<2)continue
+  out.push({code:'rhythm',t:h.t,x:h.x,y:h.y,action:h.label,
+   metric:'다리 '+Math.round(p.wide)+'° / 전후 음까지 '+(h.t-a.t).toFixed(2)+'초, '+(b.t-h.t).toFixed(2)+'초',
+   why:'다리를 열었다가 닫는 정점 부근에서 전체 대역과 저음 모두 강세가 검출되지 않았습니다. 의도적인 쉼이나 엇박자인지 확인하세요.'})
+ }
+ return out
+}
+
+// A leg opening recurs for only one frame per revolution. Compare
+// independently measured rays on the SAME side in distinct openings.
+// The exit and bent support phase are not a test of a held horizontal.
+export function repeatedOpenings(d,events){
+ if(!d.actionView?.length||d.cycle==='2022')return []
+ const out=[]
+ for(const db of events){
+  if(db.code!=='fouettePair'||!(db.rotations>=3)||db.evidenceStatus==='unresolved'||db.airReview||
+    events.some(e=>near(e,db)&&(critical(e)||['legLow','legLower','legLarge'].includes(e.code))))continue
+  const frames=d.frames.filter(inside(db.start+.08,db.end-.08))
+  for(const side of [-1,1]){
+   const matched=[]
+   for(const p of frames){
+    if(!p.anchor||!p.leg||!p.stretched||p.swing!==side||!(p.conf>=.48&&p.supportAngle>=160&&
+      p.tilt<28&&p.wide>=68&&p.wide<=110&&p.height!=null)||p.t-(matched.at(-1)?.t??-9)<.42)continue
+    const q=d.actionView.find(v=>Math.abs(v.t-p.t)<.026&&v.profile)
+    const j=side>0?3:0
+    if(!q||q.profile[j]<145||Math.abs(q.s/p.size-1)>.28||Math.abs(p.leg.x-p.hips.x)*p.ratio<p.size*.7)continue
+    const limb=-p.elevation,ankle=Math.atan2(p.leg.y-p.hips.y,Math.abs(p.leg.x-p.hips.x)*p.ratio)*180/Math.PI
+    const edge=Math.atan2(q.profile[j+1]+q.profile[j+2],40)*180/Math.PI
+    const values=[limb,ankle,edge]
+    if(!values.every(v=>v>=4&&v<=20)||Math.max(...values)-Math.min(...values)>6)continue
+    matched.push({...p,dev:median(values)})
+   }
+   if(matched.length<3||span(matched)<1.02)continue
+   const v=median(matched.map(q=>q.dev)),same=matched.filter(p=>Math.abs(p.dev-v)<=4.5)
+   if(same.length<3||span(same)<1.02||same.some((p,j)=>j&&p.t-same[j-1].t>2.15))continue
+   const p=same.find(f=>f.dev===v)
+   out.push({code:same.every(f=>f.dev>10)?'legLower':'legLow',start:db.start,end:db.end,t:p.t,x:p.leg.x,y:p.leg.y,
+    metric:'같은 쪽 펼침 '+same.length+'회 / 아래로 약 '+v.toFixed(1)+'°',
+    why:'지지 다리를 펴고 같은 쪽으로 다리를 연 순간에 발목, 허벅지와 영상 윤곽이 모두 수평 아래였습니다. 한 포에테에서 한 번만 감점했습니다.'})
+   break
+  }
+ }
+ return out
+}
