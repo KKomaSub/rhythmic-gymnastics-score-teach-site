@@ -1,11 +1,11 @@
-import {floorOutline,validOutlines} from './reception.mjs?v=261220d'
-import {lightLevel} from './performance.mjs?v=261220d'
-import {studio,validFlights} from './flight.mjs?v=261220d'
-import {uprightRun} from './wide.mjs?v=261220d'
+import {floorOutline,validOutlines} from './reception.mjs?v=261220e'
+import {lightLevel} from './performance.mjs?v=261220e'
+import {studio,validFlights} from './flight.mjs?v=261220e'
+import {uprightRun} from './wide.mjs?v=261220e'
 // Additional image evidence for ball and clubs. Keep timestamps in seconds,
 // positions in video coordinates and lengths relative to the video height.
-import {raisedLeg,validLegs,supportWindows,supportProjection,validSupports,bentContour,validBent} from './ribbon.mjs?v=261220d'
-import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261220d'
+import {raisedLeg,validLegs,supportWindows,supportProjection,validSupports,bentContour,validBent} from './ribbon.mjs?v=261220e'
+import {splitReader,splitWindows,validSweeps} from './leap.mjs?v=261220e'
 const mid=a=>a.sort((a,b)=>a-b)[a.length>>1]
 const during=(a,b)=>p=>p.t>=a&&p.t<=b
 const span=g=>g.length?g.at(-1).t-g[0].t:0

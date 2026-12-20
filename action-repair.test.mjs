@@ -8,7 +8,7 @@ const frames=Array.from({length:12},(_,j)=>({t:j/10,size:.1,conf:.9,
 function routine(type='곤봉'){
  const duration=1.2
  const plan=actionWindows(frames,type,duration)
- const actionView=plan.map(p=>({...p,profile:[],column:[],calf:[],jersey:[7,3],rim:[],reflect:[],braced:[]}))
+ const actionView=plan.map(p=>({...p,profile:[],column:[],calf:[],bands:Array(12).fill(0),jersey:[7,3],rim:[],upper:[],reflect:[],braced:[]}))
  return {duration,frames,plan,actionView,type}
 }
 test('a missing middle timestamp is recovered without recalculating adjacent measurements',()=>{
@@ -44,4 +44,10 @@ test('a complete remeasurement is scheduled for a stream with no usable crop met
   assert.deepEqual(plan,m.plan)
   assert.equal(kept.length,0)
  }
+})
+test('reload leg bands only for the older crops',()=>{
+ const m=routine('곤봉')
+ delete m.actionView[5].bands
+ assert.ok(needsActionUpdate(m,m.type))
+ assert.deepEqual(actionRepairPlan(m.plan,m.actionView,m.type).plan,[m.plan[5]])
 })

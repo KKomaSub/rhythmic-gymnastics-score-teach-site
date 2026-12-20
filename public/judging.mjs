@@ -1,5 +1,5 @@
-import {gapAccents} from './performance.mjs?v=261220d'
-import {floorCoverage} from './floor.mjs?v=261220d'
+import {clubAccents,gapAccents} from './performance.mjs?v=261220e'
+import {floorCoverage} from './floor.mjs?v=261220e'
 // Apparatus bases and musical phrasing from time-stamped, local measurements.
 // For a supine athlete we can look for an axial spin in a small region above
 // the torso. Resample this region only. A circle alone cannot identify a spin.
@@ -755,6 +755,7 @@ export function artistry(data,events,beats,hits,range,ending,table){
   .map(e=>reviewTiming(e,marks.find(m=>m.t===e.t),played,data.fps)):[]
  const links=transitions(frames,tracks,events,notes,levels,window)
  const faults=report.faults=[...off,...links.faults.filter(q=>!off.some(e=>Math.abs(q.t-e.t)<.6))]
+ clubAccents(data,faults,marks,played,events)
  const missed=missedAccents(frames,tracks,events,beats.filter(inside),notes,hits,marks,levels)
  for(const e of missed)if(faults.every(q=>Math.abs(q.t-e.t)>=1.2))faults.push(e)
  for(const e of unmarkedChanges(frames,tracks,events,notes,hits,levels,window))

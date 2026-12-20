@@ -1,5 +1,5 @@
-import {recoveredCycles,runningConflict} from './air-turns.mjs?v=261220d'
-import {highPaths} from './apparatus-view.mjs?v=261220d'
+import {viewCycles,recoveredCycles,runningConflict} from './air-turns.mjs?v=261220e'
+import {highPaths} from './apparatus-view.mjs?v=261220e'
 // Measure a centred, 6-torso-wide crop. The two halves must be observed
 // independently. A vertical line alone is not a split or a revolution.
 const paths=[]
@@ -787,5 +787,90 @@ export function distinguishPivots(d,events){
    (hazardous(q)||q.code==='raffaeli'||q.dbAt===e.t)))continue
   const pivot=foldedPivot(d,e)
   if(pivot)Object.assign(e,pivot)
+ }
+}
+
+// Determine the direction of a folded leg from the inner thigh, and
+// that of an extended leg from its distal contour. A left-right swap
+// in the pose tracker alone must never create a complete turn.
+export function kneeCycles(rows){
+ const runs=[]
+ for(const p of rows){
+  if(!p.bands||!p.cross)continue
+  const v=p.bands[1]-p.bands[7],w=p.cross[6]-p.cross[9]
+  const open=Math.abs(w)>90
+  const f=p.f
+  const s=open?Math.sign(w):Math.abs(v)>39?Math.sign(v):
+    f?.anchor&&f.wide>=54&&f.wide<=116?-f.swing:0
+  if(!s)continue
+  const g=runs.at(-1)
+  if(!g||s!==g.s||p.t-g.last>.205)runs.push({s,start:p.t,last:p.t,n:1,open,solid:open||Math.abs(v)>39})
+  else{g.n++;g.last=p.t;g.open||=open;g.solid||=Math.abs(v)>39||open}
+ }
+ const seq=runs.filter(g=>g.n>=2&&g.solid).map(g=>({...g,t:(g.start+g.last)/2}))
+ let best=[]
+ for(let i=0;i<seq.length;i++){
+  const list=[seq[i]]
+  for(let j=i+1;j<seq.length;j++){
+   const last=list.at(-1),q=seq[j],dt=q.t-last.t
+   if(dt>.55)break
+   if(q.s===last.s||dt<.095)continue
+   if(list.length>1){
+    const period=q.t-list.at(-2).t
+    if(period<.30-1e-6||period>.83)break
+   }
+   list.push(q)
+  }
+  if(list.length%2===0)list.pop()
+  if(list.length>best.length)best=list
+ }
+ return best
+}
+export function foldedTurns(d,rows,events,table){
+ if(!['볼','곤봉'].includes(d.type)||d.cycle==='2022')return
+ for(const db of events){
+  if(!['fouettePair','fouettePasse','fouetteSpin'].includes(db.code)||db.manual||db.airReview||
+    db.evidenceStatus==='unresolved'||db.components||db.rotations>=10||db.end-db.start<2.4)continue
+  const zone={start:db.start-.32,end:db.end+.42}
+  if(events.some(e=>e!==db&&intersects(e,zone)&&
+   (hazardous(e)||table[e.code]?.[2]>0&&table[e.code][0]!=='수구')))continue
+  const section=rows.filter(inside(zone.start,zone.end)),phases=kneeCycles(section)
+  if(phases.length<9||phases.filter(v=>v.open).length<3)continue
+  // §12.11: a component can include several turns before opening.
+  // Mark complete components only between recurring openings on the
+  // same side. Without that evidence keep the conservative 10-turn cap.
+  const pieces=[]
+  for(let offset=0;offset<=1;offset++){
+   let prev=offset
+   const parts=[]
+   for(let j=offset+2;j<phases.length;j+=2){
+    if(!phases[j].open)continue
+    const n=(j-prev)/2
+    if(n>3||parts.length===10)break
+    parts.push(n);prev=j
+   }
+   if(parts.length>=2)pieces.push({offset,prev,parts})
+  }
+  const group=pieces.sort((a,b)=>(b.prev-b.offset)-(a.prev-a.offset))[0]
+  const extended=group&&group.prev-group.offset>20&&group.parts.length>=4
+  const start=phases[extended?group.offset:0].start,end=phases[extended?group.prev:phases.length-1].last
+  const part=section.filter(inside(start,end)),g=d.frames.filter(inside(start,end))
+  const turns=extended?(group.prev-group.offset)/2:Math.min(10,(phases.length-1)/2)
+  if(turns<=(db.rotations||0)+(db.code==='fouettePair'?1:0)||end-start<1.85||
+   part.some((p,i)=>!p.bands||i&&p.t-part[i-1].t>.11)||g.length<14||
+   g.some((f,i)=>f.tilt>28||i&&f.t-g[i-1].t>.21)||
+   g.filter(f=>f.anchor).length<.76*g.length||!viewCycles(part))continue
+  const openings=g.filter(f=>f.anchor&&f.swing&&f.wide>=60&&f.wide<123)
+  if(openings.length<turns||new Set(openings.map(f=>f.swing)).size<2||
+    phases.some((p,i)=>i>=2&&p.t<=end&&phases[i-2].t>=start&&!g.some(f=>f.anchor&&f.t>=phases[i-2].t&&f.t<=p.t)))continue
+  const boundary=group?group.offset+2*(group.parts[0]+group.parts[1]):4
+  const first={start,end:phases[boundary].last}
+  if(!manipulations(d,first)&&!(d.type==='볼'&&movingDisk(part,first)))continue
+  // Repeatedly extended legs may already have their own, more
+  // specific value. This path covers repeated flexion only.
+  if(phases.filter(p=>p.open).length>phases.length*.77)continue
+  Object.assign(db,{code:'fouettePasse',rotations:turns,...(extended?{components:group.parts}:{}),start,end,
+   t:Math.min(end,Math.max(start,db.t)),metric:'다리 방향 '+phases.length+'구간 / 복귀 '+turns+'회',
+   why:'다리를 접는 구간의 허벅지와 펴는 구간의 윤곽에서 좌우를 거쳐 돌아온 횟수를 셌습니다. 지지발, 상체 앞뒤의 반복, 초반 수구 움직임을 대조했습니다. 발꿈치와 자세를 확인하세요.'})
  }
 }

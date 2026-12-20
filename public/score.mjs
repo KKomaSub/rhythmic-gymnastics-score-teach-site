@@ -1,6 +1,6 @@
-import {confirmations} from './review.mjs?v=261220d'
-import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261220d'
-import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261220d'
+import {confirmations} from './review.mjs?v=261220e'
+import {scoreImage,validationPanel,readResultsTable,readRankings} from './panel.mjs?v=261220e'
+import {losses,rotationRule,rules,observations,clock,reconcile,needsEvidence} from './core.mjs?v=261220e'
 
 const fields={body:'신체난도',app:'수구난도',a:'예술',e:'실시',p:'벌점'}
 const abbr={body:'Body',app:'App',d:'D',a:'A',e:'E',p:'P'}
@@ -256,7 +256,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state,seek){
   const text=build('span',rhythm?e.action+' 박자':e.action==='사슴 도약'&&e.code.startsWith('split')?'사슴 도약 벌림 부족':
    e.code==='brief'&&e.action==='파세 균형'?'파세 유지 시간 부족':lookup(e)[1])
   if(e.metric&&(['수구','예술'].includes(lookup(e)[0])||
-   ['sideSplitTurn','splitPivotHeld','splitPivotFree','fouettePasse','frontHeld','backFree','pivotSmall','pivotMedium','balanceSmall','balanceMedium','torsoSmall','drop0','support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree'].includes(e.code)))
+   ['sideSplitTurn','splitPivotHeld','splitPivotFree','fouettePasse','frontHeld','backFree','pivotSmall','pivotMedium','balanceSmall','balanceMedium','torsoSmall','drop0','support','brief','slide','legLow','legLower','torsoMedium','passe','fouettePair','passeLow','passeLower','pencheTurn','raffaeli','supportKnee','split','turningSplit','stag','risk','sideHold','frontFree','forwardBent','forwardStraight','daShin'].includes(e.code)))
    text.append(build('small',e.metric))
   if(e.evidence?.trajectoryVerified&&e.evidence.baseVerified&&!e.manual){
    const names={outsideVisualField:'시야 밖',withoutHands:'손 미사용',rotation360:'360° 회전',floorPosition:'바닥 자세',validDB:'인정 신체난도',underLeg:'다리 아래'}
@@ -298,6 +298,7 @@ function evidence(s,lookup,go,dialog,pending,music,coverage,state,seek){
   heading.append(build('span',abbr[k]+'  '+(fields[k]||'난도')),build('small',hint),build('b',panelText(s,k)))
   container.append(heading)
   if(k==='app'&&state.measurements){
+   container.append(build('small','다리 아래 전달 등 기본 수구 기술은 신체난도의 근거가 될 수 있습니다. 수구난도는 해당 기술의 추가 기준이 확인된 경우에만 합산합니다.'))
    const w=trackWindows(state.measurements,s.from,s.to)
    if(w){
     container.append(build('small','0.5초 구간 '+w.n+'개 중 '+w.observed+'개에서 기본 수구 추적기가 두 시점 이상을 기록했습니다. 추가 윤곽 분석은 별도로 적용합니다.'))

@@ -1,4 +1,4 @@
-import {features} from './core.mjs?v=261220d'
+import {features} from './core.mjs?v=261220e'
 const cdn='https://cdn.jsdelivr.net/npm/'
 const coco=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28]
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
@@ -15,7 +15,7 @@ async function blaze(){
  return {name:'BlazePose',run:c=>pose.detect(c).landmarks[0],close:()=>pose.close()}
 }
 async function tensor(detail=true){
- const worker=new Worker('/inference.mjs?v=261220d')
+ const worker=new Worker('/inference.mjs?v=261220e')
  let serial=Promise.resolve()
  const send=data=>new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(Error('분석 모델 응답 시간 초과')),45000)
@@ -228,6 +228,25 @@ export async function tracker(w,h,precision){
        Math.hypot((f.hips.x-near.hips.x)*ratio,f.hips.y-near.hips.y)>size*(1.05+dt*5))continue
     return {f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.32?[v.p[i].x,v.p[i].y]:null)}
    }
+  },
+  // Independent single-image pass. Never feed a post-cut wrist back
+  // into the primary pose tracker. Try a closer view after a wide shot.
+  async reacquire(src,t,prev){
+   if(!model)return
+   const near=prev&&t-prev.t<=.16
+   const b=near?square(prev.x*w,prev.y*h,prev.s*h*6.1):square(w/2,h/2,h)
+   let v=await infer(src,b,t)
+   if(!v||v.f.conf<.34||v.f.size<.045){
+    const alt=await infer(src,near?square(w/2,h/2,h):full,t,0,true)
+    if(alt&&(!v||alt.f.conf>v.f.conf))v=alt
+   }
+   if(!v||v.f.conf<.30)return
+   const f=v.f
+   if(f.size<.10&&f.size>.024){
+    const more=await infer(src,square(f.hips.x*w,f.hips.y*h,f.size*h*6),t,0,true)
+    if(more&&more.f.conf>=f.conf&&Math.hypot((more.f.hips.x-f.hips.x)*ratio,more.f.hips.y-f.hips.y)<f.size*.84)v=more
+   }
+   return {f:v.f,joints:coco.slice(5).map(i=>v.p[i]?.visibility>=.31?[v.p[i].x,v.p[i].y]:null)}
   },
   async squareView(src,t){
    if(!model)return

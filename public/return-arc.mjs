@@ -208,3 +208,51 @@ export function dorsalRebounds(d,rows,arcs,events){
  }
  return out
 }
+
+// Profile view: the hands sweep forward on the same side of the chest.
+// The ordinary detector's "held" flag is a 2-D distance to a projected
+// wrist. At a collision, use visible outline ends and a new localisation
+// instead. A measured hand at the reversal still vetoes this path.
+export function chestReturn(d,fall,rise,path){
+ const p=fall.at(-1),s=p.s,r=p.ratio
+ if(!d.returnView?.length||!p.arms?.length||!p.f.anchor||p.f.conf<.35||
+   p.f.tilt<43||p.f.tilt>104||Math.abs(p.f.t-p.t)>.055||
+   Math.abs(p.u-p.shoulder.u)>9||p.v>=p.shoulder.v-5||p.v<p.shoulder.v-16||
+   Math.abs(p.u)<9||p.quality<60||fall.at(-2).t<p.t-.107||rise[1].t>p.t+.065)return false
+ const at=q=>observe(q,[q.u,q.v])
+ const hit=at(p),up=at(rise[1]),down=at(fall.at(-2)),sgn=Math.sign(p.u)
+ if(hit.y-up.y<.106*s||hit.y-down.y<.39*s||Math.abs(up.x-hit.x)*r>.33*s||
+    Math.abs(down.x-hit.x)*r>.41*s||p.hands.some(h=>Math.hypot(h.u-p.u,h.v-p.v)<12))return false
+ const ball=p.disks.find(a=>a[0]===p.u&&a[1]===p.v)
+ if(!ball||!p.arms.some(([i,x,y,n,u,v,m])=>{
+  // Either ray can be the nearer arm. Both must originate near the
+  // upper trunk and extend away from the ball, past the turning point.
+  const origin=p.disks[i]
+  return origin&&Math.abs(origin[0]-p.u)<=14&&Math.abs(origin[1]-p.v)<=7&&
+   n>=9&&m>=9&&Math.abs(x-u)>=13&&[[x,y],[u,v]].every(([a,b])=>
+    (p.u-a)*sgn>6&&b<=p.v-6&&Math.hypot(a-p.u,b-p.v)>=ball[2]+9)
+ }))return false
+ const unique=d.returnView.filter(during(p.t-.12,p.t+.52)).flatMap(q=>{
+  const a=path.find(v=>Math.abs(q.t-v.t)<.017)
+  if(!a||Math.abs(q.s/s-1)>.24)return []
+  const disk=q.disks.find(b=>b[3]>=58&&gap(at(a),observe({...q,ratio:r},b),r)<.21*s&&
+    Math.abs((ball[4]-ball[5])-(b[4]-b[5]))+Math.abs((ball[6]-ball[5])-(b[6]-b[5]))<125)
+  return disk?[{...q,disk}]:[]
+ })
+ const centre=unique.find(q=>Math.abs(q.t-p.t)<.017)
+ if(!centre||centre.hands.some(h=>dist(h,centre.disk)<centre.disk[2]+6)||
+   !unique.some(q=>q.t<p.t-.035&&q.disk[1]<centre.disk[1]-9)||
+   !unique.some(q=>q.t>p.t+.03&&q.t<p.t+.077&&q.disk[1]<centre.disk[1]-2)||
+   unique.length<7||elapsed(unique)<.42)return false
+ const arc=path.filter(during(p.t,p.t+.55)).map(at)
+ if(arc.length<8||arc.some((a,i)=>i&&(a.t-arc[i-1].t>.106||gap(a,arc[i-1],r)>.54*s)))return false
+ const peak=arc.reduce((a,b)=>a.y<b.y?a:b)
+ if(peak.t-p.t<.14||hit.y-peak.y<.51*s||arc.at(-1).y-peak.y<.14*s)return false
+ const contacts=d.balls.filter(during(p.t-.05,p.t+.11))
+ if(!contacts.length||contacts.some(q=>q.forearm||q.both))return false
+ const free=d.balls.filter(during(p.t+.12,peak.t+.17)).filter(q=>q.free&&q.clearArms&&q.quality>=19&&
+  arc.some(a=>Math.abs(a.t-q.t)<.035&&gap(q,a,r)<.42*s))
+ const caught=d.balls.filter(during(peak.t+.11,peak.t+.78)).filter(q=>q.held&&q.gap<.39&&q.quality>=20&&
+   gap(q,arc.at(-1),r)<1.33*s)
+ return free.length>=2&&caught.length>=2&&caught[1].t-caught[0].t<=.16
+}

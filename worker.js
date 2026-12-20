@@ -1,3 +1,5 @@
+import basics from './basics.txt'
+import returnView from './return-view.txt'
 import airTurns from './air-turns.txt'
 import returnArc from './return-arc.txt'
 import continuity from './continuity.txt'
@@ -37,7 +39,7 @@ import {latest} from './official.mjs'
 
 const assets=new Map([
  ['/',[html,'text/html']],['/style.css',[css,'text/css']],['/logo.svg',[logo,'image/svg+xml']],['/releve.webp',[picture,'image/webp']],
- ...Object.entries({sequence,actions,phases,'air-turns':airTurns,'return-arc':returnArc,continuity,columns,kinematics,reception,performance:performanceView,wide,'apparatus-view':objectView,'rim-view':rimView,leap,coils,flight,panel,ribbon,ball,app,core,analyze,pose,convert,inference,apparatus,review,score,music,floor,judging}).map(([k,v])=>['/'+k+'.mjs',[v,'text/javascript']])
+ ...Object.entries({basics,'return-view':returnView,sequence,actions,phases,'air-turns':airTurns,'return-arc':returnArc,continuity,columns,kinematics,reception,performance:performanceView,wide,'apparatus-view':objectView,'rim-view':rimView,leap,coils,flight,panel,ribbon,ball,app,core,analyze,pose,convert,inference,apparatus,review,score,music,floor,judging}).map(([k,v])=>['/'+k+'.mjs',[v,'text/javascript']])
 ])
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com https://generativelanguage.googleapis.com https://www.youtube.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"}
 async function official(request,ctx){

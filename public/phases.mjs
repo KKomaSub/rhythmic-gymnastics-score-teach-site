@@ -398,11 +398,12 @@ export function liftedPass(d){
      !part.some(p=>p.t<up.t&&p.a.feet.some(v=>v.x*s< -8&&v.y>32))||
      !part.some(p=>p.t>exit.t&&p.a.feet.some(v=>v.x*s>13&&v.y>28))||
      !lifted.some(p=>p.a.wrists.some(v=>v.x*s< -18)&&p.a.wrists.some(v=>v.y< -14)))continue
-  const active=turnDuring(segment,segment[0].t,segment.at(-1).t)
+  const extended=passageTurn(d,start.t,exit.t)
+  const active=extended||turnDuring(segment,segment[0].t,segment.at(-1).t)
   out.push({start:start.t,t:up.t,end:exit.t,x:up.x,y:up.y,radius:up.r,code:'daHoop',
    ...(active?{}:{evidenceStatus:'unresolved'}),samples:segment.length,criteria:['underLeg','rotation360'],
    metric:'다리 아래 통과 / 관절 '+segment.length+'장 / '+(active?'회전 복귀':'회전 확인 필요'),
-   why:active?'발에서 몸통 높이로 옮겨 가는 후프와 들어 올린 다리 아래의 손을 추적했습니다. 어깨와 골반이 반대 방향을 거쳐 돌아왔습니다. 두 신체 부위의 통과를 확인하세요.':
+   why:extended?'무릎 밑 손목과 다리에서 몸통으로 통과하는 후프가 보입니다. 상체 윤곽이 한쪽 옆면에서 반대 옆면을 거쳐 처음 방향으로 돌아왔습니다. 통과 뒤 이어지는 회전까지 확인하세요.':active?'발에서 몸통 높이로 옮겨 가는 후프와 들어 올린 다리 아래의 손을 추적했습니다. 어깨와 골반이 반대 방향을 거쳐 돌아왔습니다. 두 신체 부위의 통과를 확인하세요.':
      '다리 아래의 손과 몸통으로 이동한 후프가 보입니다. 어깨와 골반이 한 바퀴 도는지 확인하기 어려워 보류했습니다.'})
  }
  return out
@@ -492,4 +493,61 @@ export function sweepLeaps(d,events,table){
    why:'지지발이 떠 있는 동안 두 다리가 반대 방향으로 펴지고 후프가 움직였습니다. 착지 전후 어깨 방향이 바뀌었습니다. 등 젖히기나 후프 통과는 추가하지 않았습니다.'})
  }
  return result
+}
+
+// Local contrast near the top of a torso-centred crop. Retain only
+// population counts and relative centroids. This cue is intentionally
+// unavailable on weak contrast, occlusion or a clipped image. It cannot
+// establish a turn without a separate change in torso and leg direction.
+export function upperContrast(img){
+ const bins=new Uint16Array(51),body=[],edge=[]
+ for(let v=-44;v< -26;v++)for(let u=-25;u<=25;u++){
+  const k=4*((72+v)*144+72+u)
+  if(!img[k+3])return []
+  const r=img[k],g=img[k+1],b=img[k+2]
+  if(r>b+22&&r>g+12&&r>=55)edge.push([u,v])
+  if(r>b+2&&r>g&&Math.max(r,g,b)<95){body.push([u,v]);bins[u+25]++}
+ }
+ let center=0,best=0
+ for(let j=-18;j<=18;j++){
+  let w=-Math.abs(j)/2
+  for(let k=j+20;k<=j+30;k++)w+=bins[k]
+  if(w>best){center=j;best=w}
+ }
+ const a=body.filter(p=>Math.abs(p[0]-center)<=6),b=edge.filter(p=>Math.abs(p[0]-center)<=9)
+ if(a.length<16||a.length>177||b.length>237)return []
+ const avg=(a,j)=>a.reduce((n,p)=>n+p[j],0)/a.length
+ const delta=j=>b.length?Math.round(10*(avg(b,j)-avg(a,j))):0
+ return [center,a.length,b.length,delta(0),delta(1)]
+}
+export function passageTurn(d,start,end){
+ if(end-start<.29||end-start>1.38)return
+ const clip=d.actionView.filter(around(start-.29,end+.78))
+ const poses=d.frames?.filter(around(start-.22,end+.68))
+ if(!poses||poses.length<10||poses.some((p,i)=>p.tilt>46||p.conf<.3||
+   i&&(p.t-poses[i-1].t>.18||Math.abs(p.facing)>.24&&Math.abs(poses[i-1].facing)>.24&&Math.abs(p.size/poses[i-1].size-1)>.42)))return
+ const visible=clip.filter(p=>p.upper?.length===5&&p.upper[1]>=19)
+ const front=p=>p.upper[2]>=55&&Math.abs(p.upper[3])<=22&&p.upper[4]>0&&Math.abs(p.upper[0])<=8
+ const side=(p,sign)=>p.upper[1]>=35&&p.upper[2]>=36&&sign*p.upper[3]>=34
+ const run=g=>g.some((p,j)=>j&&p.t-g[j-1].t<.076)
+ for(const mid of visible.filter(around(start+.09,end+.18))){
+  if(mid.upper[1]<55||mid.upper[2]>.24*mid.upper[1])continue
+  const left=visible.filter(around(mid.t-.38,mid.t-.035)),right=visible.filter(around(mid.t+.035,mid.t+.36))
+  const dir=[-1,1].find(v=>run(left.filter(p=>side(p,v)))&&run(right.filter(p=>side(p,-v))))
+  if(!dir||!left.some(p=>side(p,dir)&&p.t>=mid.t-.13)||!right.some(p=>side(p,-dir)&&p.t<=mid.t+.13))continue
+  const a=visible.filter(around(start-.29,Math.min(start+.025,mid.t-.27))).filter(front)
+  const b=visible.filter(around(Math.max(end,mid.t+.31),end+.78)).filter(front)
+  if(!run(a)||!run(b))continue
+  const first=a[0],last=b.at(-1)
+  const g=clip.filter(around(first.t,last.t))
+  if(last.t-first.t>1.86||g.some((p,i)=>i&&(p.t-g[i-1].t>.106||Math.abs(p.s/g[i-1].s-1)>.23||
+       Math.hypot((p.x-g[i-1].x)*d.w/d.h,p.y-g[i-1].y)>.78*p.s)))continue
+  const initial=poses.filter(around(first.t-.05,start+.12)).filter(f=>Math.abs(f.facing)>.55)
+  const final=poses.filter(around(last.t-.18,last.t+.04)).filter(f=>Math.abs(f.facing)>.55)
+  const edge=poses.filter(around(mid.t-.27,mid.t+.13)).filter(f=>Math.abs(f.facing)<.23)
+  if(initial.length<2||final.length<2||edge.length<2||
+    !initial.some(f=>f.anchor)||!final.some(f=>f.anchor)||
+    [...initial,...final].some(p=>p.facing*initial[0].facing<=0))continue
+  return {start:first.t,end:last.t,samples:g.length}
+ }
 }

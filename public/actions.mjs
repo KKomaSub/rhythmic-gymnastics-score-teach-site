@@ -1,11 +1,12 @@
-import {jersey,validJersey} from './air-turns.mjs?v=261220d'
-import {armRays,reboundArcs,flightBalance,dorsalRebounds} from './return-arc.mjs?v=261220d'
-import {columnProfile,validColumn,columnTurns} from './columns.mjs?v=261220d'
-import {leapThrough,rimGeometry,validRimGeometry,groundedHoop} from './continuity.mjs?v=261220d'
-import {contourProfile,validProfile,validAngles,supportedReturn,turnDuring,liftedPass} from './phases.mjs?v=261220d'
-import {trappedBall} from './reception.mjs?v=261220d'
-import {calfProfile,validCalf,crossSection,validCross} from './kinematics.mjs?v=261220d'
-import {highPaths} from './apparatus-view.mjs?v=261220d'
+import {legBands,validBands} from './basics.mjs?v=261220e'
+import {jersey,validJersey} from './air-turns.mjs?v=261220e'
+import {armRays,chestReturn,reboundArcs,flightBalance,dorsalRebounds} from './return-arc.mjs?v=261220e'
+import {columnProfile,validColumn,columnTurns} from './columns.mjs?v=261220e'
+import {leapThrough,rimGeometry,validRimGeometry,groundedHoop} from './continuity.mjs?v=261220e'
+import {upperContrast,contourProfile,validProfile,validAngles,supportedReturn,turnDuring,liftedPass} from './phases.mjs?v=261220e'
+import {trappedBall} from './reception.mjs?v=261220e'
+import {calfProfile,validCalf,crossSection,validCross} from './kinematics.mjs?v=261220e'
+import {highPaths} from './apparatus-view.mjs?v=261220e'
 // Measure a square spanning six torso lengths, stabilised for zoom. Do not
 // infer contact from an interpolated hand or carry a track over a cut.
 const mid=list=>[...list].sort((a,b)=>a-b)[list.length>>1]
@@ -91,7 +92,8 @@ function disks(img){
 export function measureCrop(img,p,type){
  const row={t:p.t,x:p.x,y:p.y,s:p.s,cross:crossSection(img),profile:contourProfile(img,type),column:columnProfile(img)}
  row.calf=calfProfile(img,row)
- if(type==='후프')row.rim=rimGeometry(img)
+ row.bands=legBands(img)
+ if(type==='후프'){row.rim=rimGeometry(img);row.upper=upperContrast(img)}
  if(type==='곤봉'||type==='볼'){const v=jersey(img);if(v)row.jersey=v}
  if(type==='볼'){
   row.reflect=reflections(img)
@@ -629,8 +631,8 @@ export function validActions(rows,type,duration){
   }))
  const fields=type==='곤봉'?['strips','tips','spots']:type==='볼'?['disks','glints','arms','reflect','mat','braced']:['strips']
  return rows.every((p,i)=>{
-  if(!p||typeof p!=='object'||'jersey' in p&&(!['곤봉','볼'].includes(type)||!validJersey(p.jersey))||'calf' in p&&!validCalf(p.calf)||'column' in p&&!validColumn(p.column)||'rim' in p&&(type!=='후프'||!validRimGeometry(p.rim))||'cross' in p&&!validCross(p.cross)||'profile' in p&&!validProfile(p.profile,type)||'views' in p&&!validAngles(p.views)||
-     'sweep' in p&&(!['후프','볼'].includes(type)||!validAngles(p.sweep)||p.sweep.length>1)||Object.keys(p).some(k=>!['t','x','y','s','calf','cross','profile','views','sweep','column','rim','jersey',...fields].includes(k))||
+  if(!p||typeof p!=='object'||'upper' in p&&(type!=='후프'||!Array.isArray(p.upper)||p.upper.length&&!tuples([p.upper],1,[[-18,18],177,237,[-150,150],[-170,170]]))||'bands' in p&&!validBands(p.bands)||'jersey' in p&&(!['곤봉','볼'].includes(type)||!validJersey(p.jersey))||'calf' in p&&!validCalf(p.calf)||'column' in p&&!validColumn(p.column)||'rim' in p&&(type!=='후프'||!validRimGeometry(p.rim))||'cross' in p&&!validCross(p.cross)||'profile' in p&&!validProfile(p.profile,type)||'views' in p&&!validAngles(p.views)||
+     'sweep' in p&&(!['후프','볼'].includes(type)||!validAngles(p.sweep)||p.sweep.length>1)||Object.keys(p).some(k=>!['t','x','y','s','upper','bands','calf','cross','profile','views','sweep','column','rim','jersey',...fields].includes(k))||
      ![p.t,p.x,p.y,p.s].every(Number.isFinite)||p.t<0||p.t>duration+.001||
      Math.abs(p.t*20-Math.round(p.t*20))>1e-6||i&&p.t-rows[i-1].t<.049||
      p.x<0||p.x>1||p.y<0||p.y>1||p.s<.026||p.s>.32)return false
@@ -1124,12 +1126,13 @@ function balanceReturns(d,rows,dbs){
    const contact=path.filter(q=>Math.abs(q.t-p.t)<.106&&q.v>=p.v-9)
    const clear=contact.filter(q=>q.hands.length===2&&q.hands.every(h=>Math.hypot(h.u-q.u,h.v-q.v)>15))
    const conflict=d.balls.some(q=>Math.abs(q.t-p.t)<.106&&(q.held||q.forearm))
-   const certain=!conflict&&Math.hypot(p.u-p.shoulder.u,p.v-p.shoulder.v)<10&&
+   const profile=chestReturn(d,fall,rise,band)
+   const certain=profile||!conflict&&Math.hypot(p.u-p.shoulder.u,p.v-p.shoulder.v)<10&&
     Math.abs(p.f.tilt-90)<21&&clear.length===contact.length&&new Set(clear.map(q=>q.f.t)).size>=2
    out.push({...pos(p,p.u,p.v),start:p.t,end:rise.at(-1).t,code:'daCatchRebound',dbAt:db.t,
     ...(certain?{}:{evidenceStatus:'unresolved'}),criteria:['withoutHands'],samples:path.length,
     metric:'높은 던지기 '+g.length+'장 / 반동 후보 '+path.length+'장',
-    why:certain?'높은 던지기에서 하강한 볼이 고정 자세의 어깨 부근에서 반동했습니다. 두 손이 볼과 떨어진 구간에서만 반영했습니다.':
+    why:profile?'가슴 앞에서 볼이 방향을 바꾸는 순간 양팔 윤곽이 볼과 떨어져 있습니다. 다른 배율에서 재검출한 궤적, 재상승과 회수까지 한 건으로 묶었습니다. 팔 접촉 여부를 확인하세요.':certain?'높은 던지기에서 하강한 볼이 고정 자세의 어깨 부근에서 반동했습니다. 두 손이 볼과 떨어진 구간에서만 반영했습니다.':
      '볼이 내려와 어깨 근처에서 위로 방향을 바꿨습니다. 손이나 팔에 먼저 닿았는지 확인이 필요해 제외했습니다.'})
    break
   }

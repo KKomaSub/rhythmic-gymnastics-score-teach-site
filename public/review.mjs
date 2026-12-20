@@ -1,4 +1,4 @@
-import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261220d'
+import {rules,observations,score,clock,reconcile,sceneGroups} from './core.mjs?v=261220e'
 
 const recover=[['drop0','제자리 회수'],['drop1','1~2걸음'],['drop2','3걸음 이상']]
 const backChoices=[['backHeld','뒤 보조'],['backFree','뒤 무보조'],['ringFree','링 무보조']]
@@ -31,7 +31,7 @@ export const confirmations={
  arabesque:[['horizontal','뒤로 수평 유지']],
  splitReview:[['splitSmall','10° 이내 부족'],['splitMedium','11~20° 부족']],
  sideReview:[['sideHelp','다리를 잡음'],['sideHold','잡지 않음'],...backChoices],
- levelReview:[['horizontal','옆이나 뒤로 수평 유지']],
+ levelReview:[['horizontal','옆이나 뒤로 수평 유지'],['forwardBent','앞다리 굽힘'],['forwardStraight','앞다리 폄']],
  axisReview:[['slide','미끄러짐']],
  armReview:[['elbow','팔꿈치 굽힘']]
 }
@@ -58,6 +58,9 @@ export function sceneLists(events,card,canReview){
  return {scored,pending,observed}
 }
 const coaching={
+ forwardBent:['지지발과 무릎','앞다리 굽힌 밸런스','허벅지가 수평에 가깝게 고정되어 있는 동안 다리 밑에서 수구가 옮겨졌는지 확인하세요.'],
+ forwardStraight:['지지발과 무릎','앞다리 편 밸런스','무릎을 편 채 지지발이 고정된 시간과 수구 기술이 겹치는지 확인하세요.'],
+ daShin:['다리와 곤봉','다리 주위 자유 회전','다리 밑 손이 곤봉을 놓은 뒤 축이 한 바퀴 돌아와 다시 잡혔는지 확인하세요.'],
  jumpReview:['골반과 다리','도약 후보','두 발이 바닥을 떠난 순간과 정점의 무릎, 다리 벌림을 확인하세요.'],
  hoopAxisReview:['손과 후프','몸 위 후프 회전','손을 떼고 바닥 자세에서 몸 위 후프가 한 바퀴 이상 도는지 확인하세요.'],
  flightReview:['손목과 수구','던지기와 받기','손에서 놓은 순간부터 받기까지 높이, 이동 걸음과 두 가지 난도 기준을 확인하세요.'],

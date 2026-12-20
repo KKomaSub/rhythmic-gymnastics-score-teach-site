@@ -543,3 +543,38 @@ export function sweepAccents({marks,beats,levels,frames,balls,events=[],claimed=
  }
  return out
 }
+
+// Resolve an ambiguous movement peak with the apparatus tip, sampled
+// between pose frames. Only revisit an existing musical phrase decision.
+// A blurred plateau, repeated syncopation, cut or secondary onset vetoes it.
+export function clubAccents(d,faults,marks,beats,events){
+ if(d.type!=='곤봉'||d.cycle==='2022'||!d.actionView?.length||!d.apparatus?.length)return
+ for(const e of faults){
+  if(e.code!=='rhythmReview'||e.action!=='팔 올리기'||!Number.isFinite(e.t)||
+     faults.some(q=>q!==e&&Math.abs(q.t-e.t)<1.2)||events.some(q=>Math.abs(q.t-e.t)<.9&&
+       (critical(q)||q.code==='rhythm'||q.code==='endMusic')))continue
+  const h=marks.find(p=>p.t===e.t)
+  if(!h||h.on||h.uncertain||h.conf<.5||!(h.pulse?.beats>=6)||
+     Math.abs(h.pulse.offset)<.121||Math.abs(h.delta)<.165)continue
+  const local=marks.filter(q=>q!==h&&Math.abs(q.t-h.t)<4.5)
+  if(local.filter(q=>q.on&&q.conf>.4).length<2||
+    local.some(q=>!q.on&&Math.abs(q.t-h.t)<6*h.pulse.period&&Math.abs(q.delta-h.delta)<.066))continue
+  const raw=beats.flatMap(q=>[q,q.low]).filter(q=>q?.strength>.28&&Math.abs(q.t-e.t)<1.3)
+  if(raw.length<4||!raw.some(q=>q.t<e.t)||!raw.some(q=>q.t>e.t)||
+     raw.some(q=>Math.abs(q.t-e.t)<.165-1e-6))continue
+  const poses=d.frames.filter(inside(e.t-.21,e.t+.21))
+  if(poses.length<5||!between(poses,.14)||poses.some(f=>!f.anchor||f.conf<.41||f.tilt>32||!closeScale(f,poses[2])))continue
+  const tracks=d.apparatus.filter(inside(e.t-.14,e.t+.14)).filter(q=>q.score>320)
+  const p=tracks.find(q=>Math.abs(q.t-e.t)<.021&&q.by<-2&&Math.abs(q.bx)>.47&&q.dy<-.7)
+  if(!p||![1,-1].every(dir=>tracks.some(q=>q.hand===p.hand&&(q.t-p.t)*dir>.065&&q.by-p.by>.29)))continue
+  const crops=d.actionView.filter(inside(e.t-.11,e.t+.11))
+  if(crops.length!==5||!between(crops,.055))continue
+  const y=crops.map(c=>Math.min(0,...(c.spots||[]).filter(([u,v,q])=>
+   Math.abs(u-p.bx*24)<10&&v< -28&&q>47).map(q=>q[1])))
+  if(y.includes(0)||y[2]>-49||Math.abs(y[2]-p.by*24)>10||
+   y[1]-y[2]<2||y[3]-y[2]<2||Math.min(y[0],y[4])-y[2]<8||y[1]>y[0]||y[3]>y[4])continue
+  e.code='rhythm'
+  e.metric='곤봉 정점 5장 / 가까운 음과 '+Math.min(...raw.map(q=>Math.abs(q.t-e.t))).toFixed(2)+'초 차이'
+  e.why='팔을 올렸다가 내리는 사이 곤봉 끝이 가장 높았던 순간을 추적했습니다. 저음과 전체 음역의 강세, 주변 동작의 박자를 대조했습니다. 의도한 엇박인지 확인하세요.'
+ }
+}
